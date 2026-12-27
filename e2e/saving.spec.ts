@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, openTab } from "./helpers.ts";
+import { openApp, openTab, settled } from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -54,3 +54,17 @@ for (const { tab, kind, cell, typed, shows = typed } of cases) {
     await expect(field).toHaveValue(shows);
   });
 }
+
+test("passing through a cell without typing changes nothing", async ({ page }) => {
+  await openApp(page);
+  const field = page.getByRole("textbox", { name: `Start 4.${month}.${year}`, exact: true });
+  await expect(field).toHaveValue("830");
+
+  await field.focus();
+  await field.press("Tab");
+  await settled(page);
+  expect(await field.inputValue()).toBe("830");
+
+  await page.reload();
+  await expect(field).toHaveValue("830");
+});

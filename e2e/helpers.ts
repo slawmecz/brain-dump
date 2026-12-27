@@ -37,7 +37,7 @@ export async function closeAssistant(page: Page) {
 }
 
 /** Waits until the page has been laid out and drawn again (the planner fits its months then). */
-async function settled(page: Page) {
+export async function settled(page: Page) {
   await page.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );

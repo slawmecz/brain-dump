@@ -1,5 +1,5 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Field } from "../core/layout";
 import { normalizeTime } from "../core/values";
 
@@ -72,14 +72,26 @@ interface CellProps {
 
 export function CellInput({ value, onChange, type, label, multiline, onFocus }: CellProps) {
   const numeric = type === "number" || type === "time";
+  // Only what was typed here is tidied up: just passing through a cell must not save its value
+  // again, as that would make an old copy newer than a change made on another device.
+  const typed = useRef(false);
+  const input = (text: string) => {
+    typed.current = true;
+    onChange(text);
+  };
   const common = {
     class: `cell ${type ?? "text"}`,
     value,
     "aria-label": label,
     spellcheck: false,
-    onFocus,
+    onFocus: () => {
+      typed.current = false;
+      onFocus?.();
+    },
     onKeyDown: moveFocus,
     onBlur: (e: Event) => {
+      if (!typed.current) return;
+      typed.current = false;
       const text = (e.currentTarget as HTMLInputElement).value;
       const tidy =
         type === "time" ? normalizeTime(text) : type === "mark" && text === "x" ? "×" : text;
@@ -95,7 +107,7 @@ export function CellInput({ value, onChange, type, label, multiline, onFocus }: 
         ref={grow}
         onInput={(e) => {
           grow(e.currentTarget);
-          onChange(e.currentTarget.value);
+          input(e.currentTarget.value);
         }}
       />
     );
@@ -106,7 +118,7 @@ export function CellInput({ value, onChange, type, label, multiline, onFocus }: 
       size={1}
       inputMode={numeric ? "decimal" : undefined}
       autoComplete="off"
-      onInput={(e) => onChange(e.currentTarget.value)}
+      onInput={(e) => input(e.currentTarget.value)}
     />
   );
 }

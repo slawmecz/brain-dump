@@ -98,6 +98,8 @@ export function demoCells(year: number, month: number): [string, string, string,
     ["log", day(1), "hours", "4,5"],
     ["log", day(2), "start", "13:30"],
     ["log", day(2), "hours", "5"],
+    // Not tidied to 8:30: typed on a phone that was closed before the cell was left.
+    ["log", day(4), "start", "830"],
     ["weight", `${year}-01`, "anna", "61,5"],
     ["weight", `${year}-01`, "piotr", "82"],
     ["sport", "0000000011", "name", "Bieganie (km)"],
