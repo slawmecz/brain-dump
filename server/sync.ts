@@ -25,26 +25,40 @@ export interface SyncReply {
 
 const PAGE_SIZE = 1000;
 
-/** Edits of one cell closer together than this are kept in the history as one version. */
+/** How long someone may type on in a cell and still have one version in the history. */
 const VERSION_GAP = 10 * 60_000;
 
 // The cells arrive as one JSON array (?2), so a sync costs the same few queries however many
-// cells it carries. ?1 is the account id.
+// cells it carries. ?1 is the account id. Every statement starts from the JSON and finds rows
+// by their keys, so a save reads a few rows per cell however big the account is.
 
-const UPDATE_VERSION = `
-  UPDATE history SET value = j.value ->> 'value', at = j.value ->> 'at'
-  FROM json_each(?2) AS j
-  WHERE history.user = ?1
-    AND history.page = j.value ->> 'page'
-    AND history.row = j.value ->> 'row'
-    AND history.col = j.value ->> 'col'
-    AND history.at > (j.value ->> 'at') - ?3
-    AND history.at <= j.value ->> 'at'`;
+// The history keeps every text. The version just before an edit grows into it only when the
+// edit starts with its text (typing on) and came within VERSION_GAP; any other edit is added
+// as a version of its own. An edit that was already saved adds nothing.
+const GROW_VERSION = `
+  UPDATE history SET value = n.value, at = n.at, seq = n.seq
+  FROM (
+    SELECT j.value ->> 'value' AS value, j.value ->> 'at' AS at,
+      (SELECT seq FROM users WHERE id = ?1) + j.key + 1 AS seq,
+      (SELECT h.id FROM history AS h
+       WHERE h.user = ?1
+         AND h.page = j.value ->> 'page'
+         AND h.row = j.value ->> 'row'
+         AND h.col = j.value ->> 'col'
+         AND h.at <= j.value ->> 'at'
+       ORDER BY h.at DESC
+       LIMIT 1) AS id
+    FROM json_each(?2) AS j
+  ) AS n
+  WHERE history.id = n.id
+    AND history.at > n.at - ?3
+    AND substr(n.value, 1, length(history.value)) = history.value
+    AND (history.value <> n.value OR history.at <> n.at)`;
 
 const ADD_VERSION = `
-  INSERT INTO history (user, page, row, col, value, at)
+  INSERT INTO history (user, page, row, col, value, at, seq)
   SELECT ?1, j.value ->> 'page', j.value ->> 'row', j.value ->> 'col', j.value ->> 'value',
-    j.value ->> 'at'
+    j.value ->> 'at', (SELECT seq FROM users WHERE id = ?1) + j.key + 1
   FROM json_each(?2) AS j
   WHERE NOT EXISTS (
     SELECT 1 FROM history AS h
@@ -52,8 +66,8 @@ const ADD_VERSION = `
       AND h.page = j.value ->> 'page'
       AND h.row = j.value ->> 'row'
       AND h.col = j.value ->> 'col'
-      AND h.at > (j.value ->> 'at') - ?3
-      AND h.at <= j.value ->> 'at')`;
+      AND h.at = j.value ->> 'at'
+      AND h.value = j.value ->> 'value')`;
 
 // The later edit wins. Every saved cell gets a new change number.
 const SAVE = `
@@ -68,11 +82,12 @@ const SAVE = `
 
 const COUNT = `UPDATE users SET seq = seq + json_array_length(?2) WHERE id = ?1`;
 
-// Cells sent that lost to a later edit: the device gets the value that won.
+// Cells sent that lost to a later edit: the device gets the value that won. CROSS JOIN keeps
+// the JSON as the outer loop, whatever the planner thinks of the table.
 const LOST = `
   SELECT c.page, c.row, c.col, c.value, c.at, c.seq
   FROM json_each(?2) AS j
-  JOIN cells AS c ON c.user = ?1
+  CROSS JOIN cells AS c ON c.user = ?1
     AND c.page = j.value ->> 'page'
     AND c.row = j.value ->> 'row'
     AND c.col = j.value ->> 'col'
@@ -103,8 +118,8 @@ export async function sync(
   const pushing = cells.length > 0;
   const statements = pushing
     ? [
-        db.prepare(UPDATE_VERSION).bind(id, json, VERSION_GAP),
-        db.prepare(ADD_VERSION).bind(id, json, VERSION_GAP),
+        db.prepare(GROW_VERSION).bind(id, json, VERSION_GAP),
+        db.prepare(ADD_VERSION).bind(id, json),
         db.prepare(SAVE).bind(id, json),
         db.prepare(COUNT).bind(id, json),
         db.prepare(LOST).bind(id, json),

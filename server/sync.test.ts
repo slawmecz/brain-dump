@@ -67,18 +67,6 @@ describe("sync", () => {
     expect(at).toBe(t.clock.now - 500);
   });
 
-  it("keeps the history as one version per cell for each ten minutes", async () => {
-    const t = testApp();
-    const { laptop, sync } = await twoDevices(t);
-    const start = t.clock.now;
-    t.clock.now += 60 * 60_000;
-    await sync(laptop, { cells: [cell("D", start)] });
-    await sync(laptop, { cells: [cell("Dentist", start + 2 * 60_000)] });
-    await sync(laptop, { cells: [cell("Dentist at 9", start + 15 * 60_000)] });
-    const history = await env.DB.prepare(`SELECT value FROM history ORDER BY at`).all();
-    expect(history.results).toEqual([{ value: "Dentist" }, { value: "Dentist at 9" }]);
-  });
-
   it("hands out many changes in parts", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);

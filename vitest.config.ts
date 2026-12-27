@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     projects: [
-      { test: { name: "app", include: ["src/**/*.test.ts"] } },
+      { test: { name: "app", include: ["src/**/*.test.ts", "scripts/**/*.test.ts"] } },
       {
         // The API runs in the same runtime as on Cloudflare, with a local D1 database.
         plugins: [
