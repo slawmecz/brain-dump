@@ -1,0 +1,44 @@
+// The build writes the version and the list of files into dist/sw.js (see src/precache.ts).
+const VERSION = "%VERSION%";
+const FILES = ["%FILES%"];
+const CACHE = `notatki-${VERSION}`;
+
+// No skipWaiting(): a new version waits until every window of the app is closed. A page that is
+// still open needs the files it started with, and after an update the server has only new ones.
+self.addEventListener("install", (event) => {
+  const requests = FILES.map((url) => new Request(url, { cache: "reload" }));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(requests)));
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((names) => Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  // The API, Google's sign-in and any other site always go to the network.
+  if (
+    request.method !== "GET" ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/")
+  ) {
+    return;
+  }
+  if (FILES.includes(url.pathname)) {
+    event.respondWith(fromCache(url.pathname, request));
+  } else if (request.mode === "navigate") {
+    // Every address in the app shows index.html. It opens from the cache at once, even on slow
+    // Wi-Fi, and the notes sync after that.
+    event.respondWith(fromCache("/", request));
+  }
+});
+
+function fromCache(url, request) {
+  return caches.match(url, { cacheName: CACHE }).then((cached) => cached ?? fetch(request));
+}

@@ -12,3 +12,12 @@ Store.open().then(
       '<p class="loading">Ta przeglądarka nie pozwala zapisywać notatek.<br>This browser does not allow saving notes.</p>';
   },
 );
+
+// Lets the app start without internet. Only a build has sw.js filled in (see src/precache.ts).
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/sw.js")
+      .catch((error) => console.warn("Service worker not registered:", error));
+  });
+}
