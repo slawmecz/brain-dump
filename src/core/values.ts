@@ -1,0 +1,131 @@
+import { ROMAN, type Lang } from "./dates";
+
+const LOCALE: Record<Lang, string> = { pl: "pl-PL", en: "en-GB" };
+
+function parsePlain(text: string, lang: Lang): number | null {
+  let s = text;
+  if (lang === "en") s = s.replace(/,/g, "");
+  else if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
+  return Number(s);
+}
+
+const TERM = /^[x×]?(\d[\d.,]*)[a-ząćęłńóśźż.×]*$/i;
+
+/**
+ * Reads a number the way people write it by hand: "4", "4,5", "1 600", "6.200",
+ * "900+1600" (a sum), "2x", "5 h", "-20". Hours may be written as "4:30".
+ * In Polish the comma is the decimal mark; in English it separates thousands.
+ */
+export function parseNumber(text: string, lang: Lang = "pl"): number | null {
+  const s = text.replace(/[\s\u00a0]/g, "");
+  if (!s) return null;
+
+  const hm = /^(\d+):([0-5]\d)$/.exec(s);
+  if (hm) return Number(hm[1]) + Number(hm[2]) / 60;
+
+  const parts = s.split(/(?=[+-])/);
+  let total = 0;
+  for (const part of parts) {
+    const sign = part.startsWith("-") ? -1 : 1;
+    const body = part.replace(/^[+-]/, "");
+    const m = TERM.exec(body);
+    if (!m) return null;
+    const value = parsePlain(m[1].replace(/[.,]$/, ""), lang);
+    if (value === null) return null;
+    total += sign * value;
+  }
+  return total;
+}
+
+/** A filled cell counts as 1 unless it holds a number ("×" is one session, "2x" is two). */
+export function amount(text: string, lang: Lang = "pl"): number | null {
+  if (!text.trim()) return null;
+  return parseNumber(text, lang) ?? 1;
+}
+
+/** Minutes after midnight from "13:30", "13.30", "1330", "930" or "13". */
+export function parseTime(text: string): number | null {
+  const s = text.trim();
+  let m = /^(\d{1,2})[:.,](\d{2})$/.exec(s) ?? /^(\d{1,2})(\d{2})$/.exec(s);
+  let hours: number, minutes: number;
+  if (m) {
+    hours = Number(m[1]);
+    minutes = Number(m[2]);
+  } else if ((m = /^(\d{1,2})$/.exec(s))) {
+    hours = Number(m[1]);
+    minutes = 0;
+  } else {
+    return null;
+  }
+  if (minutes > 59 || hours > 24 || (hours === 24 && minutes > 0)) return null;
+  return hours * 60 + minutes;
+}
+
+export function formatTime(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** Tidies a typed time ("1330" -> "13:30") and leaves anything else as typed. */
+export function normalizeTime(text: string): string {
+  const minutes = parseTime(text);
+  return minutes === null ? text.trim() : formatTime(minutes);
+}
+
+export function roundTo(value: number, step: number): number {
+  return Number((Math.round(value / step) * step).toFixed(10));
+}
+
+export function formatNumber(
+  value: number,
+  lang: Lang,
+  options: { sign?: boolean; decimals?: number } = {},
+): string {
+  return new Intl.NumberFormat(LOCALE[lang], {
+    maximumFractionDigits: options.decimals ?? 2,
+    useGrouping: "always",
+    signDisplay: options.sign ? "exceptZero" : "auto",
+  }).format(value);
+}
+
+export interface DateParts {
+  year: number;
+  month: number;
+  day: number;
+}
+
+function romanMonth(text: string): number {
+  return ROMAN.indexOf(text.toUpperCase()) + 1;
+}
+
+/** Reads "2027-01-04", "4.01.2027", "4.1.27", "4.01", "4 I 2027" or "4 I". */
+export function parseDate(text: string, defaultYear: number): DateParts | null {
+  const s = text.trim();
+  let year = defaultYear;
+  let month: number;
+  let day: number;
+
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (m) {
+    [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  } else if ((m = /^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2}|\d{4}))?$/.exec(s))) {
+    [day, month] = [Number(m[1]), Number(m[2])];
+    if (m[3]) year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  } else if ((m = /^(\d{1,2})\s*([IVX]+)\.?(?:\s*(\d{4}))?$/i.exec(s))) {
+    day = Number(m[1]);
+    month = romanMonth(m[2]);
+    if (m[3]) year = Number(m[3]);
+  } else {
+    return null;
+  }
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (month < 1 || month > 12 || date.getUTCDate() !== day) return null;
+  return { year, month, day };
+}
+
+export function daysBetween(a: DateParts, b: DateParts): number {
+  const ms = Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day);
+  return Math.round(ms / 86_400_000);
+}

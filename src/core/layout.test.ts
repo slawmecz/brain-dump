@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { checkLayout, starterLayout, type Layout } from "./layout";
+
+const withPage = (page: object): unknown => ({ v: 1, lang: "pl", fontSize: 20, pages: [page] });
+
+describe("layout checks", () => {
+  it("accepts the starter layouts", () => {
+    expect(checkLayout(starterLayout("pl")).ok).toBe(true);
+    expect(checkLayout(starterLayout("en")).ok).toBe(true);
+  });
+
+  it("rejects unknown keys, so typos do not pass silently", () => {
+    const result = checkLayout(
+      withPage({ id: "a", kind: "days", title: "A", fields: [], colour: "red" }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  it("explains broken formulas and unknown columns", () => {
+    const result = checkLayout(
+      withPage({
+        id: "work",
+        kind: "days",
+        title: "Praca",
+        fields: [
+          { id: "hours", label: "Godz.", type: "number" },
+          { id: "plan", label: "Plan", formula: "5 * dzien" },
+          { id: "bad", label: "Zły", formula: "hours +" },
+        ],
+      }),
+    );
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        'page "work", column "plan": unknown name dzien',
+        'page "work", column "bad": Unexpected end of formula',
+      ],
+    });
+  });
+
+  it("checks references between parts of a page", () => {
+    const result = checkLayout({
+      v: 1,
+      lang: "pl",
+      fontSize: 20,
+      pages: [
+        {
+          id: "x",
+          kind: "days",
+          title: "X",
+          fields: [{ id: "h", label: "H", bottom: [{ fn: "sum", vs: "h" }] }],
+        },
+        {
+          id: "x",
+          kind: "items",
+          title: "Y",
+          stats: [{ label: "S", fn: "sum", parts: [["nope"]] }],
+        },
+        { id: "z", kind: "list", title: "Z", fields: [], groupBy: "cat" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual([
+        'page id "x" is used twice',
+        'page "x", column "h": "vs" must name a computed column',
+        'page "x": stat "S" names unknown group "nope"',
+        'page "z": groupBy must name a column',
+      ]);
+    }
+  });
+
+  it("keeps fonts readable", () => {
+    const tiny: Layout = { ...starterLayout("pl"), fontSize: 12 };
+    expect(checkLayout(tiny).ok).toBe(false);
+  });
+});
