@@ -24,6 +24,8 @@ export default defineConfig({
           name: "server",
           include: ["server/**/*.test.ts"],
           setupFiles: ["./server/test-setup.ts"],
+          // The Claude SDK is hundreds of small files; bundled once, the tests start fast.
+          deps: { optimizer: { ssr: { enabled: true, include: ["@anthropic-ai/sdk"] } } },
         },
       },
     ],

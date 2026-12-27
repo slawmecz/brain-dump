@@ -21,6 +21,23 @@ const pl = {
   otherAccount:
     "Na tym komputerze są notatki konta {email}, które nie zostały jeszcze wysłane. Zaloguj się tym kontem.",
   loading: "Wczytuję…",
+  close: "Zamknij",
+  assistant: "Asystent",
+  assistantIntro:
+    "Napisz albo powiedz, co zmienić w tabelach, na przykład: „dodaj kolumnę Uwagi w zakładce Sen” albo „większe litery”. Asystent nie widzi Twoich notatek.",
+  you: "Ty",
+  yourMessage: "Twoja wiadomość",
+  send: "Wyślij",
+  speak: "Mów",
+  listening: "Słucham… (kliknij, gdy skończysz)",
+  assistantWorking: "Asystent pracuje…",
+  assistantOffline: "Asystent działa tylko z internetem.",
+  assistantLimit: "Na dziś to już wszystko – asystent odpowie znowu jutro.",
+  assistantOff: "Asystent nie jest włączony dla tego konta.",
+  assistantFailed: "Nie udało się połączyć z asystentem. Spróbuj za chwilę.",
+  assistantNoReply: "Asystent nie odpowiedział. Napisz to inaczej i spróbuj jeszcze raz.",
+  micBlocked: "Przeglądarka nie pozwala używać mikrofonu.",
+  micFailed: "Nie udało się rozpoznać mowy. Spróbuj jeszcze raz albo napisz.",
 };
 
 const en: typeof pl = {
@@ -44,6 +61,23 @@ const en: typeof pl = {
   otherAccount:
     "This device has notes of {email} that were not sent yet. Sign in with that account.",
   loading: "Loading…",
+  close: "Close",
+  assistant: "Assistant",
+  assistantIntro:
+    "Write or say what to change in the tables, for example “add a Remarks column to Sleep” or “bigger letters”. The assistant can't see your notes.",
+  you: "You",
+  yourMessage: "Your message",
+  send: "Send",
+  speak: "Speak",
+  listening: "Listening… (click when done)",
+  assistantWorking: "The assistant is working…",
+  assistantOffline: "The assistant needs the internet.",
+  assistantLimit: "That's all for today – the assistant will answer again tomorrow.",
+  assistantOff: "The assistant is not switched on for this account.",
+  assistantFailed: "Could not reach the assistant. Try again in a moment.",
+  assistantNoReply: "The assistant gave no answer. Say it differently and try again.",
+  micBlocked: "The browser does not allow the microphone.",
+  micFailed: "Speech was not recognised. Try again or type.",
 };
 
 export type Strings = typeof pl;

@@ -9,18 +9,18 @@ export const demoLayout: Layout = {
     {
       id: "log",
       kind: "days",
-      title: "Dziennik",
+      title: "Praca",
       fields: [
         { id: "start", label: "Start", type: "time" },
-        { id: "end", label: "Koniec", type: "time" },
         {
           id: "hours",
           label: "Godz.",
-          formula: "end - start",
+          type: "number",
           top: [{ fn: "avg", per: "days", round: 0.5, unit: "h" }],
-          bottom: [{ fn: "sum" }],
+          bottom: [{ fn: "sum", vs: "plan" }],
         },
-        { id: "note", label: "Notatka", width: 14 },
+        { id: "total", label: "Narast.", formula: "hours", running: true },
+        { id: "plan", label: "Plan", formula: "5 * day" },
       ],
     },
     {
@@ -95,10 +95,9 @@ export function demoCells(year: number, month: number): [string, string, string,
   const day = (d: number) => `${year}-${m}-${String(d).padStart(2, "0")}`;
   return [
     ["log", day(1), "start", "8:00"],
-    ["log", day(1), "end", "12:30"],
-    ["log", day(2), "start", "9:15"],
-    ["log", day(2), "end", "14:00"],
-    ["log", day(2), "note", "spotkanie"],
+    ["log", day(1), "hours", "4,5"],
+    ["log", day(2), "start", "13:30"],
+    ["log", day(2), "hours", "5"],
     ["weight", `${year}-01`, "anna", "61,5"],
     ["weight", `${year}-01`, "piotr", "82"],
     ["sport", "0000000011", "name", "Bieganie (km)"],

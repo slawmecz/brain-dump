@@ -17,6 +17,8 @@ interface Cell {
 export function mockApi(): Plugin {
   const cells = new Map<string, Cell & { seq: number }>();
   let seq = 0;
+  let layout = demoLayout;
+  let layoutVersion = 1;
 
   const put = (cell: Cell) => {
     const key = `${cell.page}|${cell.row}|${cell.col}`;
@@ -49,7 +51,7 @@ export function mockApi(): Plugin {
       server.middlewares.use("/api", async (req, res) => {
         if (req.url === "/me") {
           return send(res, 200, {
-            user: { id: 1, email: "demo@example.com", name: "Demo", ai: false },
+            user: { id: 1, email: "demo@example.com", name: "Demo", ai: true },
           });
         }
         if (req.url === "/sync" && req.method === "POST") {
@@ -66,8 +68,24 @@ export function mockApi(): Plugin {
             cursor: seq,
             cells: newer,
             more: false,
-            layout: body.layoutVersion < 1 ? { version: 1, data: demoLayout } : undefined,
+            layout:
+              body.layoutVersion < layoutVersion
+                ? { version: layoutVersion, data: layout }
+                : undefined,
           });
+        }
+        if (req.url === "/assistant" && req.method === "POST") {
+          // A stand-in that knows one request, enough to try the panel without an API key.
+          const { chat } = JSON.parse(await read(req)) as { chat: { text: string }[] };
+          if (!/większe|bigger/i.test(chat.at(-1)?.text ?? "")) {
+            return send(res, 200, {
+              reply: "W wersji pokazowej umiem tylko powiększyć litery.",
+              changed: false,
+            });
+          }
+          layout = { ...layout, fontSize: Math.min(40, layout.fontSize + 4) };
+          layoutVersion += 1;
+          return send(res, 200, { reply: "Powiększyłem litery.", changed: true });
         }
         send(res, 404, { error: "not found" });
       });

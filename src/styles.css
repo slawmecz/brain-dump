@@ -31,11 +31,14 @@ body {
   margin: 0;
 }
 
+/* A little space around the page, like the margin of a sheet of paper. It sits outside the
+   scrolling box, so nothing shows beside the sticky first column. */
 #app {
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
+  padding: max(0.3rem, 1.2vh) max(0.4rem, 2.5vw);
 }
 
 button {
@@ -57,6 +60,10 @@ button:active,
 button.pressed {
   background: #000;
   color: #fff;
+}
+
+button:disabled {
+  cursor: wait;
 }
 
 button:focus-visible,
@@ -95,6 +102,13 @@ a:focus-visible {
   color: #fff;
 }
 
+.tabs .tools {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding-bottom: 0.3rem;
+}
+
 .status {
   margin: 0;
   padding: 0.3rem 0.6rem;
@@ -113,6 +127,18 @@ a:focus-visible {
   font-size: 1.2rem;
   font-weight: 600;
   text-align: center;
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.main > .page,
+.main > .loading {
+  flex: 1;
+  min-width: 0;
 }
 
 /* One page: toolbar, the table (scrolls inside), an optional note */
@@ -408,6 +434,83 @@ th.name textarea.cell {
   font-variant-numeric: tabular-nums;
 }
 
+/* The assistant: a column on the right, so a change shows in the table beside it */
+
+.assistant {
+  display: flex;
+  flex-direction: column;
+  width: min(26rem, 42%);
+  border-left: 2px solid var(--line);
+  background: #fff;
+}
+
+.assistant-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 2px solid var(--line);
+}
+
+.assistant-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.assistant-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5rem;
+}
+
+.assistant-log p {
+  margin: 0 0 0.6rem;
+}
+
+.assistant-log .asked,
+.assistant-log .problem {
+  padding: 0.3rem 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.assistant-log .working,
+.assistant-log .problem {
+  font-weight: 700;
+}
+
+.assistant-log .problem {
+  background: var(--today);
+}
+
+.assistant form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.5rem;
+  border-top: 2px solid var(--line);
+}
+
+.assistant label {
+  font-weight: 700;
+}
+
+.assistant textarea {
+  font: inherit;
+  color: #000;
+  border: 2px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  resize: vertical;
+}
+
+.assistant-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
 /* Sign-in */
 
 .signin {
@@ -435,6 +538,16 @@ th.name textarea.cell {
 .signin .message {
   margin-top: 1rem;
   font-weight: 700;
+}
+
+@media (max-width: 700px) {
+  .assistant {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    width: auto;
+    border-left: 0;
+  }
 }
 
 @media (max-width: 600px) {

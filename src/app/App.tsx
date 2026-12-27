@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { starterLayout, type Page } from "../core/layout";
+import { Assistant, type ChatLine } from "./Assistant";
 import { STRINGS, type Strings } from "./i18n";
 import type { Store, User } from "./store";
 import { Syncer, type SyncState } from "./sync";
@@ -17,6 +18,8 @@ export function App({ store }: { store: Store }) {
   const [, redraw] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
+  const [panel, setPanel] = useState<"assistant" | null>(null);
+  const [chat, setChat] = useState<ChatLine[]>([]);
   const syncer = useMemo(
     () => new Syncer(store, setSyncState, () => starterLayout(browserLang())),
     [store],
@@ -37,6 +40,14 @@ export function App({ store }: { store: Store }) {
     void navigator.storage?.persist?.();
     store.onEdit = () => syncer.soon();
     void syncer.run();
+    // The account may have changed on the server (the assistant switched on, say).
+    void fetch("/api/me")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const { user } = (await res.json()) as { user: User };
+        if (user.id === store.user?.id) await store.setUser(user);
+      })
+      .catch(() => null);
     const again = () => {
       if (document.visibilityState === "visible") void syncer.run();
     };
@@ -49,7 +60,7 @@ export function App({ store }: { store: Store }) {
       removeEventListener("online", again);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [store.user]);
+  }, [store.user?.id]);
 
   useEffect(() => {
     document.documentElement.style.fontSize = `${layout?.fontSize ?? 20}px`;
@@ -75,6 +86,16 @@ export function App({ store }: { store: Store }) {
               {p.title}
             </a>
           ))}
+          {store.user.ai && (
+            <span class="tools">
+              <Button
+                pressed={panel === "assistant"}
+                onClick={() => setPanel(panel === "assistant" ? null : "assistant")}
+              >
+                {t.assistant}
+              </Button>
+            </span>
+          )}
         </nav>
       )}
       {syncState !== "ok" && (
@@ -89,11 +110,25 @@ export function App({ store }: { store: Store }) {
           )}
         </p>
       )}
-      {!layout ? (
-        <p class="loading">{t.loading}</p>
-      ) : (
-        page && <PageView key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
-      )}
+      <div class="main">
+        {!layout ? (
+          <p class="loading">{t.loading}</p>
+        ) : (
+          page && (
+            <PageView key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
+          )
+        )}
+        {panel === "assistant" && (
+          <Assistant
+            t={t}
+            lang={lang}
+            chat={chat}
+            setChat={setChat}
+            onAnswer={() => void syncer.run()}
+            onClose={() => setPanel(null)}
+          />
+        )}
+      </div>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { createApp, type Bindings } from "./app";
+import { createApp, type Bindings, type Deps } from "./app";
 import { sha256 } from "./tokens";
 
 export const SITE = "https://notes.test";
@@ -14,11 +14,11 @@ async function fakeGoogle(token: string) {
 
 export type TestApp = ReturnType<typeof testApp>;
 
-export function testApp(bindings: Partial<Bindings> = {}) {
+export function testApp(bindings: Partial<Bindings> = {}, deps: Partial<Deps> = {}) {
   const clock = { now: Date.UTC(2027, 0, 5, 12) };
   return {
     clock,
-    app: createApp({ verifyGoogle: fakeGoogle, now: () => clock.now }),
+    app: createApp({ verifyGoogle: fakeGoogle, now: () => clock.now, ...deps }),
     bindings: { DB: env.DB, GOOGLE_CLIENT_ID: "test-client", ...bindings } as Bindings,
   };
 }

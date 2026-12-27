@@ -2,9 +2,12 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
+import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { checkLayout } from "../src/core/layout";
+import { claudeClient, runAssistant, type Claude } from "./assistant";
 import type { GoogleProfile } from "./google";
+import { layoutVersion, saveLayout } from "./layouts";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
 
@@ -13,10 +16,14 @@ export interface Bindings {
   GOOGLE_CLIENT_ID: string;
   /** Accounts that may use the assistant, comma separated. */
   AI_EMAILS?: string;
+  ANTHROPIC_API_KEY?: string;
+  /** Assistant requests per account per day, 40 when not set. */
+  AI_DAILY_LIMIT?: string;
 }
 
 export interface Deps {
   verifyGoogle: (token: string, clientId: string) => Promise<GoogleProfile>;
+  claude?: (apiKey: string) => Claude;
   now?: () => number;
 }
 
@@ -50,6 +57,19 @@ const Sync = v.object({
 const SaveLayout = v.object({
   base: v.pipe(v.number(), v.integer(), v.minValue(0)),
   layout: v.unknown(),
+});
+
+const Ask = v.object({
+  chat: v.pipe(
+    v.array(
+      v.object({
+        role: v.picklist(["user", "assistant"]),
+        text: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
+      }),
+    ),
+    v.minLength(1),
+    v.maxLength(40),
+  ),
 });
 
 async function read<S extends v.GenericSchema>(c: Context, schema: S) {
@@ -232,20 +252,61 @@ export function createApp(deps: Deps) {
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
     const account = c.get("account");
     if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
-    const db = c.env.DB;
-    const version = account.layout + 1;
-    try {
-      await db.batch([
-        db
-          .prepare(`INSERT INTO layouts (user, version, body, at) VALUES (?, ?, ?, ?)`)
-          .bind(account.id, version, JSON.stringify(checked.layout), now()),
-        db.prepare(`UPDATE users SET layout = ? WHERE id = ?`).bind(version, account.id),
-      ]);
-    } catch {
-      // Another device saved this version first.
-      return c.json({ version: account.layout }, 409);
-    }
+    const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    // null: another device saved this version first.
+    if (version === null) return c.json({ version: account.layout }, 409);
     return c.json({ version });
+  });
+
+  app.post("/assistant", signedIn, async (c) => {
+    const account = c.get("account");
+    if (!publicUser(c.env, account).ai) return c.json({ error: "not allowed" }, 403);
+    const key = c.env.ANTHROPIC_API_KEY;
+    if (!key) return c.json({ error: "unavailable" }, 503);
+    const body = await read(c, Ask);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const chat = body.chat.slice(-20);
+    while (chat[0]?.role === "assistant") chat.shift();
+    if (chat.at(-1)?.role !== "user") return c.json({ error: "bad request" }, 400);
+
+    // Counted before the model is called, in one statement, so parallel requests can't go over.
+    const db = c.env.DB;
+    const day = new Date(now()).toISOString().slice(0, 10);
+    const counted = await db
+      .prepare(
+        `INSERT INTO ai_usage (user, day, requests) VALUES (?1, ?2, 1)
+         ON CONFLICT (user, day) DO UPDATE SET requests = requests + 1 WHERE requests < ?3
+         RETURNING requests`,
+      )
+      .bind(account.id, day, Number(c.env.AI_DAILY_LIMIT) || 40)
+      .first();
+    if (!counted) return c.json({ error: "limit" }, 429);
+
+    const spent = { input: 0, output: 0 };
+    try {
+      const answer = await runAssistant({
+        claude: (deps.claude ?? claudeClient)(key),
+        db,
+        user: account.id,
+        version: account.layout,
+        layout: await layoutVersion(db, account.id, account.layout),
+        chat,
+        now,
+        spent,
+      });
+      return c.json(answer);
+    } catch (e) {
+      if (!(e instanceof APIError)) throw e;
+      console.error("Claude API error", e.status, e.requestID);
+      return c.json({ error: "claude" }, 502);
+    } finally {
+      await db
+        .prepare(
+          `UPDATE ai_usage SET input = input + ?, output = output + ? WHERE user = ? AND day = ?`,
+        )
+        .bind(spent.input, spent.output, account.id, day)
+        .run();
+    }
   });
 
   app.notFound((c) => c.json({ error: "not found" }, 404));

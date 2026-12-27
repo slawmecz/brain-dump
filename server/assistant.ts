@@ -1,0 +1,236 @@
+import Anthropic from "@anthropic-ai/sdk";
+import * as v from "valibot";
+import { checkLayout, type Layout } from "../src/core/layout";
+import { applyPatch, PatchError, type PatchOp } from "../src/core/patch";
+import { saveLayout, undoTarget } from "./layouts";
+
+type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
+type Message = Anthropic.Beta.BetaMessage;
+
+/** The part of the Anthropic client the assistant uses, so tests can stand in for it. */
+export interface Claude {
+  create(request: Request): Promise<Message>;
+}
+
+export function claudeClient(apiKey: string): Claude {
+  const client = new Anthropic({ apiKey, maxRetries: 1 });
+  return { create: (request) => client.beta.messages.create(request) };
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+const PROMPT = `You are the assistant built into a notebook app that works like a paper planner: tabs of tables where the owner writes notes. You talk with the owner, who is not technical and may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: tabs, columns, summaries, sizes. You can't see or change what is written in the tables.
+
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed, using the names the owner sees (tab titles, column labels). Never mention JSON, layouts, ids, versions or tools.
+
+Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something because the format below has no way to express it, say so plainly and suggest asking the person who set up the app.
+
+Removing a tab or a column only hides it: what was typed there stays stored, and adding it back with the same id shows it again. So never change an existing id; rename through title or label. New ids use lowercase letters, digits and _, start with a letter and are unique in their list. Before removing a tab or a column that may hold entries, make sure that is what the owner wants.
+
+Make changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Examples: {"op": "replace", "path": "/pages/0/title", "from": null, "value": "\\"Praca\\""} and {"op": "add", "path": "/pages/2/fields/-", "from": null, "value": "{\\"id\\": \\"uwagi\\", \\"label\\": \\"Uwagi\\", \\"width\\": 12}"}. The value is JSON text. Put all operations for one request into one call. If the call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
+
+The layout format:
+- Layout: {v: 1, lang: "pl" | "en", fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order}.
+- Every page: {id, title (up to 40 characters), kind, note (optional text shown under the table)}.
+- kind "days": a planner with months side by side and one row per day. fields: the columns of each month.
+- kind "months": one row per month of a year. fields: the columns.
+- kind "items": a yearly table with one row per item (a sport, an event), the days of a chosen month and the twelve months. groups (optional): [{id, label}] to group the items. stats (optional): summary rows [{label, fn: "days" (days with an entry) | "entries" | "sum", parts (optional): lists of group ids counted separately and shown as a+b, at (optional): "top" | "bottom"}].
+- kind "ledger": money per month for each item, with totals. groups (optional): [{id, label}]. fields: the values per month, e.g. in and out. totals (optional): [{id, label, formula over the fields, running (optional): true for a total that adds up over the year}]. chart (optional): the id of a total to draw as bars.
+- kind "list": a plain list of rows. fields: the columns. groupBy (optional): the id of a column whose values group the rows. monthly (optional): true for a separate list each month. monthFields (optional): fields with one value for the whole month (with monthly).
+- Field: {id, label (up to 60 characters), type (optional): "text" (default) | "number" | "time" (like 8:30) | "mark" (one sign such as ×) | "date", width (optional): 1 to 60 (in letters), formula (optional): makes the column computed, running (optional): true to add the values up down the month, top and bottom (optional): summaries shown above and below each month}.
+- Formula: numbers, + - * / and brackets, the ids of other columns in the same row, and round(x, step), min, max, abs. In days pages also day (day of the month), days (days in the month), month and year; in months pages month and year. In lists also nr (the row's number under its date) and gap (days since the previous date).
+- Summary: {fn: "sum" | "avg" | "count" | "min" | "max" | "ytd" (total since January / average per month), per (optional): "days" for an average per day so far instead of per filled cell, round (optional): a step such as 0.5, vs (optional): the id of a computed plan column, which adds the difference such as "105 (-50)", unit (optional): text after the value, label (optional): text before it}.`;
+
+const TOOLS: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "change_layout",
+    description:
+      "Changes the notebook with JSON Patch operations (RFC 6902) on the current layout. " +
+      "Every change is checked and saved as a new version, or the mistakes are reported back.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        operations: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              op: { type: "string", enum: ["add", "replace", "remove", "move"] },
+              path: { type: "string", description: "JSON Pointer, e.g. /pages/2/fields/-" },
+              from: { type: ["string", "null"], description: "Where a moved value comes from" },
+              value: { type: ["string", "null"], description: "The new value as JSON text" },
+            },
+            required: ["op", "path", "from", "value"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["operations"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "undo_layout",
+    description: "Takes back the last change to the notebook. Called again, goes one step further.",
+    strict: true,
+    input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  },
+];
+
+const Operations = v.object({
+  operations: v.pipe(
+    v.array(
+      v.object({
+        op: v.picklist(["add", "replace", "remove", "move"]),
+        path: v.string(),
+        from: v.nullable(v.string()),
+        value: v.nullable(v.string()),
+      }),
+    ),
+    v.minLength(1),
+    v.maxLength(50),
+  ),
+});
+
+/** Model calls in one turn, so a confused model can't keep spending the API key. */
+const MAX_STEPS = 6;
+/** Tool runs in one turn. Each takes up to 3 queries and D1 allows 50 per request. */
+const MAX_TOOL_RUNS = 10;
+
+async function ask(claude: Claude, request: Request): Promise<Message> {
+  try {
+    return await claude.create(request);
+  } catch (e) {
+    // Fast mode has a rate limit of its own; standard speed still works when it is used up.
+    if (e instanceof Anthropic.RateLimitError)
+      return claude.create({ ...request, speed: "standard" });
+    throw e;
+  }
+}
+
+export interface Turn {
+  claude: Claude;
+  db: D1Database;
+  user: number;
+  version: number;
+  layout: Layout | null;
+  chat: ChatMessage[];
+  now: () => number;
+  /** Tokens used so far; filled in as the turn goes, so a turn that fails half way counts too. */
+  spent: { input: number; output: number };
+}
+
+export interface Answer {
+  reply: string;
+  changed: boolean;
+}
+
+export async function runAssistant(turn: Turn): Promise<Answer> {
+  const { claude, db, user, now, spent } = turn;
+  let { layout, version } = turn;
+  let changed = false;
+  let toolRuns = 0;
+
+  // Stays the same for the whole turn: model replies are sent back as they came, so the
+  // reasoning in them stays valid (it is tied to the exact conversation before it).
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [
+    { type: "text", text: PROMPT, cache_control: { type: "ephemeral" } },
+    { type: "text", text: `The current layout:\n${JSON.stringify(layout)}` },
+  ];
+  const messages: Anthropic.Beta.BetaMessageParam[] = turn.chat.map((m) => ({
+    role: m.role,
+    content: m.text,
+  }));
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const response = await ask(claude, {
+      model: "claude-opus-5-5",
+      speed: "fast",
+      max_tokens: 16000,
+      output_config: { effort: "medium" },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      cache_control: { type: "ephemeral" },
+      tools: TOOLS,
+      system,
+      messages,
+    });
+    const usage = response.usage;
+    spent.input +=
+      usage.input_tokens +
+      (usage.cache_read_input_tokens ?? 0) +
+      (usage.cache_creation_input_tokens ?? 0);
+    spent.output += usage.output_tokens;
+
+    if (response.stop_reason !== "tool_use") {
+      // After a refusal (also by the fallback model) the reply stays empty and the app says so.
+      return { reply: response.stop_reason === "refusal" ? "" : textOf(response), changed };
+    }
+    messages.push({ role: "assistant", content: response.content });
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    for (const block of response.content) {
+      if (block.type !== "tool_use") continue;
+      const [text, failed] = await runTool(block.name, block.input);
+      results.push({ type: "tool_result", tool_use_id: block.id, content: text, is_error: failed });
+    }
+    messages.push({ role: "user", content: results });
+  }
+  return { reply: "", changed };
+
+  async function runTool(name: string, input: unknown): Promise<readonly [string, boolean]> {
+    if (++toolRuns > MAX_TOOL_RUNS) return ["Too many changes in one go. Stop here.", true];
+    if (name === "undo_layout") {
+      const target = await undoTarget(db, user, version);
+      if (!target) return ["There is no earlier change to take back.", true];
+      return save(target.layout, "Took back the last change.", target.restores);
+    }
+    if (name !== "change_layout") return [`There is no tool called ${name}.`, true];
+    const parsed = v.safeParse(Operations, input);
+    if (!parsed.success) return ["The operations don't match the tool's schema.", true];
+    if (!layout) return ["This notebook has no layout yet.", true];
+    let next: unknown;
+    try {
+      next = applyPatch(layout, parsed.output.operations.map(toPatchOp));
+    } catch (e) {
+      if (e instanceof PatchError || e instanceof SyntaxError) return [e.message, true];
+      throw e;
+    }
+    return save(next, "Saved.", null);
+  }
+
+  async function save(next: unknown, done: string, restores: number | null) {
+    const checked = checkLayout(next);
+    if (!checked.ok) return [`Not saved. Mistakes:\n${checked.errors.join("\n")}`, true] as const;
+    const saved = await saveLayout(db, user, version, checked.layout, now(), restores);
+    if (saved === null) {
+      return [
+        "Not saved: the notebook was just changed on another device. Try again.",
+        true,
+      ] as const;
+    }
+    layout = checked.layout;
+    version = saved;
+    changed = true;
+    return [done, false] as const;
+  }
+}
+
+function toPatchOp(op: v.InferOutput<typeof Operations>["operations"][number]): PatchOp {
+  return {
+    op: op.op,
+    path: op.path,
+    from: op.from ?? undefined,
+    value: op.value === null ? undefined : JSON.parse(op.value),
+  };
+}
+
+function textOf(message: Message): string {
+  return message.content
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("\n")
+    .trim();
+}
