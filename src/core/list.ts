@@ -1,5 +1,5 @@
 import type { Lang } from "./dates";
-import { basicSummary, cellNumber } from "./days";
+import { basicSummary, cellNumber, filled } from "./days";
 import { compile, evaluate } from "./formula";
 import type { PageOf } from "./layout";
 import type { Sheet } from "./sheet";
@@ -97,7 +97,10 @@ export function listSummaries(page: ListPage, rows: ListRow[], lang: Lang): stri
     page.fields.map((field, i) => {
       const s = field.bottom?.[level];
       if (!s) return "";
-      const values = rows.map((row) => row.numbers[i]).filter((v): v is number => v !== null);
+      const values =
+        s.fn === "count"
+          ? filled(rows.map((row) => row.values[i]))
+          : rows.map((row) => row.numbers[i]).filter((v): v is number => v !== null);
       return basicSummary(s, field, values, lang)?.text ?? "";
     }),
   );

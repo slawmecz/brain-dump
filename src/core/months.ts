@@ -1,5 +1,5 @@
 import { monthKey, type Lang } from "./dates";
-import { basicSummary, cellNumber, formatValue } from "./days";
+import { basicSummary, cellNumber, filled, formatValue } from "./days";
 import { compile, evaluate } from "./formula";
 import type { PageOf } from "./layout";
 import type { Sheet } from "./sheet";
@@ -39,7 +39,9 @@ export function monthsTable(page: PageOf<"months">, sheet: Sheet, year: number, 
   const bottom = Array.from({ length: depth }, (_, level) =>
     page.fields.map((field, i) => {
       const s = field.bottom?.[level];
-      return s ? (basicSummary(s, field, perField[i], lang)?.text ?? "") : "";
+      if (!s) return "";
+      const values = s.fn === "count" ? filled(rows.map((r) => r.values[i])) : perField[i];
+      return basicSummary(s, field, values, lang)?.text ?? "";
     }),
   );
   return { rows, bottom };

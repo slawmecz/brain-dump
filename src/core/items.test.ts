@@ -98,4 +98,17 @@ describe("items", () => {
     expect(hours.days[2]).toBe("");
     expect(hours.days).toHaveLength(28);
   });
+
+  it("leaves ratings and pages out of the hours but counts their days", () => {
+    const sheet = sheetWith({
+      p1: { name: "Taktyka", group: "practice", "2027-03-02": "2" },
+      elo: { name: "Ranking", group: "practice", show: "last", "2027-03-02": "1630" },
+      book: { name: "Końcówki", group: "drills", show: "progress", "2027-03-05": "40" },
+    });
+    const items = itemsOf(training, sheet);
+    const [days, hours] = statRows(training, sheet, items, 2027, 3, "pl");
+    expect(days.months[3]).toBe("2");
+    expect(hours.months[3]).toBe("2");
+    expect(hours.days[1]).toBe("2");
+  });
 });

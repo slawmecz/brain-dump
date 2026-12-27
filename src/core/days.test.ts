@@ -113,6 +113,26 @@ describe("sleep", () => {
     expect(table.bottom).toEqual([["", "", "1", "6 ×", "1"]]);
     expect(table.rows[0].values.slice(0, 2)).toEqual(["10", ""]);
   });
+
+  it("averages bedtimes around midnight and leaves plain times alone", () => {
+    const page: PageOf<"days"> = {
+      ...sleep,
+      fields: [
+        { id: "wake", label: "Pobudka", type: "time", bottom: [{ fn: "avg" }] },
+        { id: "bed", label: "Łóżko", type: "time", bottom: [{ fn: "avg" }] },
+      ],
+    };
+    const sheet = new Sheet();
+    for (const [day, wake, bed] of [
+      ["01", "6:00", "23:00"],
+      ["02", "6:00", "0:30"],
+      ["03", "9:00", ""],
+    ]) {
+      sheet.set("sleep", `2027-01-${day}`, "wake", wake);
+      if (bed) sheet.set("sleep", `2027-01-${day}`, "bed", bed);
+    }
+    expect(monthTable(page, sheet, 2027, 1, longAgo, "pl").bottom).toEqual([["7:00", "23:45"]]);
+  });
 });
 
 describe("clients", () => {

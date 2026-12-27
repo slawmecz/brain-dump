@@ -135,7 +135,9 @@ export function monthTable(
     return Array.from({ length: depth }, (_, row) =>
       fields.map((field, i) => {
         const s = pick(field)?.[row];
-        return s ? summarize(s, field, perField[i], ctx) : "";
+        if (!s) return "";
+        const values = s.fn === "count" ? filled(rows.map((r) => r.values[i])) : perField[i];
+        return summarize(s, field, values, ctx);
       }),
     );
   };
@@ -163,6 +165,27 @@ function monthValues(ctx: SummaryContext, field: Field, month: number): number[]
   return values;
 }
 
+/**
+ * The average of clock times, taken around the clock: 23:00 and 0:30 give 23:45, not 11:45.
+ * Times that don't cross midnight get their plain average.
+ */
+function clockAverage(hours: number[]): number | null {
+  let x = 0;
+  let y = 0;
+  for (const h of hours) {
+    x += Math.cos((h / 12) * Math.PI);
+    y += Math.sin((h / 12) * Math.PI);
+  }
+  if (Math.hypot(x, y) < 1e-9) return null;
+  const center = (Math.atan2(y, x) / Math.PI) * 12;
+  const unwrapped = hours.map((h) => h + 24 * Math.round((center - h) / 24));
+  const minutes = Math.round((unwrapped.reduce((a, b) => a + b, 0) / hours.length) * 60);
+  return (((minutes % 1440) + 1440) % 1440) / 60;
+}
+
+/** What "count" counts: the filled cells, words too (names in a list), one each. */
+export const filled = (texts: string[]): number[] => texts.filter((t) => t !== "").map(() => 1);
+
 /** sum, count, avg (per filled cell unless `divisor` is given), min and max, rounded and labelled. */
 export function basicSummary(
   s: Summary,
@@ -178,9 +201,13 @@ export function basicSummary(
     case "count":
       value = values.length;
       break;
-    case "avg":
-      value = total / (divisor ?? values.length);
+    case "avg": {
+      const clock = field?.type === "time" && divisor === undefined;
+      const average = clock ? clockAverage(values) : total / (divisor ?? values.length);
+      if (average === null) return null;
+      value = average;
       break;
+    }
     case "min":
       value = Math.min(...values);
       break;

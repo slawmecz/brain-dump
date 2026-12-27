@@ -66,10 +66,10 @@ describe("lists", () => {
       kind: "list",
       title: "Wycieczki",
       fields: [
-        { id: "date", label: "Data", type: "date" },
-        { id: "after", label: "Po dniach", formula: "gap" },
+        { id: "date", label: "Data", type: "date", bottom: [{ fn: "count", label: "Wyjazdy:" }] },
+        { id: "after", label: "Po dniach", formula: "gap", bottom: [{ fn: "avg", label: "śr." }] },
         { id: "nr", label: "Nr", formula: "nr" },
-        { id: "name", label: "Uczestnik" },
+        { id: "name", label: "Uczestnik", bottom: [{ fn: "count" }] },
       ],
     };
     const sheet = new Sheet();
@@ -93,6 +93,8 @@ describe("lists", () => {
       ["14 II", "41", "1", "D"],
       ["", "", "2", "E"],
     ]);
+    const all = listRows(trips, sheet, "pl");
+    expect(listSummaries(trips, all, "pl")).toEqual([["Wyjazdy: 2", "śr. 41", "", "5"]]);
   });
 
   it("sums the company and private columns separately and works out income", () => {

@@ -154,10 +154,12 @@ export function statRows(
 
     for (const item of inStat) {
       const part = Math.max(partOf(item), 0);
+      // A rating or pages read are not hours: they count as days and entries, but not in sums.
+      const adds = item.show !== "last" && item.show !== "progress";
       for (const [col, text] of rows.get(item.id) ?? []) {
         if (col.length !== 10 || !col.startsWith(prefix)) continue;
         const m = Number(col.slice(5, 7));
-        const number = parseNumber(text, lang) ?? 0;
+        const number = adds ? (parseNumber(text, lang) ?? 0) : 0;
         for (const i of [0, m]) {
           monthDays[i].add(col);
           monthEntries[i]++;
