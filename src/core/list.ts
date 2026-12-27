@@ -1,9 +1,9 @@
-import type { Lang } from "./dates";
-import { basicSummary, cellNumber, filled } from "./days";
-import { compile, evaluate } from "./formula";
-import type { PageOf } from "./layout";
-import type { Sheet } from "./sheet";
-import { daysBetween, formatNumber, parseDate, type DateParts } from "./values";
+import type { Lang } from "./dates.ts";
+import { basicSummary, cellNumber, filled } from "./days.ts";
+import { compile, evaluate } from "./formula.ts";
+import type { PageOf } from "./layout.ts";
+import type { Sheet } from "./sheet.ts";
+import { daysBetween, formatNumber, parseDate, type DateParts } from "./values.ts";
 
 type ListPage = PageOf<"list">;
 

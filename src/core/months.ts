@@ -1,8 +1,8 @@
-import { monthKey, type Lang } from "./dates";
-import { basicSummary, cellNumber, filled, formatValue } from "./days";
-import { compile, evaluate } from "./formula";
-import type { PageOf } from "./layout";
-import type { Sheet } from "./sheet";
+import { monthKey, type Lang } from "./dates.ts";
+import { basicSummary, cellNumber, filled, formatValue } from "./days.ts";
+import { compile, evaluate } from "./formula.ts";
+import type { PageOf } from "./layout.ts";
+import type { Sheet } from "./sheet.ts";
 
 /** A year with the months as rows (weight of a few people, say). Rows are stored as "2027-03". */
 export interface MonthsRow {

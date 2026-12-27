@@ -7,13 +7,20 @@
 //   npm run admin -- move <email> <new>      the account signs in with another Google address
 //   npm run admin -- signout <email>         ends the account's sessions on all devices
 //   npm run admin -- backup <file>           the whole database as SQL
+//   npm run admin -- layout <email> <file>   the account's tables and columns as they are now
+//   npm run admin -- setlayout <email> <file> <version>
+//       saves the layout in <file> as the account's next version, but only while the account
+//       is still at <version>, so nothing changed in the meantime is overwritten
+//   npm run admin -- seed <email> <file>     adds starter rows (names of yearly items) that
+//       the account doesn't have yet; nothing typed is ever overwritten
 //
 // Add --local to use the local database of `npm run api` instead.
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { checkLayout, hiddenParts, type Layout } from "../src/core/layout.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -23,7 +30,8 @@ const WRANGLER = fileURLToPath(
 
 const args = process.argv.slice(2);
 const where = args.includes("--local") ? "--local" : "--remote";
-const [command, ...params] = args.filter((a) => a !== "--local");
+const sure = args.includes("--yes");
+const [command, ...params] = args.filter((a) => a !== "--local" && a !== "--yes");
 
 function wrangler(...words: string[]): string {
   return execFileSync(process.execPath, [WRANGLER, ...words, where], {
@@ -36,8 +44,14 @@ function wrangler(...words: string[]): string {
 type Row = Record<string, string | number | null>;
 
 function sql(query: string): { results: Row[] } {
+  // Windows cuts a command line at 32 767 characters.
+  if (query.length > 30_000) throw new Error("Query too long for one command.");
   const out = wrangler("d1", "execute", DATABASE, "--json", "--command", query);
   return JSON.parse(out)[0];
+}
+
+function quote(text: string): string {
+  return `'${text.replaceAll("'", "''")}'`;
 }
 
 function email(value: string | undefined): string {
@@ -54,8 +68,74 @@ function account(address: string | undefined): Row {
 }
 
 function file(path: string | undefined): string {
-  if (!path) throw new Error("Give the file to write to.");
+  if (!path) throw new Error("Give the file.");
   return path;
+}
+
+function currentLayout(user: Row): { version: number; layout: Layout | null } {
+  const [row] = sql(
+    `SELECT u.layout AS version, l.body FROM users AS u
+     LEFT JOIN layouts AS l ON l.user = u.id AND l.version = u.layout
+     WHERE u.id = ${user.id}`,
+  ).results;
+  return {
+    version: Number(row.version),
+    layout: row.body ? (JSON.parse(String(row.body)) as Layout) : null,
+  };
+}
+
+/** How many filled cells a page, or a column of it ("page/column"), holds. */
+function notesIn(user: Row, part: string): number {
+  const [page, column] = part.split("/");
+  const inColumn = column
+    ? ` AND (col = ${quote(column)} OR col GLOB ${quote(`*:${column}`)})`
+    : "";
+  const [{ n }] = sql(
+    `SELECT count(*) AS n FROM cells
+     WHERE user = ${user.id} AND page = ${quote(page)} AND value <> ''${inColumn}`,
+  ).results;
+  return Number(n);
+}
+
+type Starter = { id: string; name: string; group?: string; show?: string };
+
+const SHOW = ["auto", "count", "sum", "last", "progress"];
+
+/** Starter rows must belong to the yearly tables of the layout and name their groups. */
+function checkStarter(layout: Layout | null, rows: Record<string, Starter[]>): string[] {
+  const errors: string[] = [];
+  for (const [id, items] of Object.entries(rows)) {
+    const page = layout?.pages.find((p) => p.id === id);
+    if (page?.kind !== "items" && page?.kind !== "ledger") {
+      errors.push(`"${id}" is not a yearly table of this layout`);
+      continue;
+    }
+    const groups = (page.groups ?? []).map((g) => g.id);
+    for (const item of items) {
+      const at = `${id}/${item.id}`;
+      if (!/^[a-z0-9_]{1,40}$/.test(item.id ?? "")) errors.push(`${at}: needs a short id`);
+      if (!item.name?.trim()) errors.push(`${at}: needs a name`);
+      if (groups.length ? !groups.includes(item.group ?? "") : item.group) {
+        errors.push(`${at}: unknown group "${item.group ?? ""}"`);
+      }
+      if (item.show && !SHOW.includes(item.show)) errors.push(`${at}: unknown show "${item.show}"`);
+    }
+  }
+  return errors;
+}
+
+/** The cells of starter rows: a name, a group, how months are summed up, and their order. */
+function starterCells(rows: Record<string, Starter[]>): [string, string, string, string][] {
+  const cells: [string, string, string, string][] = [];
+  for (const [page, items] of Object.entries(rows)) {
+    items.forEach((item, i) => {
+      cells.push([page, item.id, "name", item.name]);
+      if (item.group) cells.push([page, item.id, "group", item.group]);
+      if (item.show) cells.push([page, item.id, "show", item.show]);
+      cells.push([page, item.id, "order", String(i + 1)]);
+    });
+  }
+  return cells;
 }
 
 function run() {
@@ -121,8 +201,107 @@ function run() {
       console.log(`Database saved to ${target}`);
       break;
     }
+    case "layout": {
+      const user = account(params[0]);
+      const target = file(params[1]);
+      const { version, layout } = currentLayout(user);
+      if (!layout) throw new Error(`${user.email} has no layout yet.`);
+      writeFileSync(target, JSON.stringify(layout, null, 2) + "\n");
+      console.log(`Version ${version} of ${user.email}'s layout written to ${target}`);
+      break;
+    }
+    case "setlayout": {
+      const user = account(params[0]);
+      const checked = checkLayout(JSON.parse(readFileSync(file(params[1]), "utf8")));
+      if (!checked.ok) throw new Error(`Not a valid layout:\n${checked.errors.join("\n")}`);
+      const base = Number(params[2]);
+      if (!params[2] || !Number.isInteger(base) || base < 0) {
+        throw new Error("Give the version this layout replaces (see the layout command).");
+      }
+      const before = currentLayout(user);
+      if (before.version !== base) {
+        throw new Error(
+          `${user.email} is at version ${before.version}, not ${base}. Get it again with ` +
+            `the layout command and bring your changes over.`,
+        );
+      }
+      const hidden = before.layout ? hiddenParts(before.layout, checked.layout) : [];
+      const withNotes = hidden.filter((part) => notesIn(user, part) > 0);
+      if (withNotes.length && !sure) {
+        console.log("These would be hidden, although they hold notes (which stay stored):");
+        for (const part of withNotes) console.log(`  ${part}`);
+        console.log("Add --yes to save it anyway.");
+        process.exitCode = 1;
+        break;
+      }
+      const version = base + 1;
+      const body = JSON.stringify(checked.layout);
+      sql(
+        `INSERT INTO layouts (user, version, body, at)
+         SELECT id, ${version}, ${quote(body)}, ${Date.now()} FROM users
+         WHERE id = ${user.id} AND layout = ${base}`,
+      );
+      sql(
+        `UPDATE users SET layout = ${version}
+         WHERE id = ${user.id} AND layout = ${base}
+           AND EXISTS (SELECT 1 FROM layouts WHERE user = ${user.id} AND version = ${version})`,
+      );
+      const after = currentLayout(user);
+      if (after.version !== version || JSON.stringify(after.layout) !== body) {
+        throw new Error(
+          `Not saved: ${user.email}'s layout changed at the same moment (now version ` +
+            `${after.version}). Get it again and compare.`,
+        );
+      }
+      console.log(`Saved as version ${version}. Devices load it at their next sync.`);
+      break;
+    }
+    case "seed": {
+      const user = account(params[0]);
+      const rows = JSON.parse(readFileSync(file(params[1]), "utf8")) as Record<string, Starter[]>;
+      const errors = checkStarter(currentLayout(user).layout, rows);
+      if (errors.length) throw new Error(`Nothing added:\n${errors.join("\n")}`);
+      const cells = starterCells(rows);
+      const pages = [...new Set(cells.map(([page]) => quote(page)))].join(", ");
+      const taken = new Set(
+        sql(
+          `SELECT DISTINCT page, row FROM cells WHERE user = ${user.id} AND page IN (${pages})`,
+        ).results.map((r) => `${r.page}/${r.row}`),
+      );
+      const fresh = cells.filter(([page, row]) => !taken.has(`${page}/${row}`));
+      if (!fresh.length) {
+        console.log(`${user.email} has all these rows already.`);
+        break;
+      }
+      // Change numbers are taken first, so a device syncing meanwhile can't miss a cell.
+      const [{ seq }] = sql(
+        `UPDATE users SET seq = seq + ${fresh.length} WHERE id = ${user.id} RETURNING seq`,
+      ).results;
+      const first = Number(seq) - fresh.length + 1;
+      const at = Date.now();
+      for (let i = 0; i < fresh.length; i += 100) {
+        const chunk = fresh.slice(i, i + 100);
+        const cell = ([page, row, col, value]: (typeof fresh)[number]) =>
+          `${user.id}, ${quote(page)}, ${quote(row)}, ${quote(col)}, ${quote(value)}, ${at}`;
+        const saved = chunk.map((c, j) => `(${cell(c)}, ${first + i + j})`);
+        sql(
+          `INSERT INTO cells (user, page, row, col, value, at, seq)
+           VALUES ${saved.join(", ")} ON CONFLICT DO NOTHING`,
+        );
+        sql(
+          `INSERT INTO history (user, page, row, col, value, at)
+           VALUES ${chunk.map((c) => `(${cell(c)})`).join(", ")}`,
+        );
+      }
+      console.log(
+        `${fresh.length} cells added to ${user.email}. Devices load them at their next sync.`,
+      );
+      break;
+    }
     default:
-      console.log("Commands: invite [email], accounts, export, move, signout, backup.");
+      console.log(
+        "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, seed.",
+      );
       console.log("See the top of scripts/admin.ts.");
       process.exitCode = 1;
   }

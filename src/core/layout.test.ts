@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoLayout } from "../../e2e/demo";
-import { checkLayout, starterLayout, type Layout } from "./layout";
+import { checkLayout, hiddenParts, starterLayout, type Layout, type PageOf } from "./layout";
 
 const withPage = (page: object): unknown => ({ v: 1, lang: "pl", fontSize: 20, pages: [page] });
 
@@ -75,5 +75,21 @@ describe("layout checks", () => {
   it("keeps fonts readable", () => {
     const tiny: Layout = { ...starterLayout("pl"), fontSize: 12 };
     expect(checkLayout(tiny).ok).toBe(false);
+  });
+
+  it("names the pages and columns a new layout would hide", () => {
+    const before = starterLayout("pl");
+    const [log, notes] = before.pages as [PageOf<"days">, PageOf<"list">];
+    const after: Layout = {
+      ...before,
+      pages: [
+        { ...log, fields: log.fields.filter((f) => f.id !== "note") },
+        { ...notes, kind: "days", fields: notes.fields },
+        { id: "new", kind: "items", title: "Nowa" },
+      ],
+    };
+    expect(hiddenParts(before, after)).toEqual(["log/note", "notes"]);
+    expect(hiddenParts(before, before)).toEqual([]);
+    expect(hiddenParts(after, before)).toEqual(["notes", "new"]);
   });
 });

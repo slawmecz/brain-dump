@@ -6,11 +6,11 @@ import {
   weekday,
   type Lang,
   type YearMonth,
-} from "./dates";
-import { compile, evaluate } from "./formula";
-import type { Field, PageOf, Summary } from "./layout";
-import type { Sheet } from "./sheet";
-import { amount, formatNumber, formatTime, parseNumber, parseTime, roundTo } from "./values";
+} from "./dates.ts";
+import { compile, evaluate } from "./formula.ts";
+import type { Field, PageOf, Summary } from "./layout.ts";
+import type { Sheet } from "./sheet.ts";
+import { amount, formatNumber, formatTime, parseNumber, parseTime, roundTo } from "./values.ts";
 
 export interface Day extends YearMonth {
   day: number;

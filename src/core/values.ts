@@ -1,4 +1,4 @@
-import { ROMAN, type Lang } from "./dates";
+import { ROMAN, type Lang } from "./dates.ts";
 
 const LOCALE: Record<Lang, string> = { pl: "pl-PL", en: "en-GB" };
 

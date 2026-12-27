@@ -1,6 +1,6 @@
 import * as v from "valibot";
-import type { Lang } from "./dates";
-import { FormulaError, compile, formulaNames } from "./formula";
+import type { Lang } from "./dates.ts";
+import { FormulaError, compile, formulaNames } from "./formula.ts";
 
 const Id = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9_]{0,30}$/, "ids use a-z, 0-9 and _"));
 const Label = v.pipe(v.string(), v.maxLength(60));
@@ -187,6 +187,29 @@ export function checkLayout(input: unknown): Checked {
   }
   for (const page of layout.pages) checkPage(page, errors);
   return errors.length ? { ok: false, errors } : { ok: true, layout };
+}
+
+/**
+ * Pages and columns of `before` that `after` no longer shows, as "page" or "page/column".
+ * What was typed there stays stored; this is what to look at before replacing a layout.
+ */
+export function hiddenParts(before: Layout, after: Layout): string[] {
+  const columns = (page: Page) =>
+    [
+      ...("fields" in page ? page.fields : []),
+      ...(page.kind === "list" ? (page.monthFields ?? []) : []),
+    ].map((f) => f.id);
+  const out: string[] = [];
+  for (const page of before.pages) {
+    const next = after.pages.find((p) => p.id === page.id);
+    if (next?.kind !== page.kind) {
+      out.push(page.id);
+      continue;
+    }
+    const kept = new Set(columns(next));
+    for (const id of new Set(columns(page))) if (!kept.has(id)) out.push(`${page.id}/${id}`);
+  }
+  return out;
 }
 
 export function starterLayout(lang: Lang): Layout {

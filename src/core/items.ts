@@ -1,7 +1,7 @@
-import { dayKey, daysInMonth, type Lang } from "./dates";
-import type { Group, PageOf } from "./layout";
-import type { Cells, Sheet } from "./sheet";
-import { formatNumber, parseNumber } from "./values";
+import { dayKey, daysInMonth, type Lang } from "./dates.ts";
+import type { Group, PageOf } from "./layout.ts";
+import type { Cells, Sheet } from "./sheet.ts";
+import { formatNumber, parseNumber } from "./values.ts";
 
 /**
  * Items are the rows of a yearly table (sport, hobbies, events). Each item is a data row:

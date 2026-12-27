@@ -1,8 +1,8 @@
-import { monthKey, type Lang } from "./dates";
-import { compile, evaluate } from "./formula";
-import type { PageOf } from "./layout";
-import type { Sheet } from "./sheet";
-import { formatNumber, parseNumber } from "./values";
+import { monthKey, type Lang } from "./dates.ts";
+import { compile, evaluate } from "./formula.ts";
+import type { PageOf } from "./layout.ts";
+import type { Sheet } from "./sheet.ts";
+import { formatNumber, parseNumber } from "./values.ts";
 
 /**
  * A ledger is a yearly table of items (budget categories, say) with a few numbers per month,
