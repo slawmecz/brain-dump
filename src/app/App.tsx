@@ -51,14 +51,16 @@ export function App({ store }: { store: Store }) {
     const again = () => {
       if (document.visibilityState === "visible") void syncer.run();
     };
+    // Hidden may mean closing: what was just typed goes out in a request that outlives the page.
+    const shown = () => (document.visibilityState === "hidden" ? void syncer.flush() : again());
     const timer = setInterval(again, 60_000);
     addEventListener("online", again);
-    document.addEventListener("visibilitychange", again);
+    document.addEventListener("visibilitychange", shown);
     return () => {
       store.onEdit = null;
       clearInterval(timer);
       removeEventListener("online", again);
-      document.removeEventListener("visibilitychange", again);
+      document.removeEventListener("visibilitychange", shown);
     };
   }, [store.user?.id]);
 

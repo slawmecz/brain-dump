@@ -18,23 +18,35 @@ interface SyncReply {
 const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;
+/**
+ * A request that may outlive the page can carry 64 KB, and a character mostly takes up to 3
+ * bytes. A rare one takes more; then the request fails and the next run sends the edit.
+ */
+const KEEPALIVE_CHARS = 20_000;
+/** How long a slow connection gets for one request, before it is tried again with less. */
+const TIMEOUT = 30_000;
 
-function nextBatch(cells: Edit[]): Edit[] {
+const sizeOf = (cell: Edit) =>
+  cell.page.length + cell.row.length + cell.col.length + cell.value.length + 60;
+
+function nextBatch(cells: Edit[], count: number, chars: number): Edit[] {
   const batch: Edit[] = [];
   let size = 0;
   for (const cell of cells) {
-    size += cell.page.length + cell.row.length + cell.col.length + cell.value.length + 60;
-    if (batch.length && (batch.length === BATCH || size > BATCH_CHARS)) break;
+    size += sizeOf(cell);
+    if (batch.length && (batch.length === count || size > chars)) break;
     batch.push(cell);
   }
   return batch;
 }
 
-const post = (url: string, body: unknown) =>
+const post = (url: string, body: unknown, init: RequestInit = {}) =>
   fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT),
+    ...init,
   });
 
 /**
@@ -46,6 +58,9 @@ export class Syncer {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running = false;
   private again = false;
+  /** Smaller after a request that was too big or too slow, back up after one that worked. */
+  private batch = BATCH;
+  private chars = BATCH_CHARS;
 
   constructor(
     private store: Store,
@@ -81,28 +96,63 @@ export class Syncer {
     this.onState(state);
   }
 
+  /**
+   * When the page is hidden, and so may be closing, sends what fits in one request that can
+   * outlive it. Its answer only marks those edits as sent; the next run brings the rest.
+   */
+  async flush(): Promise<void> {
+    if (!this.store.user) return;
+    const small = this.store.unsentCells().filter((cell) => sizeOf(cell) <= KEEPALIVE_CHARS);
+    const sent = nextBatch(small, BATCH, KEEPALIVE_CHARS);
+    if (!sent.length) return;
+    try {
+      const res = await post("/api/sync", this.body(sent), { keepalive: true });
+      if (!res.ok) return;
+      const reply: SyncReply = await res.json();
+      const refused = new Set((reply.refused ?? []).map((r) => cellKey(r.page, r.row, r.col)));
+      await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
+    } catch {
+      // The edits stay unsent and go with the next run.
+    }
+  }
+
+  private body(cells: Edit[]) {
+    return {
+      app: 1,
+      user: this.store.user!.id,
+      cursor: this.store.cursor,
+      layoutVersion: this.store.layoutVersion,
+      now: Date.now(),
+      cells: cells.map(({ page, row, col, value, at }) => ({ page, row, col, value, at })),
+    };
+  }
+
+  private shrink() {
+    this.batch = Math.max(1, Math.floor(this.batch / 2));
+    this.chars = Math.max(1, Math.floor(this.chars / 2));
+  }
+
+  private grow() {
+    this.batch = Math.min(BATCH, this.batch * 2);
+    this.chars = Math.min(BATCH_CHARS, this.chars * 2);
+  }
+
   private async once(): Promise<SyncState> {
-    const user = this.store.user;
-    if (!user) return "signedOut";
-    if (!navigator.onLine) return "offline";
+    if (!this.store.user) return "signedOut";
+    // Always tried: browsers can say they are offline on a connection that works.
     let triedLayout = false;
     // Refused cells stay unsent on this device and are left out until the next round.
     const refused = new Set<string>();
     try {
       for (;;) {
         const unsent = this.store.unsentCells().filter((cell) => !refused.has(cell.k));
-        const sent = nextBatch(unsent);
-        const res = await post("/api/sync", {
-          app: 1,
-          user: user.id,
-          cursor: this.store.cursor,
-          layoutVersion: this.store.layoutVersion,
-          now: Date.now(),
-          cells: sent.map(({ page, row, col, value, at }) => ({ page, row, col, value, at })),
-        });
+        const sent = nextBatch(unsent, this.batch, this.chars);
+        const res = await post("/api/sync", this.body(sent));
         // 409: the browser is signed in to another account than the one these notes belong to.
         if (res.status === 401 || res.status === 409) return "signedOut";
+        if (res.status === 413 || res.status >= 500) this.shrink();
         if (!res.ok) return "failed";
+        if (sent.length) this.grow();
         const reply: SyncReply = await res.json();
         for (const r of reply.refused ?? []) refused.add(cellKey(r.page, r.row, r.col));
         await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
@@ -116,7 +166,8 @@ export class Syncer {
         }
         return refused.size ? "refused" : "ok";
       }
-    } catch {
+    } catch (e) {
+      if ((e as Error).name === "TimeoutError") this.shrink();
       return navigator.onLine ? "failed" : "offline";
     }
   }
