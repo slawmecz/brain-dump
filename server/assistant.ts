@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { checkLayout, type Layout } from "../src/core/layout";
 import { applyPatch, PatchError, type PatchOp } from "../src/core/patch";
+import { mostCost, usedBy, type Budget, type Used } from "./budget";
 import { saveLayout, undoTarget } from "./layouts";
 
 type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -13,9 +14,18 @@ export interface Claude {
 }
 
 export function claudeClient(apiKey: string): Claude {
-  const client = new Anthropic({ apiKey, maxRetries: 1 });
+  // No retries in the client: a call that may have been billed must not run twice on one hold.
+  const client = new Anthropic({ apiKey, maxRetries: 0 });
   return { create: (request) => client.beta.messages.create(request) };
 }
+
+/** Short, simple changes to the layout don't need a bigger model. */
+const MODEL = "claude-sonnet-5-6";
+const MAX_TOKENS = 16000;
+/** Tokens the API adds around a prompt (tool instructions, message marks), with room to spare. */
+const MARGIN = 2000;
+
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -105,9 +115,9 @@ async function ask(claude: Claude, request: Request): Promise<Message> {
   try {
     return await claude.create(request);
   } catch (e) {
-    // Fast mode has a rate limit of its own; standard speed still works when it is used up.
-    if (e instanceof Anthropic.RateLimitError)
-      return claude.create({ ...request, speed: "standard" });
+    // The API answered that it is busy, so nothing was billed: one more try on the same hold.
+    if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError)
+      return claude.create(request);
     throw e;
   }
 }
@@ -120,17 +130,20 @@ export interface Turn {
   layout: Layout | null;
   chat: ChatMessage[];
   now: () => number;
-  /** Tokens used so far; filled in as the turn goes, so a turn that fails half way counts too. */
-  spent: { input: number; output: number };
+  budget: Budget;
+  /** Used so far; filled in as the turn goes, so a turn that fails half way counts too. */
+  spent: Used;
 }
 
 export interface Answer {
   reply: string;
   changed: boolean;
+  /** The month's budget ran out before the turn was over. */
+  budget?: true;
 }
 
 export async function runAssistant(turn: Turn): Promise<Answer> {
-  const { claude, db, user, now, spent } = turn;
+  const { claude, db, user, now, budget, spent } = turn;
   let { layout, version } = turn;
   let changed = false;
   let toolRuns = 0;
@@ -146,26 +159,40 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
     content: m.text,
   }));
 
-  for (let step = 0; step < MAX_STEPS; step++) {
-    const response = await ask(claude, {
-      model: "claude-opus-5-5",
-      speed: "fast",
-      max_tokens: 16000,
-      output_config: { effort: "medium" },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      cache_control: { type: "ephemeral" },
-      tools: TOOLS,
-      system,
-      messages,
-    });
-    const usage = response.usage;
-    spent.input +=
-      usage.input_tokens +
-      (usage.cache_read_input_tokens ?? 0) +
-      (usage.cache_creation_input_tokens ?? 0);
-    spent.output += usage.output_tokens;
+  // A token is at least one byte of text, so the prompt has at most this many tokens.
+  let prompt = bytes({ system, tools: TOOLS, messages }) + MARGIN;
 
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const most = mostCost(MODEL, prompt, MAX_TOKENS);
+    if (!(await budget.hold(most))) return { reply: "", changed, budget: true };
+    let used: Used = { input: 0, output: 0, cost: most };
+    let response: Message;
+    try {
+      response = await ask(claude, {
+        model: MODEL,
+        max_tokens: MAX_TOKENS,
+        output_config: { effort: "medium" },
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        cache_control: { type: "ephemeral" },
+        tools: TOOLS,
+        system,
+        messages,
+      });
+      used = usedBy(response);
+    } catch (e) {
+      // An error answer from the API isn't billed. Without any answer, count the most it can be.
+      if (e instanceof Anthropic.APIError && e.status !== undefined) used.cost = 0;
+      throw e;
+    } finally {
+      spent.input += used.input;
+      spent.output += used.output;
+      spent.cost += used.cost;
+      await budget.settle(most, used.cost);
+    }
+
+    // Thrown away whole, tool calls included; the same request can work the next time.
+    if (response.stop_reason === "schema_enforcement_failed") continue;
     if (response.stop_reason !== "tool_use") {
       // After a refusal (also by the fallback model) the reply stays empty and the app says so.
       return { reply: response.stop_reason === "refusal" ? "" : textOf(response), changed };
@@ -178,6 +205,8 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       results.push({ type: "tool_result", tool_use_id: block.id, content: text, is_error: failed });
     }
     messages.push({ role: "user", content: results });
+    // The model's answer goes back in, at most all it wrote, and the results with it.
+    prompt += used.output + bytes(messages.slice(-1)) + MARGIN;
   }
   return { reply: "", changed };
 

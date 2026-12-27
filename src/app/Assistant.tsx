@@ -64,12 +64,14 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) 
         body: JSON.stringify({ chat: asked.slice(-20) }),
       }).catch(() => null);
       if (!res) failed = navigator.onLine ? t.assistantFailed : t.assistantOffline;
-      else if (res.status === 429) failed = t.assistantLimit;
-      else if (res.status === 403 || res.status === 503) failed = t.assistantOff;
+      else if (res.status === 429) {
+        const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+        failed = error === "budget" ? t.assistantBudget : t.assistantLimit;
+      } else if (res.status === 403 || res.status === 503) failed = t.assistantOff;
       else if (res.ok) {
-        const { reply } = (await res.json()) as { reply: string; changed: boolean };
+        const { reply, budget } = (await res.json()) as { reply: string; budget?: true };
         if (reply) return setChat([...asked, { role: "assistant", text: reply }]);
-        failed = t.assistantNoReply;
+        failed = budget ? t.assistantBudget : t.assistantNoReply;
       }
       // No answer: the question goes back into the box, so it can be sent again.
       setChat(chat);

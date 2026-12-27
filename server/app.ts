@@ -6,6 +6,7 @@ import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { checkLayout } from "../src/core/layout";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
+import { Budget, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
 import { layoutVersion, saveLayout } from "./layouts";
 import { sync, type Account } from "./sync";
@@ -19,6 +20,11 @@ export interface Bindings {
   ANTHROPIC_API_KEY?: string;
   /** Assistant requests per account per day, 40 when not set. */
   AI_DAILY_LIMIT?: string;
+  /**
+   * Dollars all accounts together may spend on the assistant per month (UTC), with exceptions
+   * for single months: "5, 2027-01: 20". Not set: the assistant stays off.
+   */
+  AI_BUDGET?: string;
 }
 
 export interface Deps {
@@ -309,7 +315,9 @@ export function createApp(deps: Deps) {
       .first();
     if (!counted) return c.json({ error: "limit" }, 429);
 
-    const spent = { input: 0, output: 0 };
+    const month = day.slice(0, 7);
+    const budget = new Budget(db, month, monthBudget(c.env.AI_BUDGET, month));
+    const spent = { input: 0, output: 0, cost: 0 };
     try {
       const answer = await runAssistant({
         claude: (deps.claude ?? claudeClient)(key),
@@ -319,8 +327,10 @@ export function createApp(deps: Deps) {
         layout: await layoutVersion(db, account.id, account.layout),
         chat,
         now,
+        budget,
         spent,
       });
+      if (answer.budget && !answer.changed) return c.json({ error: "budget" }, 429);
       return c.json(answer);
     } catch (e) {
       if (!(e instanceof APIError)) throw e;
@@ -329,9 +339,10 @@ export function createApp(deps: Deps) {
     } finally {
       await db
         .prepare(
-          `UPDATE ai_usage SET input = input + ?, output = output + ? WHERE user = ? AND day = ?`,
+          `UPDATE ai_usage SET input = input + ?, output = output + ?, cost = cost + ?
+           WHERE user = ? AND day = ?`,
         )
-        .bind(spent.input, spent.output, account.id, day)
+        .bind(spent.input, spent.output, spent.cost, account.id, day)
         .run();
     }
   });

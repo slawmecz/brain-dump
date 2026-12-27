@@ -32,7 +32,7 @@ function message(stop_reason: string, content: unknown[]): Message {
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: "claude-opus-5-5",
+    model: "claude-sonnet-5-6",
     content,
     stop_reason,
     stop_sequence: null,
@@ -59,7 +59,12 @@ const results = (request: Request) =>
 async function setup(steps: Step[], bindings: Partial<Bindings> = {}) {
   const claude = new FakeClaude(steps);
   const t = testApp(
-    { AI_EMAILS: "kasia@example.com", ANTHROPIC_API_KEY: "test-key", ...bindings },
+    {
+      AI_EMAILS: "kasia@example.com",
+      ANTHROPIC_API_KEY: "test-key",
+      AI_BUDGET: "5, 2027-01: 20",
+      ...bindings,
+    },
     { claude: () => claude },
   );
   const { browser, user } = await signUp(t, "kasia@example.com");
@@ -78,6 +83,15 @@ async function setup(steps: Step[], bindings: Partial<Bindings> = {}) {
   };
   return { t, claude, browser, ask, current };
 }
+
+const month = async (key: string) =>
+  (await env.DB.prepare(`SELECT spent, held FROM ai_month WHERE month = ?`)
+    .bind(key)
+    .first<{ spent: number; held: number }>())!;
+
+/** As if other requests had already spent this much (in millionths of a dollar). */
+const spend = (key: string, amount: number) =>
+  env.DB.prepare(`INSERT INTO ai_month (month, spent) VALUES (?, ?)`).bind(key, amount).run();
 
 describe("assistant", () => {
   it("is only for accounts on the list", async () => {
@@ -117,9 +131,10 @@ describe("assistant", () => {
     expect(layout.data.pages[0].title).toBe("Praca");
 
     const [first, second] = claude.requests;
+    expect(first.speed).toBeUndefined();
     expect(first).toMatchObject({
-      model: "claude-opus-5-5",
-      speed: "fast",
+      model: "claude-sonnet-5-6",
+      max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "medium" },
@@ -248,27 +263,92 @@ describe("assistant", () => {
     expect((await ask()).status).toBe(200);
   });
 
-  it("counts the tokens of every call", async () => {
+  it("counts the tokens and the cost of every call", async () => {
     const { ask } = await setup([change(op("replace", "/fontSize", 24)), text("Gotowe.")]);
     await ask();
-    const usage = await env.DB.prepare(`SELECT day, requests, input, output FROM ai_usage`).first();
-    expect(usage).toEqual({ day: "2027-01-05", requests: 1, input: 300, output: 40 });
+    const usage = await env.DB.prepare(
+      `SELECT day, requests, input, output, cost FROM ai_usage`,
+    ).first();
+    // Each call: 100 tokens in at $2, 50 read from the cache at $0.10, 20 out at $10.
+    expect(usage).toEqual({ day: "2027-01-05", requests: 1, input: 300, output: 40, cost: 810 });
+    expect(await month("2027-01")).toEqual({ spent: 810, held: 0 });
   });
 
-  it("switches to standard speed when fast mode is busy", async () => {
+  it("tries once more when the API is busy", async () => {
     const busy = new Anthropic.RateLimitError(429, undefined, "busy", new Headers());
     const { ask, claude } = await setup([busy, text("Gotowe.")]);
     expect(await (await ask()).json()).toEqual({ reply: "Gotowe.", changed: false });
-    expect(claude.requests.map((r) => r.speed)).toEqual(["fast", "standard"]);
+    expect(claude.requests).toHaveLength(2);
   });
 
   it("answers 502 when the API fails, keeping what was saved and counted", async () => {
     const down = new Anthropic.InternalServerError(500, undefined, "down", new Headers());
-    const { ask, current } = await setup([change(op("replace", "/pages/0/title", "Praca")), down]);
+    const { ask, current } = await setup([
+      change(op("replace", "/pages/0/title", "Praca")),
+      down,
+      down,
+    ]);
     expect((await ask()).status).toBe(502);
     expect((await current()).data.pages[0].title).toBe("Praca");
-    const usage = await env.DB.prepare(`SELECT input, output FROM ai_usage`).first();
-    expect(usage).toEqual({ input: 150, output: 20 });
+    const usage = await env.DB.prepare(`SELECT input, output, cost FROM ai_usage`).first();
+    // The failed calls were answered with errors, so they cost nothing.
+    expect(usage).toEqual({ input: 150, output: 20, cost: 405 });
+    expect(await month("2027-01")).toEqual({ spent: 405, held: 0 });
+  });
+
+  it("counts the most a call can cost when no answer comes", async () => {
+    const lost = new Anthropic.APIConnectionError({ message: "lost" });
+    const { ask } = await setup([lost]);
+    expect((await ask()).status).toBe(502);
+    const { spent, held } = await month("2027-01");
+    expect(held).toBe(0);
+    // At least every allowed output token, twice: the call and a retry after a refusal.
+    expect(spent).toBeGreaterThan(2 * 16000 * 10);
+    const usage = await env.DB.prepare(`SELECT cost FROM ai_usage`).first();
+    expect(usage).toEqual({ cost: spent });
+  });
+
+  it("stops before the month's budget could run over, for every account", async () => {
+    const { t, ask, claude } = await setup([text("Gotowe.")]);
+    t.clock.now = Date.UTC(2027, 1, 10, 12);
+    await spend("2027-02", 4_900_000);
+    const res = await ask();
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "budget" });
+    expect(claude.requests).toHaveLength(0);
+    expect(await month("2027-02")).toEqual({ spent: 4_900_000, held: 0 });
+  });
+
+  it("allows more in January 2027", async () => {
+    const { t, ask } = await setup([text("Gotowe."), text("Gotowe.")]);
+    await spend("2027-01", 19_000_000);
+    expect((await ask()).status).toBe(200);
+    t.clock.now = Date.UTC(2027, 1, 10, 12);
+    await spend("2027-02", 19_000_000);
+    expect((await ask()).status).toBe(429);
+  });
+
+  it("stops half way when the budget runs out, keeping the change", async () => {
+    const costly = change(op("replace", "/fontSize", 24));
+    // 480,000 tokens written at $10 a million: $4.80 of the $5, less than the next call needs.
+    costly.usage = { ...costly.usage, output_tokens: 480_000 };
+    const { t, ask, claude, current } = await setup([costly, text("Gotowe.")]);
+    t.clock.now = Date.UTC(2027, 1, 10, 12);
+    expect(await (await ask()).json()).toEqual({ reply: "", changed: true, budget: true });
+    expect(claude.requests).toHaveLength(1);
+    expect((await current()).data.fontSize).toBe(24);
+    expect((await month("2027-02")).held).toBe(0);
+  });
+
+  it("sends the request again when the answer broke the tools' schema", async () => {
+    const broken = message("schema_enforcement_failed", [
+      { type: "tool_use", id: "toolu_bad", name: "change_layout", input: { operations: [] } },
+    ]);
+    const { ask, claude, current } = await setup([broken, text("Gotowe.")]);
+    expect(await (await ask()).json()).toEqual({ reply: "Gotowe.", changed: false });
+    expect(claude.requests).toHaveLength(2);
+    expect(claude.requests[1].messages).toEqual(claude.requests[0].messages);
+    expect((await current()).version).toBe(1);
   });
 
   it("gives an empty reply after a refusal", async () => {

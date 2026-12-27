@@ -35,6 +35,8 @@ const pl = {
   assistantWorking: "Asystent pracuje…",
   assistantOffline: "Asystent działa tylko z internetem.",
   assistantLimit: "Na dziś to już wszystko – asystent odpowie znowu jutro.",
+  assistantBudget:
+    "Asystent wykorzystał już limit na ten miesiąc. Znowu zadziała pierwszego dnia następnego miesiąca. Notatki zapisują się jak zwykle.",
   assistantOff: "Asystent nie jest włączony dla tego konta.",
   assistantFailed: "Nie udało się połączyć z asystentem. Spróbuj za chwilę.",
   assistantNoReply: "Asystent nie odpowiedział. Napisz to inaczej i spróbuj jeszcze raz.",
@@ -76,6 +78,8 @@ const en: typeof pl = {
   assistantWorking: "The assistant is working…",
   assistantOffline: "The assistant needs the internet.",
   assistantLimit: "That's all for today – the assistant will answer again tomorrow.",
+  assistantBudget:
+    "The assistant has used up this month's budget. It works again on the first day of next month. Notes save as usual.",
   assistantOff: "The assistant is not switched on for this account.",
   assistantFailed: "Could not reach the assistant. Try again in a moment.",
   assistantNoReply: "The assistant gave no answer. Say it differently and try again.",
