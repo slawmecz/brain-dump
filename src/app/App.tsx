@@ -1,0 +1,248 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Lang } from "../core/dates";
+import type { Day } from "../core/days";
+import type { Page } from "../core/layout";
+import { STRINGS, type Strings } from "./i18n";
+import type { Store, User } from "./store";
+import { Syncer, type SyncState } from "./sync";
+import { Button } from "./ui";
+import { DaysView } from "./views/DaysView";
+import { ItemsView } from "./views/ItemsView";
+import { LedgerView } from "./views/LedgerView";
+import { ListView } from "./views/ListView";
+import { MonthsView } from "./views/MonthsView";
+import type { ViewProps } from "./views/props";
+
+export function App({ store }: { store: Store }) {
+  const [, redraw] = useState(0);
+  const [syncState, setSyncState] = useState<SyncState>("ok");
+  const [signingIn, setSigningIn] = useState(false);
+  const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
+  const today = useToday();
+  const hash = useHash();
+
+  const layout = store.layout;
+  const lang: Lang = layout?.lang ?? (navigator.language.startsWith("pl") ? "pl" : "en");
+  const t = STRINGS[lang];
+  const page = layout?.pages.find((p) => p.id === hash) ?? layout?.pages[0];
+
+  useEffect(() => store.subscribe(() => redraw((n) => n + 1)), [store]);
+
+  useEffect(() => {
+    if (!store.user) return;
+    store.onEdit = () => syncer.soon();
+    void syncer.run();
+    const again = () => {
+      if (document.visibilityState === "visible") void syncer.run();
+    };
+    const timer = setInterval(again, 60_000);
+    addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      store.onEdit = null;
+      clearInterval(timer);
+      removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [store.user]);
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${layout?.fontSize ?? 20}px`;
+    document.documentElement.lang = lang;
+    document.title = page ? `${page.title} · ${t.appName}` : t.appName;
+  }, [layout?.fontSize, lang, page?.title]);
+
+  if (!store.user || signingIn) {
+    return <SignIn store={store} t={t} lang={lang} onDone={() => setSigningIn(false)} />;
+  }
+
+  return (
+    <>
+      {layout && (
+        <nav class="tabs">
+          {layout.pages.map((p) => (
+            <a
+              key={p.id}
+              href={`#${encodeURIComponent(p.id)}`}
+              class={p === page ? "active" : undefined}
+              aria-current={p === page ? "page" : undefined}
+            >
+              {p.title}
+            </a>
+          ))}
+        </nav>
+      )}
+      {syncState !== "ok" && (
+        <p class="status" role="status">
+          {syncState === "offline"
+            ? t.offline
+            : syncState === "failed"
+              ? t.syncFailed
+              : t.signedOut}
+          {syncState === "signedOut" && (
+            <Button onClick={() => setSigningIn(true)}>{t.signIn}</Button>
+          )}
+        </p>
+      )}
+      {!layout ? (
+        <p class="loading">{t.loading}</p>
+      ) : (
+        page && <PageView key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
+      )}
+    </>
+  );
+}
+
+function PageView({ page, ...rest }: ViewProps<Page>) {
+  switch (page.kind) {
+    case "days":
+      return <DaysView page={page} {...rest} />;
+    case "months":
+      return <MonthsView page={page} {...rest} />;
+    case "items":
+      return <ItemsView page={page} {...rest} />;
+    case "ledger":
+      return <LedgerView page={page} {...rest} />;
+    case "list":
+      return <ListView page={page} {...rest} />;
+  }
+}
+
+interface GoogleId {
+  initialize(options: {
+    client_id: string;
+    callback: (response: { credential: string }) => void;
+    ux_mode?: "popup" | "redirect";
+  }): void;
+  renderButton(parent: HTMLElement, options: Record<string, string | number>): void;
+}
+
+declare global {
+  interface Window {
+    google?: { accounts: { id: GoogleId } };
+  }
+}
+
+function loadGoogle(): Promise<GoogleId> {
+  return new Promise((resolve, reject) => {
+    if (window.google) return resolve(window.google.accounts.id);
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => (window.google ? resolve(window.google.accounts.id) : reject());
+    script.onerror = () => reject();
+    document.head.append(script);
+  });
+}
+
+const post = (url: string, body: unknown) =>
+  fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+interface SignInProps {
+  store: Store;
+  t: Strings;
+  lang: Lang;
+  onDone: () => void;
+}
+
+/** Google sign-in. A first sign-in needs an invite link (?invite=...). */
+function SignIn({ store, t, lang, onDone }: SignInProps) {
+  const button = useRef<HTMLDivElement>(null);
+  const [message, setMessage] = useState(t.loading);
+
+  async function signedIn(user: User) {
+    if (store.user && store.user.email !== user.email) {
+      // Someone else on this computer: their notes must not mix with the previous ones.
+      await store.forget();
+      return;
+    }
+    await store.setUser(user);
+    if (location.search) history.replaceState(null, "", location.pathname + location.hash);
+    onDone();
+  }
+
+  async function login(credential: string) {
+    setMessage(t.loading);
+    const invite = new URLSearchParams(location.search).get("invite") ?? undefined;
+    const res = await post("/api/login", { credential, invite }).catch(() => null);
+    if (!res) return setMessage(t.offline);
+    if (res.status === 403) return setMessage(t.inviteNeeded);
+    if (!res.ok) return setMessage(t.loginFailed);
+    await signedIn(((await res.json()) as { user: User }).user);
+  }
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const res = await fetch("/api/me").catch(() => null);
+      if (!live) return;
+      if (!res) return setMessage(t.offline);
+      if (res.ok) return signedIn(((await res.json()) as { user: User }).user);
+      const { clientId } = (await res.json().catch(() => ({}))) as { clientId?: string };
+      const google = clientId ? await loadGoogle().catch(() => null) : null;
+      if (!live) return;
+      if (!google || !button.current) return setMessage(t.loginFailed);
+      google.initialize({
+        client_id: clientId!,
+        callback: (response) => void login(response.credential),
+        ux_mode: "popup",
+      });
+      google.renderButton(button.current, {
+        theme: "outline",
+        size: "large",
+        text: "signin_with",
+        shape: "rectangular",
+        locale: lang,
+        width: 300,
+      });
+      setMessage("");
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return (
+    <main class="signin">
+      <h1>{t.appName}</h1>
+      <p>{t.signInText}</p>
+      <div class="google" ref={button} />
+      {message && <p class="message">{message}</p>}
+    </main>
+  );
+}
+
+/** Today's date, which moves on at midnight even if the app stays open. */
+function useToday(): Day {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const check = () =>
+      setNow((prev) => (prev.toDateString() === new Date().toDateString() ? prev : new Date()));
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timer = setTimeout(check, midnight.getTime() - now.getTime() + 1000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [now]);
+  return useMemo(
+    () => ({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }),
+    [now],
+  );
+}
+
+function useHash(): string {
+  const read = () => decodeURIComponent(location.hash.slice(1));
+  const [hash, setHash] = useState(read);
+  useEffect(() => {
+    const changed = () => setHash(read());
+    addEventListener("hashchange", changed);
+    return () => removeEventListener("hashchange", changed);
+  }, []);
+  return hash;
+}

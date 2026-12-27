@@ -1,0 +1,448 @@
+:root {
+  --line: #000;
+  --off: #ffd5e0;
+  --today: #fff09c;
+  --calc: #e9e9e9;
+  --none: #c9c9c9;
+  --focus: #0b57d0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 20px;
+  font-family:
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  line-height: 1.25;
+  color: #000;
+  background: #fff;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: #000;
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.15rem 0.8rem;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #f0f0f0;
+}
+
+button:active,
+button.pressed {
+  background: #000;
+  color: #fff;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Tabs along the top, like the edges of a planner */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.35rem 0.35rem 0;
+  border-bottom: 2px solid var(--line);
+}
+
+.tabs a {
+  padding: 0.2rem 0.65rem;
+  border: 2px solid var(--line);
+  border-bottom: 0;
+  border-radius: 0.4rem 0.4rem 0 0;
+  color: #000;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:hover {
+  background: #f0f0f0;
+}
+
+.tabs a.active {
+  background: #000;
+  color: #fff;
+}
+
+.status {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  background: var(--today);
+  border-bottom: 2px solid var(--line);
+  font-weight: 600;
+}
+
+.status button {
+  margin-left: 0.6rem;
+}
+
+.loading {
+  margin: auto;
+  padding: 1rem;
+  font-size: 1.2rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* One page: toolbar, the table (scrolls inside), an optional note */
+
+.page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem;
+}
+
+.toolbar .title {
+  padding: 0 0.3rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 0.35rem;
+}
+
+.note {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border-top: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+
+/* Tables. Borders sit on the cells (not collapsed) so they stay with sticky headers. */
+
+.grid {
+  width: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.grid th,
+.grid td {
+  height: 1.6rem;
+  padding: 0 0.25rem;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  font-weight: 400;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.grid th {
+  font-weight: 700;
+}
+
+.grid td:has(> .cell),
+.grid th:has(> .cell) {
+  padding: 0;
+}
+
+.grid .first {
+  border-left: 3px solid var(--line);
+}
+
+.grid .calc,
+.grid .year,
+.grid .summary > *,
+.grid .stat > *,
+.grid tfoot td,
+.grid tfoot th {
+  background: var(--calc);
+}
+
+.grid .year,
+.grid .summary > *,
+.grid .stat > * {
+  font-weight: 700;
+}
+
+.grid .off {
+  background: var(--off);
+}
+
+.grid .today {
+  background: var(--today);
+}
+
+.grid .none {
+  background: var(--none);
+}
+
+.grid thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.grid tfoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+
+.grid th.name,
+.grid th.daynum {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.grid th.name {
+  text-align: left;
+}
+
+.grid .weekdays th {
+  font-weight: 400;
+}
+
+.grid .group th {
+  height: 2rem;
+  padding: 0 0.4rem;
+  border-bottom-width: 2px;
+  font-size: 1.1rem;
+  text-align: left;
+}
+
+.grid .group span {
+  position: sticky;
+  left: 0.4rem;
+}
+
+/* The planner and the lists fill the screen; the yearly tables scroll sideways */
+
+.grid.days,
+.grid.list {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.grid.monthfields {
+  margin-bottom: 0.6rem;
+}
+
+.grid .month {
+  font-size: 1.1rem;
+}
+
+col.daynum {
+  width: 3em;
+}
+
+col.wd {
+  width: 1.8em;
+}
+
+col.monthname {
+  width: 7em;
+}
+
+col.mon {
+  width: 2.8em;
+}
+
+/* Month buttons above the yearly tables */
+
+.pick {
+  width: 100%;
+  padding: 0 0.15rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-weight: 700;
+}
+
+.grid th.chosen,
+.grid th.chosen .pick {
+  background: #000;
+  color: #fff;
+}
+
+/* Cells you can type into */
+
+.cell {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 1.6rem;
+  margin: 0;
+  padding: 0 0.2rem;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  color: #000;
+  background: transparent;
+  text-align: center;
+}
+
+.cell.text,
+.cell.date {
+  text-align: left;
+}
+
+.cell.mark {
+  font-weight: 700;
+}
+
+textarea.cell {
+  height: auto;
+  min-height: 1.6rem;
+  padding: 0.15rem 0.25rem;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  text-align: left;
+}
+
+th.name textarea.cell {
+  min-width: 6em;
+  max-width: 14em;
+  font-weight: 700;
+}
+
+.cell:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+  background: #fff;
+}
+
+/* Ledger chart: one lying bar per month */
+
+.chart {
+  position: sticky;
+  left: 0;
+  width: min(100%, 40rem);
+  margin: 0.8rem 0 0;
+}
+
+.chart figcaption {
+  margin-bottom: 0.2rem;
+  font-weight: 700;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 3em 1fr 6.5em;
+  align-items: center;
+  height: 1.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar-track {
+  position: relative;
+  height: 100%;
+}
+
+.bar-track::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--zero);
+  border-left: 2px solid var(--line);
+}
+
+.bar {
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  background: #2e7d32;
+}
+
+.bar.minus {
+  background: #c62828;
+}
+
+.bar-value {
+  padding-right: 0.3rem;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sign-in */
+
+.signin {
+  margin: auto;
+  padding: 1rem;
+  max-width: 28rem;
+  text-align: center;
+}
+
+.signin h1 {
+  margin: 0 0 0.6rem;
+  font-size: 2rem;
+}
+
+.signin p {
+  margin: 0 0 1rem;
+}
+
+.signin .google {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.signin .message {
+  margin-top: 1rem;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .tabs a {
+    padding: 0.15rem 0.45rem;
+  }
+
+  th.name textarea.cell {
+    max-width: 7em;
+  }
+}

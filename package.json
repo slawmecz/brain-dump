@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "vite --mode demo",
     "api": "wrangler pages dev --port 8788",
     "build": "vite build",
     "check": "tsc -p .",

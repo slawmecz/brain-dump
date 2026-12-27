@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { demoLayout } from "../../e2e/demo";
 import { checkLayout, starterLayout, type Layout } from "./layout";
 
 const withPage = (page: object): unknown => ({ v: 1, lang: "pl", fontSize: 20, pages: [page] });
 
 describe("layout checks", () => {
-  it("accepts the starter layouts", () => {
+  it("accepts the starter and demo layouts", () => {
     expect(checkLayout(starterLayout("pl")).ok).toBe(true);
     expect(checkLayout(starterLayout("en")).ok).toBe(true);
+    expect(checkLayout(demoLayout)).toEqual({ ok: true, layout: demoLayout });
   });
 
   it("rejects unknown keys, so typos do not pass silently", () => {
