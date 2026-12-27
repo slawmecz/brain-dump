@@ -1,4 +1,7 @@
-/** The browser copy of the notes: every cell, plus a few settings, kept in IndexedDB. */
+/**
+ * The browser copy of the notes, kept in IndexedDB: the current value of every cell, every edit
+ * typed on this device (also after it was sent), and a few settings.
+ */
 
 export interface StoredCell {
   k: string;
@@ -8,11 +11,26 @@ export interface StoredCell {
   value: string;
   /** When the value was typed (ms); the later edit wins when two devices disagree. */
   at: number;
-  /** 1 until the server has it. */
-  dirty: 0 | 1;
   /** Year of the cell ("" for undated rows), so old years load only when opened. */
   y: string;
 }
+
+/** An edit typed on this device. It stays after the server has it: the device's own history. */
+export interface Edit {
+  /** Sorts by time; the random end keeps two tabs from ever choosing the same one. */
+  n: string;
+  k: string;
+  page: string;
+  row: string;
+  col: string;
+  value: string;
+  at: number;
+  /** 0 until the server has it. */
+  sent: 0 | 1;
+}
+
+export const editId = (at: number) =>
+  at.toString(36).padStart(9, "0") + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 const done = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -27,13 +45,28 @@ const finished = (tx: IDBTransaction) =>
   });
 
 export function openDb(name = "brain-dump"): Promise<IDBDatabase> {
-  const req = indexedDB.open(name, 1);
-  req.onupgradeneeded = () => {
+  const req = indexedDB.open(name, 2);
+  req.onupgradeneeded = (event) => {
     const db = req.result;
-    const cells = db.createObjectStore("cells", { keyPath: "k" });
-    cells.createIndex("y", "y");
-    cells.createIndex("dirty", "dirty");
-    db.createObjectStore("meta");
+    if (event.oldVersion < 1) {
+      db.createObjectStore("cells", { keyPath: "k" }).createIndex("y", "y");
+      db.createObjectStore("meta");
+    }
+    if (event.oldVersion < 2) {
+      const edits = db.createObjectStore("edits", { keyPath: "n" });
+      edits.createIndex("sent", "sent");
+      // Version 1 kept one unsent value per cell, marked dirty: those become edits.
+      if (event.oldVersion === 1) {
+        const cells = req.transaction!.objectStore("cells");
+        const dirty = cells.index("dirty").getAll(1);
+        dirty.onsuccess = () => {
+          for (const { k, page, row, col, value, at } of dirty.result as StoredCell[]) {
+            edits.put({ n: editId(at), k, page, row, col, value, at, sent: 0 } satisfies Edit);
+          }
+          cells.deleteIndex("dirty");
+        };
+      }
+    }
   };
   return done(req);
 }
@@ -52,8 +85,9 @@ export async function cellsOfYear(db: IDBDatabase, year: string): Promise<Stored
   return done(db.transaction("cells").objectStore("cells").index("y").getAll(year));
 }
 
-export async function dirtyCells(db: IDBDatabase): Promise<StoredCell[]> {
-  return done(db.transaction("cells").objectStore("cells").index("dirty").getAll(1));
+/** Edits the server does not have yet, oldest first. */
+export function unsentEdits(db: IDBDatabase): Promise<Edit[]> {
+  return done(db.transaction("edits").objectStore("edits").index("sent").getAll(0));
 }
 
 export function getCells(db: IDBDatabase, keys: string[]): Promise<(StoredCell | undefined)[]> {
@@ -68,9 +102,25 @@ export function putCells(db: IDBDatabase, cells: StoredCell[]): Promise<void> {
   return finished(tx);
 }
 
+/** A typed value and its edit, saved together and flushed to disk before this resolves. */
+export function saveEdit(db: IDBDatabase, cell: StoredCell, edit: Edit): Promise<void> {
+  const tx = db.transaction(["cells", "edits"], "readwrite", { durability: "strict" });
+  tx.objectStore("cells").put(cell);
+  tx.objectStore("edits").put({ ...edit });
+  return finished(tx);
+}
+
+export function putEdits(db: IDBDatabase, edits: Edit[]): Promise<void> {
+  const tx = db.transaction("edits", "readwrite", { durability: "strict" });
+  const store = tx.objectStore("edits");
+  for (const edit of edits) store.put({ ...edit });
+  return finished(tx);
+}
+
 export function clearAll(db: IDBDatabase): Promise<void> {
-  const tx = db.transaction(["cells", "meta"], "readwrite");
+  const tx = db.transaction(["cells", "edits", "meta"], "readwrite");
   tx.objectStore("cells").clear();
+  tx.objectStore("edits").clear();
   tx.objectStore("meta").clear();
   return finished(tx);
 }

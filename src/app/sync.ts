@@ -1,5 +1,5 @@
 import type { Layout } from "../core/layout";
-import type { StoredCell } from "./db";
+import type { Edit } from "./db";
 import { cellKey, type CellValue, type Store } from "./store";
 
 /** "refused": the server can't keep a note (too long, say); it stays on this device. */
@@ -19,8 +19,8 @@ const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;
 
-function nextBatch(cells: StoredCell[]): StoredCell[] {
-  const batch: StoredCell[] = [];
+function nextBatch(cells: Edit[]): Edit[] {
+  const batch: Edit[] = [];
   let size = 0;
   for (const cell of cells) {
     size += cell.page.length + cell.row.length + cell.col.length + cell.value.length + 60;

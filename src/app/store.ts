@@ -3,11 +3,15 @@ import { cellYear, Sheet } from "../core/sheet";
 import {
   cellsOfYear,
   clearAll,
-  dirtyCells,
+  editId,
   getMeta,
   openDb,
   putCells,
+  putEdits,
+  saveEdit,
   setMeta,
+  unsentEdits,
+  type Edit,
   type StoredCell,
 } from "./db";
 
@@ -29,6 +33,15 @@ export interface CellValue {
 export const cellKey = (page: string, row: string, col: string) =>
   `${page}\u001f${row}\u001f${col}`;
 
+/** True when every character of `part` is in `whole`, in the same order. */
+function within(part: string, whole: string): boolean {
+  let i = 0;
+  for (let j = 0; j < whole.length && i < part.length; j++) {
+    if (whole[j] === part[i]) i++;
+  }
+  return i === part.length;
+}
+
 /** The notes in memory, saved to IndexedDB on every change and sent to the server by the syncer. */
 export class Store {
   readonly sheet = new Sheet();
@@ -38,7 +51,10 @@ export class Store {
   cursor = 0;
   /** Called after each local edit, so the syncer can send it. */
   onEdit: (() => void) | null = null;
-  private unsent = new Map<string, StoredCell>();
+  /** Edits the server has not confirmed, oldest first, by their id. */
+  private outbox = new Map<string, Edit>();
+  /** The last two edits of each cell typed in this tab: the only ones it may still change. */
+  private mine = new Map<string, Edit[]>();
   private years = new Set<string>();
   private listeners = new Set<() => void>();
 
@@ -55,7 +71,7 @@ export class Store {
     store.layoutVersion = layout?.version ?? 0;
     store.user = user ?? null;
     store.cursor = cursor ?? 0;
-    for (const cell of await dirtyCells(store.db)) store.unsent.set(cell.k, cell);
+    for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
     const year = now.getFullYear();
     await store.loadYears(["", String(year), String(year - 1)]);
     return store;
@@ -91,30 +107,54 @@ export class Store {
       col,
       value,
       at,
-      dirty: 1,
       y: cellYear(row, col),
     };
-    this.unsent.set(cell.k, cell);
-    void putCells(this.db, [cell]);
+    void saveEdit(this.db, cell, this.record(cell));
     this.changed();
     this.onEdit?.();
   }
 
-  unsentCells(): StoredCell[] {
-    return [...this.unsent.values()];
+  /**
+   * The edit that keeps a new value. While someone types on, or deletes back over what was
+   * already there, the last unsent edit grows with the text: nothing would be lost, because its
+   * text is still in the new value or in the edit before it. Anything else, such as a note
+   * typed over before the server had it, starts a new edit, so the first text stays too.
+   */
+  private record(cell: StoredCell): Edit {
+    const edits = this.mine.get(cell.k) ?? [];
+    const last = edits.at(-1);
+    const before = edits.at(-2);
+    const kept = (text: string) =>
+      within(text, cell.value) || (!!before && within(text, before.value));
+    if (last && !last.sent && kept(last.value)) {
+      last.value = cell.value;
+      last.at = cell.at;
+      return last;
+    }
+    const { k, page, row, col, value, at } = cell;
+    const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };
+    this.mine.set(k, [...edits.slice(-1), edit]);
+    this.outbox.set(edit.n, edit);
+    return edit;
+  }
+
+  /** Copies of the edits to send, oldest first. */
+  unsentCells(): Edit[] {
+    return [...this.outbox.values()].map((edit) => ({ ...edit }));
   }
 
   /** The server has these now, unless they were changed again in the meantime. */
-  async confirm(sent: StoredCell[]): Promise<void> {
-    const clean: StoredCell[] = [];
-    for (const cell of sent) {
-      const current = this.unsent.get(cell.k);
-      if (current && current.at === cell.at && current.value === cell.value) {
-        this.unsent.delete(cell.k);
-        clean.push({ ...current, dirty: 0 });
+  async confirm(sent: Edit[]): Promise<void> {
+    const confirmed: Edit[] = [];
+    for (const copy of sent) {
+      const edit = this.outbox.get(copy.n);
+      if (edit && edit.at === copy.at && edit.value === copy.value) {
+        edit.sent = 1;
+        this.outbox.delete(edit.n);
+        confirmed.push(edit);
       }
     }
-    if (clean.length) await putCells(this.db, clean);
+    if (confirmed.length) await putEdits(this.db, confirmed);
   }
 
   /**
@@ -123,10 +163,11 @@ export class Store {
    */
   async receive(cells: CellValue[], cursor: number): Promise<void> {
     const stored: StoredCell[] = [];
+    const waiting = new Set([...this.outbox.values()].map((edit) => edit.k));
     for (const c of cells) {
       const k = cellKey(c.page, c.row, c.col);
-      if (this.unsent.has(k)) continue;
-      const cell: StoredCell = { k, ...c, dirty: 0, y: cellYear(c.row, c.col) };
+      if (waiting.has(k)) continue;
+      const cell: StoredCell = { k, ...c, y: cellYear(c.row, c.col) };
       stored.push(cell);
       if (this.years.has(cell.y)) this.sheet.set(c.page, c.row, c.col, c.value);
     }
