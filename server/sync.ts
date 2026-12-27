@@ -20,6 +20,10 @@ export interface SyncReply {
   cursor: number;
   cells: Cell[];
   more: boolean;
+  /** Changes when the database is restored from a backup: devices then send all their notes. */
+  epoch: string;
+  /** The device was ahead of the database (a restore): it gets everything again. */
+  restart?: true;
   layout?: { version: number; data: unknown };
 }
 
@@ -101,6 +105,8 @@ const NEWER = `
 
 const LAYOUT = `SELECT version, body FROM layouts WHERE user = ?1 AND version = ?2`;
 
+const EPOCH = `SELECT value FROM meta WHERE key = 'epoch'`;
+
 type Row = Cell & { seq: number };
 
 /** Saves what a device sends and returns what changed since its cursor, in one batch. */
@@ -112,37 +118,40 @@ export async function sync(
   layoutVersion: number,
 ): Promise<SyncReply> {
   // A cursor past the last change means the database was restored from a backup: start over.
-  if (cursor > account.seq) cursor = 0;
+  const restart = cursor > account.seq;
+  if (restart) cursor = 0;
   const id = account.id;
   const json = JSON.stringify(cells);
-  const pushing = cells.length > 0;
-  const statements = pushing
-    ? [
-        db.prepare(GROW_VERSION).bind(id, json, VERSION_GAP),
-        db.prepare(ADD_VERSION).bind(id, json),
-        db.prepare(SAVE).bind(id, json),
-        db.prepare(COUNT).bind(id, json),
-        db.prepare(LOST).bind(id, json),
-      ]
-    : [];
-  statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE));
+  const statements = [db.prepare(EPOCH)];
+  let lostAt = -1;
+  if (cells.length) {
+    statements.push(
+      db.prepare(GROW_VERSION).bind(id, json, VERSION_GAP),
+      db.prepare(ADD_VERSION).bind(id, json),
+      db.prepare(SAVE).bind(id, json),
+      db.prepare(COUNT).bind(id, json),
+    );
+    lostAt = statements.push(db.prepare(LOST).bind(id, json)) - 1;
+  }
+  const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE)) - 1;
   const withLayout = account.layout > layoutVersion;
   if (withLayout) statements.push(db.prepare(LAYOUT).bind(id, account.layout));
 
   const results = await db.batch(statements);
-  const rows = (i: number) => (results[i].results ?? []) as Row[];
-  const newer = rows(pushing ? 5 : 0);
-  const lost = pushing ? rows(4) : [];
+  const rows = (i: number) => (i < 0 ? [] : ((results[i].results ?? []) as Row[]));
+  const newer = rows(newerAt);
 
   const out = new Map<string, Cell>();
-  for (const { page, row, col, value, at } of [...newer, ...lost]) {
+  for (const { page, row, col, value, at } of [...newer, ...rows(lostAt)]) {
     out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at });
   }
   const reply: SyncReply = {
     cursor: newer.length ? newer[newer.length - 1].seq : cursor,
     cells: [...out.values()],
     more: newer.length === PAGE_SIZE,
+    epoch: (results[0].results?.[0] as { value: string } | undefined)?.value ?? "",
   };
+  if (restart) reply.restart = true;
   if (withLayout) {
     const found = results[results.length - 1].results?.[0] as
       { version: number; body: string } | undefined;

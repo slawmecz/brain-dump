@@ -1,13 +1,17 @@
 import type { Layout } from "../core/layout";
 import type { StoredCell } from "./db";
-import type { CellValue, Store } from "./store";
+import { cellKey, type CellValue, type Store } from "./store";
 
-export type SyncState = "ok" | "offline" | "signedOut" | "failed";
+/** "refused": the server can't keep a note (too long, say); it stays on this device. */
+export type SyncState = "ok" | "offline" | "signedOut" | "failed" | "refused";
 
 interface SyncReply {
   cursor: number;
   cells: CellValue[];
   more: boolean;
+  epoch: string;
+  restart?: true;
+  refused?: { page: string; row: string; col: string; at: number; reason: string }[];
   layout?: { version: number; data: Layout };
 }
 
@@ -82,11 +86,14 @@ export class Syncer {
     if (!user) return "signedOut";
     if (!navigator.onLine) return "offline";
     let triedLayout = false;
+    // Refused cells stay unsent on this device and are left out until the next round.
+    const refused = new Set<string>();
     try {
       for (;;) {
-        const unsent = this.store.unsentCells();
+        const unsent = this.store.unsentCells().filter((cell) => !refused.has(cell.k));
         const sent = nextBatch(unsent);
         const res = await post("/api/sync", {
+          app: 1,
           user: user.id,
           cursor: this.store.cursor,
           layoutVersion: this.store.layoutVersion,
@@ -97,7 +104,8 @@ export class Syncer {
         if (res.status === 401 || res.status === 409) return "signedOut";
         if (!res.ok) return "failed";
         const reply: SyncReply = await res.json();
-        await this.store.confirm(sent);
+        for (const r of reply.refused ?? []) refused.add(cellKey(r.page, r.row, r.col));
+        await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
         await this.store.receive(reply.cells, reply.cursor);
         if (reply.layout) await this.store.setLayout(reply.layout.data, reply.layout.version);
         if (reply.more || sent.length < unsent.length) continue;
@@ -106,7 +114,7 @@ export class Syncer {
           // Another device may have saved one first; the next round brings it.
           if (!(await this.startLayout())) continue;
         }
-        return "ok";
+        return refused.size ? "refused" : "ok";
       }
     } catch {
       return navigator.onLine ? "failed" : "offline";

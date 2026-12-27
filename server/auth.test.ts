@@ -140,7 +140,7 @@ describe("sign-in", () => {
   it("refuses changes sent by another site or as a form", async () => {
     const t = testApp();
     const { browser, user } = await signUp(t);
-    const body = { user: user.id, cursor: 0, layoutVersion: 0, cells: [] };
+    const body = { app: 1, user: user.id, cursor: 0, layoutVersion: 0, cells: [] };
     const elsewhere = await browser.call("/sync", body, { origin: "https://evil.example" });
     expect(elsewhere.status).toBe(403);
     const form = await browser.call("/sync", body, { "content-type": "text/plain" });

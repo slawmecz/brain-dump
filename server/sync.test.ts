@@ -7,6 +7,9 @@ interface Reply {
   cursor: number;
   cells: { page: string; row: string; col: string; value: string; at: number }[];
   more: boolean;
+  epoch: string;
+  restart?: true;
+  refused?: { page: string; row: string; col: string; at: number; reason: string }[];
   layout?: { version: number; data: unknown };
 }
 
@@ -22,7 +25,14 @@ async function twoDevices(t: TestApp) {
   const { browser: laptop, user } = await signUp(t);
   const phone = await signIn(t);
   const sync = (device: typeof laptop, body: object) =>
-    device.json<Reply>("/sync", { user: user.id, cursor: 0, layoutVersion: 0, cells: [], ...body });
+    device.json<Reply>("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 0,
+      cells: [],
+      ...body,
+    });
   return { laptop, phone, user, sync };
 }
 
@@ -87,6 +97,7 @@ describe("sync", () => {
     await sync(laptop, { cells: [cell("private", t.clock.now)] });
     const ben = await signUp(t, "ben@example.com");
     const reply = await ben.browser.json<Reply>("/sync", {
+      app: 1,
       user: ben.user.id,
       cursor: 0,
       layoutVersion: 0,
@@ -99,6 +110,7 @@ describe("sync", () => {
     const t = testApp();
     const { laptop, user } = await twoDevices(t);
     const res = await laptop.call("/sync", {
+      app: 1,
       user: user.id + 1,
       cursor: 0,
       layoutVersion: 0,
@@ -114,6 +126,45 @@ describe("sync", () => {
     await sync(laptop, { cells: [cell("a", t.clock.now, "r1"), cell("b", t.clock.now, "r2")] });
     const reply = await sync(phone, { cursor: 500 });
     expect(reply.cells.map((c) => c.value)).toEqual(["a", "b"]);
+    expect(reply.restart).toBe(true);
+  });
+
+  it("tells every device the epoch, which changes when the database is restored", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const { epoch } = await sync(laptop, {});
+    expect(epoch).toMatch(/^[0-9a-f]{16}$/);
+    expect((await sync(phone, {})).epoch).toBe(epoch);
+    await env.DB.prepare(`UPDATE meta SET value = 'restored' WHERE key = 'epoch'`).run();
+    expect((await sync(phone, {})).epoch).toBe("restored");
+  });
+
+  it("saves the other cells when one is too long to keep", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const book = cell("x".repeat(100_001), now - 2000, "2027-01-06");
+    const reply = await sync(laptop, {
+      cells: [cell("before", now - 3000), book, cell("after", now - 1000, "2027-01-07")],
+      now,
+    });
+    expect(reply.refused).toEqual([
+      { page: "log", row: "2027-01-06", col: "note", at: now - 2000, reason: "too long" },
+    ]);
+    const kept = (await sync(phone, {})).cells.map((c) => c.value);
+    expect(kept).toEqual(["before", "after"]);
+  });
+
+  it("asks an app older than the server to update", async () => {
+    const t = testApp();
+    const { laptop, user } = await twoDevices(t);
+    const res = await laptop.call("/sync", {
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 0,
+      cells: [],
+    });
+    expect(res.status).toBe(426);
   });
 });
 

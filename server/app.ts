@@ -38,15 +38,36 @@ const Login = v.object({
   invite: v.optional(v.pipe(v.string(), v.maxLength(100))),
 });
 
+/** The oldest app this server can sync with; an older one is asked to restart and update. */
+const OLDEST_APP = 1;
+
 const Cell = v.object({
-  page: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
-  row: v.pipe(v.string(), v.maxLength(80)),
-  col: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
-  value: v.pipe(v.string(), v.maxLength(100_000)),
-  at: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  page: v.string(),
+  row: v.string(),
+  col: v.string(),
+  value: v.string(),
+  at: v.number(),
 });
 
+/**
+ * Why a cell can't be saved, or null. Cells are checked one by one, so one bad cell (a pasted
+ * book, say) never holds back the others; the device keeps it and says so.
+ */
+function problem({ page, row, col, value, at }: v.InferOutput<typeof Cell>): string | null {
+  if (value.length > 100_000) return "too long";
+  const fits =
+    page.length >= 1 &&
+    page.length <= 40 &&
+    row.length <= 80 &&
+    col.length >= 1 &&
+    col.length <= 80 &&
+    Number.isInteger(at) &&
+    at >= 0;
+  return fits ? null : "bad cell";
+}
+
 const Sync = v.object({
+  app: v.optional(v.number()),
   user: v.number(),
   cursor: v.pipe(v.number(), v.integer(), v.minValue(0)),
   layoutVersion: v.pipe(v.number(), v.integer(), v.minValue(0)),
@@ -232,17 +253,23 @@ export function createApp(deps: Deps) {
   app.post("/sync", signedIn, async (c) => {
     const body = await read(c, Sync);
     if (!body) return c.json({ error: "bad request" }, 400);
+    if ((body.app ?? 0) < OLDEST_APP) return c.json({ error: "update" }, 426);
     const account = c.get("account");
     // The device still holds notes of another account: they must not end up in this one.
     if (body.user !== account.id) return c.json({ error: "other account" }, 409);
     // Correct for a device clock that is off, using the time the device says it sent this.
     const time = now();
     const skew = body.now === undefined ? 0 : time - body.now;
-    const cells = body.cells.map((cell) => ({
-      ...cell,
-      at: Math.max(0, Math.min(cell.at + skew, time)),
-    }));
-    return c.json(await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion));
+    const cells = [];
+    const refused = [];
+    for (const cell of body.cells) {
+      const reason = problem(cell);
+      if (reason)
+        refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
+      else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + skew, time)) });
+    }
+    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
+    return c.json(refused.length ? { ...reply, refused } : reply);
   });
 
   app.post("/layout", signedIn, async (c) => {

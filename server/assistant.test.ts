@@ -68,6 +68,7 @@ async function setup(steps: Step[], bindings: Partial<Bindings> = {}) {
     browser.call("/assistant", { chat: [{ role: "user", text: said }] });
   const current = async () => {
     const reply = await browser.json("/sync", {
+      app: 1,
       user: user.id,
       cursor: 0,
       layoutVersion: 0,

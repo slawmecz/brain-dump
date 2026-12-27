@@ -104,7 +104,9 @@ export function App({ store }: { store: Store }) {
             ? t.offline
             : syncState === "failed"
               ? t.syncFailed
-              : t.signedOut}
+              : syncState === "refused"
+                ? t.refused
+                : t.signedOut}
           {syncState === "signedOut" && (
             <Button onClick={() => setSigningIn(true)}>{t.signIn}</Button>
           )}

@@ -68,6 +68,7 @@ export function mockApi(): Plugin {
             cursor: seq,
             cells: newer,
             more: false,
+            epoch: "demo",
             layout:
               body.layoutVersion < layoutVersion
                 ? { version: layoutVersion, data: layout }

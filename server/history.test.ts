@@ -28,7 +28,7 @@ async function devices(t: TestApp) {
   const phone = await signIn(t);
   const tablet = await signIn(t);
   const push = (device: typeof laptop, cells: Cell[], cursor = 0) =>
-    device.json<Reply>("/sync", { user: user.id, cursor, layoutVersion: 0, cells });
+    device.json<Reply>("/sync", { app: 1, user: user.id, cursor, layoutVersion: 0, cells });
   return { start, laptop, phone, tablet, user, push };
 }
 
