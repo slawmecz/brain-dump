@@ -1,0 +1,66 @@
+import { defineConfig, type Project } from "@playwright/test";
+
+const port = 5190;
+
+interface Screen {
+  name: string;
+  width: number;
+  height: number;
+  /** Pixel density of a phone; desktops and the tablet stay at 1. */
+  phone?: number;
+}
+
+const screens: Screen[] = [
+  { name: "1366x768", width: 1366, height: 768 },
+  { name: "1920x1080", width: 1920, height: 1080 },
+  { name: "1024x1024", width: 1024, height: 1024 },
+  { name: "1920x1920", width: 1920, height: 1920 },
+  { name: "768x1024", width: 768, height: 1024 },
+  { name: "390x844", width: 390, height: 844, phone: 3 },
+  { name: "360x640", width: 360, height: 640, phone: 2 },
+];
+
+const device = ({ width, height, phone }: Screen): Project["use"] => ({
+  viewport: { width, height },
+  deviceScaleFactor: phone ?? 1,
+  isMobile: !!phone,
+  hasTouch: !!phone,
+});
+
+export default defineConfig({
+  testDir: "e2e",
+  fullyParallel: true,
+  workers: 8,
+  forbidOnly: !!process.env.CI,
+  use: {
+    baseURL: `http://localhost:${port}`,
+    channel: "chrome",
+    locale: "pl-PL",
+    // Scrollbars take room from the tables on a real laptop, so keep them in the tests too.
+    launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
+  },
+  webServer: {
+    // Vite refuses a second dev server for the project (`npm run demo` may be running) without
+    // --bypass-lock.
+    command: `npx vite --mode demo --port ${port} --strictPort --bypass-lock`,
+    url: `http://localhost:${port}`,
+    reuseExistingServer: false,
+  },
+  projects: [
+    ...screens.map((screen) => ({
+      name: screen.name,
+      testMatch: "screens.spec.ts",
+      use: device(screen),
+    })),
+    // The demo server keeps every change in memory for all tests, so the ones that change
+    // something run after the screens have been checked.
+    ...screens
+      .filter((screen) => screen.name === "1366x768" || screen.name === "390x844")
+      .map((screen) => ({
+        name: `${screen.name} edits`,
+        testIgnore: "screens.spec.ts",
+        dependencies: screens.map((s) => s.name),
+        use: device(screen),
+      })),
+  ],
+});

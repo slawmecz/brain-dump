@@ -1,0 +1,56 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openApp, openTab } from "./helpers.ts";
+
+const today = new Date();
+const month = today.getMonth() + 1;
+const year = today.getFullYear();
+
+// The laptop and the phone run at the same time against one demo server,
+// so each types into its own cells.
+const laptop = { day: 10, monthName: "Marzec", roman: "III", recipe: 1, money: "Przychody (P)" };
+const phone = { day: 20, monthName: "Wrzesień", roman: "IX", recipe: 2, money: "Koszty (K)" };
+
+interface Case {
+  tab: string;
+  kind: string;
+  cell: (place: typeof laptop) => string;
+  typed: string;
+  /** What the cell shows once it is left, if the app tidies the value. */
+  shows?: string;
+}
+
+const cases: Case[] = [
+  { tab: "Praca", kind: "days", cell: (p) => `Godz. ${p.day}.${month}.${year}`, typed: "6" },
+  { tab: "Waga", kind: "months", cell: (p) => `Anna ${p.monthName} ${year}`, typed: "60,5" },
+  { tab: "Sport", kind: "items", cell: (p) => `Basen ${p.day}.${month}`, typed: "x", shows: "×" },
+  { tab: "Budżet", kind: "ledger", cell: (p) => `Zakupy ${p.roman} Wyd.`, typed: "350" },
+  { tab: "Przepisy", kind: "list", cell: (p) => `Przepis ${p.recipe}`, typed: "Mąka, jajka." },
+  { tab: "Rachunki", kind: "monthly list", cell: (p) => p.money, typed: "6300" },
+];
+
+/** Waits until the app has sent the value to the server and the server has stored it. */
+function sentToServer(page: Page, value: string) {
+  return page.waitForResponse((response) => {
+    if (!response.url().endsWith("/api/sync")) return false;
+    const { cells } = response.request().postDataJSON() as { cells: { value: string }[] };
+    return cells.some((cell) => cell.value === value);
+  });
+}
+
+for (const { tab, kind, cell, typed, shows = typed } of cases) {
+  test(`${tab} (${kind}): a typed value stays after a reload`, async ({ page, isMobile }) => {
+    await openApp(page);
+    await openTab(page, tab);
+    const field = page.getByRole("textbox", { name: cell(isMobile ? phone : laptop), exact: true });
+    await expect(field).not.toHaveValue(shows);
+
+    const sent = sentToServer(page, shows);
+    await field.fill(typed);
+    await field.press("Tab");
+    await expect(field).toHaveValue(shows);
+    expect((await sent).ok()).toBe(true);
+
+    await page.reload();
+    await expect(field).toHaveValue(shows);
+  });
+}
