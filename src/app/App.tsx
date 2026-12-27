@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
-import type { Page } from "../core/layout";
+import { starterLayout, type Page } from "../core/layout";
 import { STRINGS, type Strings } from "./i18n";
 import type { Store, User } from "./store";
 import { Syncer, type SyncState } from "./sync";
@@ -17,12 +17,15 @@ export function App({ store }: { store: Store }) {
   const [, redraw] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
-  const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
+  const syncer = useMemo(
+    () => new Syncer(store, setSyncState, () => starterLayout(browserLang())),
+    [store],
+  );
   const today = useToday();
   const hash = useHash();
 
   const layout = store.layout;
-  const lang: Lang = layout?.lang ?? (navigator.language.startsWith("pl") ? "pl" : "en");
+  const lang: Lang = layout?.lang ?? browserLang();
   const t = STRINGS[lang];
   const page = layout?.pages.find((p) => p.id === hash) ?? layout?.pages[0];
 
@@ -30,6 +33,8 @@ export function App({ store }: { store: Store }) {
 
   useEffect(() => {
     if (!store.user) return;
+    // Notes may wait here for weeks without internet: ask the browser never to clear them.
+    void navigator.storage?.persist?.();
     store.onEdit = () => syncer.soon();
     void syncer.run();
     const again = () => {
@@ -154,15 +159,24 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
 
-  async function signedIn(user: User) {
-    if (store.user && store.user.email !== user.email) {
+  /** False when this account can't be used here yet. */
+  async function signedIn(user: User): Promise<boolean> {
+    const previous = store.user;
+    if (previous && previous.id !== user.id) {
+      if (store.unsentCells().length) {
+        // Notes typed here for the other account would be lost; they wait for that account.
+        await post("/api/logout", {}).catch(() => null);
+        setMessage(t.otherAccount.replace("{email}", previous.email));
+        return false;
+      }
       // Someone else on this computer: their notes must not mix with the previous ones.
       await store.forget();
-      return;
+      return true;
     }
     await store.setUser(user);
     if (location.search) history.replaceState(null, "", location.pathname + location.hash);
     onDone();
+    return true;
   }
 
   async function login(credential: string) {
@@ -178,10 +192,13 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const res = await fetch("/api/me").catch(() => null);
+      let res = await fetch("/api/me").catch(() => null);
       if (!live) return;
+      if (res?.ok) {
+        if (await signedIn(((await res.json()) as { user: User }).user)) return;
+        res = await fetch("/api/me").catch(() => null);
+      }
       if (!res) return setMessage(t.offline);
-      if (res.ok) return signedIn(((await res.json()) as { user: User }).user);
       const { clientId } = (await res.json().catch(() => ({}))) as { clientId?: string };
       const google = clientId ? await loadGoogle().catch(() => null) : null;
       if (!live) return;
@@ -199,7 +216,7 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
         locale: lang,
         width: 300,
       });
-      setMessage("");
+      setMessage((shown) => (shown === t.loading ? "" : shown));
     })();
     return () => {
       live = false;
@@ -234,6 +251,10 @@ function useToday(): Day {
     () => ({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }),
     [now],
   );
+}
+
+function browserLang(): Lang {
+  return navigator.language.startsWith("pl") ? "pl" : "en";
 }
 
 function useHash(): string {

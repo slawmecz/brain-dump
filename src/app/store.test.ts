@@ -36,16 +36,18 @@ describe("local store", () => {
     expect(store.unsentCells().map((c) => c.value)).toEqual(["Kup mleko"]);
   });
 
-  it("lets the later edit win when the server sends a value", async () => {
+  it("keeps an unsent edit until the server has compared it", async () => {
     const store = await Store.open(fresh(), jan);
     store.set("log", "2027-01-05", "hours", "5", 2000);
     const cell = { page: "log", row: "2027-01-05", col: "hours" };
 
-    await store.receive([{ ...cell, value: "4", at: 1500 }], 7);
+    await store.receive([{ ...cell, value: "6", at: 2500 }], 7);
     expect(store.sheet.get("log", "2027-01-05", "hours")).toBe("5");
     expect(store.unsentCells()).toHaveLength(1);
     expect(store.cursor).toBe(7);
 
+    // Sent; the server answers with the value that won.
+    await store.confirm(store.unsentCells());
     await store.receive([{ ...cell, value: "6", at: 2500 }], 9);
     expect(store.sheet.get("log", "2027-01-05", "hours")).toBe("6");
     expect(store.unsentCells()).toEqual([]);
@@ -70,7 +72,7 @@ describe("local store", () => {
     const store = await Store.open(name, jan);
     const layout = { v: 1 as const, lang: "pl" as const, fontSize: 24, pages: [] };
     await store.setLayout(layout, 3);
-    await store.setUser({ email: "anna@example.com", name: "Anna", ai: true });
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: true });
     await store.receive([], 42);
 
     const again = await Store.open(name, jan);

@@ -1,0 +1,258 @@
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { createMiddleware } from "hono/factory";
+import * as v from "valibot";
+import { checkLayout } from "../src/core/layout";
+import type { GoogleProfile } from "./google";
+import { sync, type Account } from "./sync";
+import { newToken, sha256 } from "./tokens";
+
+export interface Bindings {
+  DB: D1Database;
+  GOOGLE_CLIENT_ID: string;
+  /** Accounts that may use the assistant, comma separated. */
+  AI_EMAILS?: string;
+}
+
+export interface Deps {
+  verifyGoogle: (token: string, clientId: string) => Promise<GoogleProfile>;
+  now?: () => number;
+}
+
+type AppEnv = { Bindings: Bindings; Variables: { account: Account } };
+
+const DAY = 86_400_000;
+const SESSION_DAYS = 365;
+const INVITE_DAYS = 14;
+
+const Login = v.object({
+  credential: v.pipe(v.string(), v.maxLength(8000)),
+  invite: v.optional(v.pipe(v.string(), v.maxLength(100))),
+});
+
+const Cell = v.object({
+  page: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  row: v.pipe(v.string(), v.maxLength(80)),
+  col: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+  value: v.pipe(v.string(), v.maxLength(100_000)),
+  at: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
+const Sync = v.object({
+  user: v.number(),
+  cursor: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  layoutVersion: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  now: v.optional(v.pipe(v.number(), v.integer())),
+  cells: v.pipe(v.array(Cell), v.maxLength(2000)),
+});
+
+const SaveLayout = v.object({
+  base: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  layout: v.unknown(),
+});
+
+async function read<S extends v.GenericSchema>(c: Context, schema: S) {
+  const parsed = v.safeParse(schema, await c.req.json().catch(() => null));
+  return parsed.success ? parsed.output : null;
+}
+
+function setSession(c: Context, token: string) {
+  setCookie(c, "session", token, {
+    prefix: "host",
+    path: "/",
+    secure: true,
+    httpOnly: true,
+    sameSite: "Lax",
+    maxAge: SESSION_DAYS * 86_400,
+  });
+}
+
+function publicUser(env: Bindings, account: Account) {
+  const allowed = (env.AI_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase());
+  return {
+    id: account.id,
+    email: account.email,
+    name: account.name,
+    ai: allowed.includes(account.email),
+  };
+}
+
+const ACCOUNT = `SELECT id, email, name, seq, layout FROM users`;
+
+export function createApp(deps: Deps) {
+  const now = deps.now ?? Date.now;
+  const app = new Hono<AppEnv>().basePath("/api");
+
+  app.use(async (c, next) => {
+    await next();
+    c.res.headers.set("Cache-Control", "no-store");
+    c.res.headers.set("X-Robots-Tag", "noindex");
+  });
+
+  // Anything that changes data must come from the app's own pages, as JSON. A form on another
+  // site can't send JSON, and a script there would need a CORS permission this API never gives.
+  app.use(async (c, next) => {
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      if (c.req.header("origin") !== new URL(c.req.url).origin) {
+        return c.json({ error: "origin" }, 403);
+      }
+      if (!c.req.header("content-type")?.startsWith("application/json")) {
+        return c.json({ error: "json only" }, 415);
+      }
+    }
+    await next();
+  });
+
+  app.use(bodyLimit({ maxSize: 1 << 20, onError: (c) => c.json({ error: "too large" }, 413) }));
+
+  async function signedInAccount(c: Context<AppEnv>): Promise<Account | null> {
+    const token = getCookie(c, "session", "host");
+    if (!token) return null;
+    const hash = await sha256(token);
+    const time = now();
+    const row = await c.env.DB.prepare(
+      `SELECT u.id, u.email, u.name, u.seq, u.layout, s.expires
+       FROM sessions AS s JOIN users AS u ON u.id = s.user
+       WHERE s.hash = ? AND s.expires > ?`,
+    )
+      .bind(hash, time)
+      .first<Account & { expires: number }>();
+    if (!row) return null;
+    // A session in use stays valid for another year. Renewed about once a month, not on every
+    // request, to save database writes.
+    if (row.expires < time + (SESSION_DAYS - 30) * DAY) {
+      await c.env.DB.prepare(`UPDATE sessions SET expires = ? WHERE hash = ?`)
+        .bind(time + SESSION_DAYS * DAY, hash)
+        .run();
+      setSession(c, token);
+    }
+    const { expires: _, ...account } = row;
+    return account;
+  }
+
+  const signedIn = createMiddleware<AppEnv>(async (c, next) => {
+    const account = await signedInAccount(c);
+    if (!account) return c.json({ error: "signed out" }, 401);
+    c.set("account", account);
+    await next();
+  });
+
+  app.get("/me", async (c) => {
+    const account = await signedInAccount(c);
+    if (!account) return c.json({ clientId: c.env.GOOGLE_CLIENT_ID }, 401);
+    return c.json({ user: publicUser(c.env, account) });
+  });
+
+  app.post("/login", async (c) => {
+    const body = await read(c, Login);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    let profile: GoogleProfile;
+    try {
+      profile = await deps.verifyGoogle(body.credential, c.env.GOOGLE_CLIENT_ID);
+    } catch {
+      return c.json({ error: "google" }, 401);
+    }
+    const db = c.env.DB;
+    const email = profile.email.toLowerCase();
+    const time = now();
+    const find = () => db.prepare(`${ACCOUNT} WHERE email = ?`).bind(email).first<Account>();
+
+    let account = await find();
+    if (!account && body.invite) {
+      // Using up the invite is one statement, so a link can't make two accounts.
+      const invite = await db
+        .prepare(
+          `UPDATE invites SET used = ?1
+           WHERE hash = ?2 AND used IS NULL AND created > ?3 AND (email IS NULL OR email = ?4)
+           RETURNING hash`,
+        )
+        .bind(time, await sha256(body.invite), time - INVITE_DAYS * DAY, email)
+        .first<{ hash: string }>();
+      if (invite) {
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO users (email, name, created) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+            )
+            .bind(email, profile.name, time),
+          db
+            .prepare(
+              `UPDATE invites SET used_by = (SELECT id FROM users WHERE email = ?) WHERE hash = ?`,
+            )
+            .bind(email, invite.hash),
+        ]);
+        account = await find();
+      }
+    }
+    if (!account) return c.json({ error: "invite" }, 403);
+
+    const token = newToken();
+    await db.batch([
+      db.prepare(`DELETE FROM sessions WHERE user = ? AND expires < ?`).bind(account.id, time),
+      db
+        .prepare(`INSERT INTO sessions (hash, user, expires) VALUES (?, ?, ?)`)
+        .bind(await sha256(token), account.id, time + SESSION_DAYS * DAY),
+    ]);
+    setSession(c, token);
+    return c.json({ user: publicUser(c.env, account) });
+  });
+
+  app.post("/logout", async (c) => {
+    const token = getCookie(c, "session", "host");
+    if (token) {
+      await c.env.DB.prepare(`DELETE FROM sessions WHERE hash = ?`)
+        .bind(await sha256(token))
+        .run();
+    }
+    deleteCookie(c, "session", { prefix: "host", path: "/", secure: true });
+    return c.body(null, 204);
+  });
+
+  app.post("/sync", signedIn, async (c) => {
+    const body = await read(c, Sync);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const account = c.get("account");
+    // The device still holds notes of another account: they must not end up in this one.
+    if (body.user !== account.id) return c.json({ error: "other account" }, 409);
+    // Correct for a device clock that is off, using the time the device says it sent this.
+    const time = now();
+    const skew = body.now === undefined ? 0 : time - body.now;
+    const cells = body.cells.map((cell) => ({
+      ...cell,
+      at: Math.max(0, Math.min(cell.at + skew, time)),
+    }));
+    return c.json(await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion));
+  });
+
+  app.post("/layout", signedIn, async (c) => {
+    const body = await read(c, SaveLayout);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const checked = checkLayout(body.layout);
+    if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    const account = c.get("account");
+    if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
+    const db = c.env.DB;
+    const version = account.layout + 1;
+    try {
+      await db.batch([
+        db
+          .prepare(`INSERT INTO layouts (user, version, body, at) VALUES (?, ?, ?, ?)`)
+          .bind(account.id, version, JSON.stringify(checked.layout), now()),
+        db.prepare(`UPDATE users SET layout = ? WHERE id = ?`).bind(version, account.id),
+      ]);
+    } catch {
+      // Another device saved this version first.
+      return c.json({ version: account.layout }, 409);
+    }
+    return c.json({ version });
+  });
+
+  app.notFound((c) => c.json({ error: "not found" }, 404));
+  app.onError((err, c) => {
+    console.error(err);
+    return c.json({ error: "server" }, 500);
+  });
+
+  return app;
+}

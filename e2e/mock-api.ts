@@ -48,7 +48,9 @@ export function mockApi(): Plugin {
     configureServer(server) {
       server.middlewares.use("/api", async (req, res) => {
         if (req.url === "/me") {
-          return send(res, 200, { user: { email: "demo@example.com", name: "Demo", ai: false } });
+          return send(res, 200, {
+            user: { id: 1, email: "demo@example.com", name: "Demo", ai: false },
+          });
         }
         if (req.url === "/sync" && req.method === "POST") {
           const body = JSON.parse(await read(req)) as {

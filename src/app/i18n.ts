@@ -18,6 +18,8 @@ const pl = {
   signInText: "Zaloguj się kontem Google. Potem aplikacja pamięta Cię na tym urządzeniu.",
   inviteNeeded: "To konto nie ma jeszcze zaproszenia. Poproś o link z zaproszeniem.",
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
+  otherAccount:
+    "Na tym komputerze są notatki konta {email}, które nie zostały jeszcze wysłane. Zaloguj się tym kontem.",
   loading: "Wczytuję…",
 };
 
@@ -39,6 +41,8 @@ const en: typeof pl = {
   signInText: "Sign in with Google. The app then remembers you on this device.",
   inviteNeeded: "This account has no invite yet. Ask for an invite link.",
   loginFailed: "Sign-in failed. Please try again.",
+  otherAccount:
+    "This device has notes of {email} that were not sent yet. Sign in with that account.",
   loading: "Loading…",
 };
 

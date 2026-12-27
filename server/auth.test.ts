@@ -1,0 +1,150 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { addInvite, Browser, count, DAY, signIn, signUp, SITE, testApp } from "./test-helpers";
+import { sha256 } from "./tokens";
+
+describe("sign-in", () => {
+  it("tells a signed-out browser which Google client to use", async () => {
+    const res = await new Browser(testApp()).call("/me");
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ clientId: "test-client" });
+  });
+
+  it("needs an invite for a new account", async () => {
+    const res = await new Browser(testApp()).call("/login", {
+      credential: "google:anna@example.com",
+    });
+    expect(res.status).toBe(403);
+    expect(await count("users")).toBe(0);
+  });
+
+  it("makes the account with an invite and keeps the browser signed in", async () => {
+    const t = testApp();
+    await addInvite("code-1", t.clock.now);
+    const browser = new Browser(t);
+    const res = await browser.call("/login", {
+      credential: "google:anna@example.com",
+      invite: "code-1",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      user: { id: 1, email: "anna@example.com", name: "anna", ai: false },
+    });
+
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(/^__Host-session=[\w-]{43};/);
+    for (const part of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=31536000"]) {
+      expect(cookie).toContain(part);
+    }
+    expect((await browser.json("/me")).user.email).toBe("anna@example.com");
+  });
+
+  it("uses an invite only once", async () => {
+    const t = testApp();
+    await addInvite("code-1", t.clock.now);
+    await new Browser(t).json("/login", {
+      credential: "google:anna@example.com",
+      invite: "code-1",
+    });
+    const res = await new Browser(t).call("/login", {
+      credential: "google:ben@example.com",
+      invite: "code-1",
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("keeps an invite for one address to that address", async () => {
+    const t = testApp();
+    await addInvite("code-1", t.clock.now, "anna@example.com");
+    const ben = await new Browser(t).call("/login", {
+      credential: "google:ben@example.com",
+      invite: "code-1",
+    });
+    expect(ben.status).toBe(403);
+    const anna = await new Browser(t).call("/login", {
+      credential: "google:anna@example.com",
+      invite: "code-1",
+    });
+    expect(anna.status).toBe(200);
+  });
+
+  it("refuses an invite older than two weeks", async () => {
+    const t = testApp();
+    await addInvite("code-1", t.clock.now - 15 * DAY);
+    const res = await new Browser(t).call("/login", {
+      credential: "google:anna@example.com",
+      invite: "code-1",
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("lets a known account in on another device without an invite", async () => {
+    const t = testApp();
+    await signUp(t);
+    const phone = await signIn(t);
+    expect((await phone.json("/me")).user.email).toBe("anna@example.com");
+  });
+
+  it("refuses a token that Google did not sign", async () => {
+    const res = await new Browser(testApp()).call("/login", { credential: "forged" });
+    expect(res.status).toBe(401);
+  });
+
+  it("keeps only hashes of cookies and invite codes", async () => {
+    const t = testApp();
+    const { browser } = await signUp(t);
+    const token = browser.cookie.slice(browser.cookie.indexOf("=") + 1);
+    const session = await env.DB.prepare(`SELECT hash FROM sessions`).first<string>("hash");
+    expect(session).toBe(await sha256(token));
+    const invite = await env.DB.prepare(`SELECT hash FROM invites`).first<string>("hash");
+    expect(invite).toBe(await sha256("invite-for-anna@example.com"));
+  });
+
+  it("gives the assistant only to the accounts on the list", async () => {
+    const t = testApp({ AI_EMAILS: "anna@example.com, carl@example.com" });
+    const anna = await signUp(t, "anna@example.com");
+    const ben = await signUp(t, "ben@example.com");
+    expect((await anna.browser.json("/me")).user.ai).toBe(true);
+    expect((await ben.browser.json("/me")).user.ai).toBe(false);
+  });
+
+  it("signs out", async () => {
+    const t = testApp();
+    const { browser } = await signUp(t);
+    const res = await browser.call("/logout", {});
+    expect(res.status).toBe(204);
+    expect(res.headers.get("set-cookie")).toMatch(/^__Host-session=;/);
+    expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await count("sessions")).toBe(0);
+    expect((await browser.call("/me")).status).toBe(401);
+  });
+
+  it("renews a session that is in use, about once a month", async () => {
+    const t = testApp();
+    const { browser } = await signUp(t);
+    t.clock.now += 10 * DAY;
+    expect((await browser.call("/me")).headers.get("set-cookie")).toBeNull();
+    t.clock.now += 30 * DAY;
+    expect((await browser.call("/me")).headers.get("set-cookie")).toContain("Max-Age=31536000");
+    t.clock.now += 300 * DAY;
+    expect((await browser.call("/me")).status).toBe(200);
+  });
+
+  it("ends a session after a year without use", async () => {
+    const t = testApp();
+    const { browser } = await signUp(t);
+    t.clock.now += 366 * DAY;
+    expect((await browser.call("/me")).status).toBe(401);
+  });
+
+  it("refuses changes sent by another site or as a form", async () => {
+    const t = testApp();
+    const { browser, user } = await signUp(t);
+    const body = { user: user.id, cursor: 0, layoutVersion: 0, cells: [] };
+    const elsewhere = await browser.call("/sync", body, { origin: "https://evil.example" });
+    expect(elsewhere.status).toBe(403);
+    const form = await browser.call("/sync", body, { "content-type": "text/plain" });
+    expect(form.status).toBe(415);
+    expect((await browser.call("/sync", body, { origin: SITE })).status).toBe(200);
+  });
+});

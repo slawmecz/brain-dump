@@ -12,6 +12,7 @@ import {
 } from "./db";
 
 export interface User {
+  id: number;
   email: string;
   name: string;
   ai: boolean;
@@ -116,14 +117,15 @@ export class Store {
     if (clean.length) await putCells(this.db, clean);
   }
 
-  /** Values from the server (other devices, the assistant). A newer unsent edit here wins. */
+  /**
+   * Values from the server (other devices, the assistant). An edit here that is not sent yet
+   * stays: the server compares the two when it gets it and sends back the one that won.
+   */
   async receive(cells: CellValue[], cursor: number): Promise<void> {
     const stored: StoredCell[] = [];
     for (const c of cells) {
       const k = cellKey(c.page, c.row, c.col);
-      const mine = this.unsent.get(k);
-      if (mine && mine.at > c.at) continue;
-      this.unsent.delete(k);
+      if (this.unsent.has(k)) continue;
       const cell: StoredCell = { k, ...c, dirty: 0, y: cellYear(c.row, c.col) };
       stored.push(cell);
       if (this.years.has(cell.y)) this.sheet.set(c.page, c.row, c.col, c.value);
