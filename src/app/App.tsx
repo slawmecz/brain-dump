@@ -100,15 +100,17 @@ export function App({ store }: { store: Store }) {
           )}
         </nav>
       )}
-      {syncState !== "ok" && (
+      {(syncState !== "ok" || store.notSaved) && (
         <p class="status" role="status">
-          {syncState === "offline"
-            ? t.offline
-            : syncState === "failed"
-              ? t.syncFailed
-              : syncState === "refused"
-                ? t.refused
-                : t.signedOut}
+          {store.notSaved
+            ? t.notSaved
+            : syncState === "offline"
+              ? t.offline
+              : syncState === "failed"
+                ? t.syncFailed
+                : syncState === "refused"
+                  ? t.refused
+                  : t.signedOut}
           {syncState === "signedOut" && (
             <Button onClick={() => setSigningIn(true)}>{t.signIn}</Button>
           )}

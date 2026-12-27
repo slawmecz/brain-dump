@@ -49,6 +49,8 @@ export class Store {
   layoutVersion = 0;
   user: User | null = null;
   cursor = 0;
+  /** This device failed to save a note: it is only in memory until the server has it. */
+  notSaved = false;
   /** Called after each local edit, so the syncer can send it. */
   onEdit: (() => void) | null = null;
   /** Edits the server has not confirmed, oldest first, by their id. */
@@ -109,9 +111,19 @@ export class Store {
       at,
       y: cellYear(row, col),
     };
-    void saveEdit(this.db, cell, this.record(cell));
+    const edit = this.record(cell);
+    try {
+      saveEdit(this.db, cell, edit).catch(() => this.saveFailed());
+    } catch {
+      this.saveFailed();
+    }
     this.changed();
     this.onEdit?.();
+  }
+
+  private saveFailed() {
+    this.notSaved = true;
+    this.changed();
   }
 
   /**
@@ -153,6 +165,11 @@ export class Store {
         this.outbox.delete(edit.n);
         confirmed.push(edit);
       }
+    }
+    // Whatever this device failed to save is on the server now.
+    if (this.notSaved && !this.outbox.size) {
+      this.notSaved = false;
+      this.changed();
     }
     if (confirmed.length) await putEdits(this.db, confirmed);
   }

@@ -37,6 +37,20 @@ describe("local store", () => {
     expect(third.sheet.get("log", "2027-01-05", "hours")).toBe("3");
   });
 
+  it("says so when this device can't save a note, until the server has it", async () => {
+    const store = await Store.open(fresh(), jan);
+    // A browser that can't write to its storage any more.
+    (store as unknown as { db: IDBDatabase }).db.close();
+
+    store.set("log", "2027-01-05", "hours", "3", 1000);
+
+    expect(store.notSaved).toBe(true);
+    expect(store.sheet.get("log", "2027-01-05", "hours")).toBe("3");
+    expect(unsent(store)).toEqual(["3"]);
+    await store.confirm(store.unsentCells()).catch(() => null);
+    expect(store.notSaved).toBe(false);
+  });
+
   it("keeps an edit made while it was being sent", async () => {
     const store = await Store.open(fresh(), jan);
     store.set("notes", "a1", "text", "Kup", 1000);

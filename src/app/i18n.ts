@@ -13,6 +13,8 @@ const pl = {
   noGroup: "Bez kategorii",
   offline: "Brak internetu – wszystko zapisuje się na tym komputerze",
   syncFailed: "Nie udało się wysłać zmian – spróbuję ponownie",
+  notSaved:
+    "Ten komputer nie może zapisać notatek – nie zamykaj aplikacji, dopóki nie wyśle ich na serwer",
   signedOut: "Zaloguj się ponownie, żeby zapisywać na serwerze",
   refused:
     "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze",
@@ -57,6 +59,7 @@ const en: typeof pl = {
   noGroup: "No category",
   offline: "Offline – everything is saved on this device",
   syncFailed: "Could not send changes – will try again",
+  notSaved: "This device can't save notes – keep the app open until it has sent them to the server",
   signedOut: "Sign in again to save to the server",
   refused: "A note is too long to save to the server – it is only on this device",
   signIn: "Sign in",
