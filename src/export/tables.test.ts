@@ -1,0 +1,343 @@
+import { describe, expect, it } from "vitest";
+import { monthTable } from "../core/days";
+import { itemMonths, itemsOf } from "../core/items";
+import type { Layout, Page, PageOf } from "../core/layout";
+import { listRows, monthFieldValues } from "../core/list";
+import { newRowId, Sheet } from "../core/sheet";
+import { pageTables, shownBy } from "./tables";
+
+const today = { year: 2027, month: 3, day: 1 };
+
+const layoutOf = (pages: Page[], lang: Layout["lang"] = "pl"): Layout => ({
+  v: 1,
+  lang,
+  fontSize: 20,
+  pages,
+});
+
+function sheetWith(page: string, cells: Record<string, Record<string, string>>): Sheet {
+  const sheet = new Sheet();
+  for (const [row, values] of Object.entries(cells)) {
+    for (const [col, value] of Object.entries(values)) sheet.set(page, row, col, value);
+  }
+  return sheet;
+}
+
+const blanks = (n: number) => Array.from({ length: n }, () => "");
+
+describe("tables", () => {
+  it("lists the days with an entry, with the computed columns as the app shows them", () => {
+    const work: PageOf<"days"> = {
+      id: "work",
+      kind: "days",
+      title: "Praca",
+      fields: [
+        { id: "start", label: "Start", type: "time" },
+        { id: "hours", label: "Godz.", type: "number", bottom: [{ fn: "sum" }] },
+        { id: "total", label: "Narast.", formula: "hours", running: true },
+        { id: "plan", label: "Plan", formula: "5 * day" },
+        { id: "note", label: "Notatka" },
+      ],
+    };
+    const sheet = sheetWith("work", {
+      "2026-12-31": { note: "Koniec roku" },
+      "2027-01-04": { start: "13:30", hours: "4" },
+      "2027-01-05": { removed: "kolumna, której już nie ma" },
+      "2027-01-08": { hours: "4,5" },
+      "2027-01-12": { hours: "chory" },
+      "2027-02-01": { note: "Dentysta 9:00" },
+    });
+    const [table] = pageTables(layoutOf([work]), sheet, today);
+    expect(table).toMatchObject({ file: "work", name: "Praca", suffix: "", fallback: "work" });
+    expect(table.header).toEqual(["Data", "Start", "Godz.", "Narast.", "Plan", "Notatka"]);
+    expect(table.rows).toEqual([
+      [{ year: 2026, month: 12, day: 31 }, "", "", "", 155, "Koniec roku"],
+      [{ year: 2027, month: 1, day: 4 }, "13:30", 4, 4, 20, ""],
+      [{ year: 2027, month: 1, day: 8 }, "", 4.5, 8.5, 40, ""],
+      [{ year: 2027, month: 1, day: 12 }, "", "chory", "", 60, ""],
+      [{ year: 2027, month: 2, day: 1 }, "", "", "", 5, "Dentysta 9:00"],
+    ]);
+    const shown = monthTable(work, sheet, 2027, 1, today, "pl").rows;
+    expect(shown[7].values).toEqual(["", "4,5", "8,5", "40", ""]);
+  });
+
+  it("lists the months with an entry", () => {
+    const weight: PageOf<"months"> = {
+      id: "weight",
+      kind: "months",
+      title: "Waga",
+      fields: [
+        { id: "anna", label: "Anna", type: "number" },
+        { id: "ewa", label: "Ewa", type: "number" },
+        { id: "diff", label: "Różnica", formula: "anna - ewa" },
+      ],
+    };
+    const sheet = sheetWith("weight", {
+      "2026-12": { ewa: "57,2" },
+      "2027-01": { anna: "61,5", ewa: "58" },
+      "2027-03": { anna: "60" },
+    });
+    const [table] = pageTables(layoutOf([weight]), sheet, today);
+    expect(table.header).toEqual(["Miesiąc", "Anna", "Ewa", "Różnica"]);
+    expect(table.rows).toEqual([
+      ["2026-12", "", 57.2, ""],
+      ["2027-01", 61.5, 58, 3.5],
+      ["2027-03", 60, "", ""],
+    ]);
+  });
+
+  it("gives items a row a year with the months the app shows, and a table of their days", () => {
+    const sport: PageOf<"items"> = {
+      id: "sport",
+      kind: "items",
+      title: "Sport",
+      groups: [
+        { id: "cardio", label: "Wytrzymałość" },
+        { id: "gym", label: "Siłownia" },
+      ],
+      stats: [{ label: "Dni", fn: "days", at: "top" }],
+    };
+    const sheet = sheetWith("sport", {
+      run: {
+        name: "Bieganie (km)",
+        group: "cardio",
+        "2026-12-30": "3",
+        "2027-01-03": "5",
+        "2027-01-10": "7,5",
+      },
+      pool: { name: "Basen", group: "cardio", "2027-02-01": "×" },
+      legs: { name: "Nogi", group: "gym", "2027-01-03": "×" },
+      old: { name: "Stare", hidden: "1", "2027-01-01": "×" },
+    });
+    const [byYear, byDay] = pageTables(layoutOf([sport]), sheet, today);
+    expect(byYear.header).toEqual([
+      "Rok",
+      "Grupa",
+      "Pozycja",
+      ...["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"],
+      "Razem",
+    ]);
+    expect(byYear.rows).toEqual([
+      [2026, "Wytrzymałość", "Basen", ...blanks(13)],
+      [2026, "Wytrzymałość", "Bieganie (km)", ...blanks(11), "1/3", "1/3"],
+      [2026, "Siłownia", "Nogi", ...blanks(13)],
+      [2027, "Wytrzymałość", "Basen", "", 1, ...blanks(10), 1],
+      [2027, "Wytrzymałość", "Bieganie (km)", "2/12,5", ...blanks(11), "2/12,5"],
+      [2027, "Siłownia", "Nogi", 1, ...blanks(11), 1],
+    ]);
+    const run = itemsOf(sport, sheet).find((item) => item.id === "run")!;
+    expect(itemMonths(run, sheet.rows("sport").get("run")!, 2027, "pl").slice(0, 2)).toEqual([
+      "2/12,5",
+      "2/12,5",
+    ]);
+
+    expect(byDay).toMatchObject({ file: "sport-dni", name: "Sport", suffix: " (dni)" });
+    expect(byDay.header).toEqual(["Data", "Grupa", "Pozycja", "Wpis"]);
+    expect(byDay.rows).toEqual([
+      [{ year: 2026, month: 12, day: 30 }, "Wytrzymałość", "Bieganie (km)", 3],
+      [{ year: 2027, month: 1, day: 3 }, "Wytrzymałość", "Bieganie (km)", 5],
+      [{ year: 2027, month: 1, day: 3 }, "Siłownia", "Nogi", "×"],
+      [{ year: 2027, month: 1, day: 10 }, "Wytrzymałość", "Bieganie (km)", 7.5],
+      [{ year: 2027, month: 2, day: 1 }, "Wytrzymałość", "Basen", "×"],
+    ]);
+  });
+
+  it("gives a ledger a row an item and year, with every field of every month", () => {
+    const budget: PageOf<"ledger"> = {
+      id: "budget",
+      kind: "ledger",
+      title: "Budżet",
+      fields: [
+        { id: "in", label: "Wpływy", type: "number" },
+        { id: "out", label: "Wydatki", type: "number" },
+      ],
+      totals: [{ id: "balance", label: "Bilans", formula: "in - out" }],
+    };
+    const sheet = sheetWith("budget", {
+      pay: { name: "Pensja", "2027-01:in": "6.200", "2027-02:in": "6.200" },
+      food: { name: "Jedzenie", "2027-01:out": "10+10+5", "2027-03:out": "brak paragonu" },
+    });
+    const [table] = pageTables(layoutOf([budget]), sheet, today);
+    expect(table.header.slice(0, 6)).toEqual([
+      "Rok",
+      "Pozycja",
+      "I Wpływy",
+      "I Wydatki",
+      "II Wpływy",
+      "II Wydatki",
+    ]);
+    expect(table.header.slice(-3)).toEqual(["XII Wydatki", "Razem Wpływy", "Razem Wydatki"]);
+    expect(table.rows).toEqual([
+      [2027, "Jedzenie", "", 25, "", "", "", "brak paragonu", ...blanks(18), "", 25],
+      [2027, "Pensja", 6200, "", 6200, "", ...blanks(20), 12400, ""],
+    ]);
+  });
+
+  it("gives a list its rows in the order they were written, with nr and gap", () => {
+    const trips: PageOf<"list"> = {
+      id: "trips",
+      kind: "list",
+      title: "Wycieczki",
+      groupBy: "who",
+      fields: [
+        { id: "date", label: "Data", type: "date" },
+        { id: "after", label: "Po dniach", formula: "gap" },
+        { id: "no", label: "Nr", formula: "nr" },
+        { id: "who", label: "Uczestnik" },
+        { id: "cost", label: "Koszt", type: "number" },
+      ],
+    };
+    const [first, second, third] = [4, 9, 20].map((day) => newRowId(Date.UTC(2027, 0, day)));
+    const sheet = sheetWith("trips", {
+      [third]: { date: "14 II", who: "Ola", cost: "1 600,50" },
+      [first]: { date: "4 I 2027", who: "Anna", cost: "6.200" },
+      [second]: { who: "Ewa" },
+    });
+    const [table] = pageTables(layoutOf([trips]), sheet, today);
+    expect(table.header).toEqual(["Data", "Po dniach", "Nr", "Uczestnik", "Koszt"]);
+    expect(table.rows).toEqual([
+      ["4 I 2027", "", 1, "Anna", 6200],
+      ["", "", 2, "Ewa", ""],
+      ["14 II", 41, 1, "Ola", 1600.5],
+    ]);
+    expect(listRows(trips, sheet, "pl")[2].values).toEqual(["14 II", "41", "1", "Ola", "1 600,50"]);
+  });
+
+  it("puts the month fields of a monthly list on a row before the month's rows", () => {
+    const bills: PageOf<"list"> = {
+      id: "bills",
+      kind: "list",
+      title: "Rachunki",
+      monthly: true,
+      fields: [
+        { id: "what", label: "Opis" },
+        { id: "amount", label: "Kwota", type: "number" },
+      ],
+      monthFields: [
+        { id: "p", label: "Przychody", type: "number" },
+        { id: "k", label: "Koszty", type: "number" },
+        { id: "d", label: "Dochód", formula: "p - k" },
+      ],
+    };
+    const sheet = sheetWith("bills", {
+      "2027-02/b1": { what: "Woda", amount: "45" },
+      "2027-01": { p: "5.000", k: "1.200" },
+      "2027-01/a1": { what: "Prąd", amount: "180" },
+      "2027-01/a2": { what: "Gaz", amount: "80,10" },
+    });
+    const [table] = pageTables(layoutOf([bills]), sheet, today);
+    expect(table.header).toEqual(["Miesiąc", "Opis", "Kwota", "Przychody", "Koszty", "Dochód"]);
+    expect(table.rows).toEqual([
+      ["2027-01", "", "", 5000, 1200, 3800],
+      ["2027-01", "Prąd", 180, "", "", ""],
+      ["2027-01", "Gaz", 80.1, "", "", ""],
+      ["2027-02", "Woda", 45, "", "", ""],
+    ]);
+    const shown = monthFieldValues(bills, sheet, "2027-01", "pl");
+    expect(shown.map((text) => text.replace(/\s/g, " "))).toEqual(["5.000", "1.200", "3 800"]);
+  });
+
+  it("reads numbers and names columns in the language of the layout", () => {
+    const page: PageOf<"days"> = {
+      id: "log",
+      kind: "days",
+      title: "Log",
+      fields: [
+        { id: "km", label: "Km", type: "number" },
+        { id: "km2", label: "km" },
+        { id: "blank", label: " " },
+      ],
+    };
+    const sheet = sheetWith("log", { "2027-01-04": { km: "6,200", km2: "6,200", blank: "x" } });
+    const [table] = pageTables(layoutOf([page], "en"), sheet, today);
+    expect(table.header).toEqual(["Date", "Km", "km (2)", "blank"]);
+    expect(table.rows).toEqual([[{ year: 2027, month: 1, day: 4 }, 6200, "6,200", "x"]]);
+  });
+
+  it("keeps long numbers as text and gives a tab with a taken name another file", () => {
+    const page: PageOf<"list"> = {
+      id: "ukryte",
+      kind: "list",
+      title: "Konta",
+      fields: [{ id: "account", label: "Numer", type: "number" }],
+    };
+    const sheet = sheetWith("ukryte", {
+      a: { account: "61 1090 1014 0000 0712 1981 2874" },
+      b: { account: "0,1+0,2" },
+    });
+    const [table] = pageTables(layoutOf([page]), sheet, today);
+    expect(table.file).toBe("ukryte-zakladka");
+    expect(table.rows).toEqual([["61 1090 1014 0000 0712 1981 2874"], [0.3]]);
+  });
+
+  it("tells which stored cells the tables show", () => {
+    const layout = layoutOf([
+      {
+        id: "work",
+        kind: "days",
+        title: "Praca",
+        fields: [
+          { id: "hours", label: "Godz.", type: "number" },
+          { id: "plan", label: "Plan", formula: "5 * day" },
+        ],
+      },
+      { id: "weight", kind: "months", title: "Waga", fields: [{ id: "anna", label: "Anna" }] },
+      { id: "sport", kind: "items", title: "Sport", groups: [{ id: "gym", label: "Siłownia" }] },
+      {
+        id: "budget",
+        kind: "ledger",
+        title: "Budżet",
+        fields: [{ id: "in", label: "Wpływy", type: "number" }],
+      },
+      { id: "notes", kind: "list", title: "Notatki", fields: [{ id: "text", label: "Treść" }] },
+      {
+        id: "bills",
+        kind: "list",
+        title: "Rachunki",
+        monthly: true,
+        fields: [{ id: "what", label: "Opis" }],
+        monthFields: [
+          { id: "p", label: "P", type: "number" },
+          { id: "d", label: "D", formula: "p" },
+        ],
+      },
+    ]);
+    const sheet = new Sheet();
+    sheet.set("sport", "old", "hidden", "1");
+    const shown = shownBy(layout, sheet);
+    const cases: [string, string, string, string, boolean][] = [
+      ["work", "2027-01-04", "hours", "4", true],
+      ["work", "2027-01-04", "plan", "20", false],
+      ["work", "2027-01-04", "gone", "x", false],
+      ["work", "2027-02-30", "hours", "4", false],
+      ["work", "2027-1-04", "hours", "4", false],
+      ["work", "0027-01-04", "hours", "4", false],
+      ["weight", "2027-01", "anna", "60", true],
+      ["weight", "2027-13", "anna", "60", false],
+      ["weight", "2027-01-04", "anna", "60", false],
+      ["sport", "run", "name", "Bieganie", true],
+      ["sport", "run", "group", "gym", true],
+      ["sport", "run", "group", "gone", false],
+      ["sport", "run", "show", "sum", true],
+      ["sport", "run", "2027-01-04", "×", true],
+      ["sport", "run", "2027-13-01", "×", false],
+      ["sport", "old", "name", "Stare", false],
+      ["sport", "old", "hidden", "1", false],
+      ["budget", "pay", "name", "Pensja", true],
+      ["budget", "pay", "2027-01:in", "100", true],
+      ["budget", "pay", "2027-01:out", "100", false],
+      ["budget", "pay", "2027-01-04", "100", false],
+      ["budget", "pay", "show", "sum", false],
+      ["notes", "abc", "text", "Dentysta 9:00", true],
+      ["notes", "2027-01/abc", "text", "x", false],
+      ["bills", "2027-01/abc", "what", "Prąd", true],
+      ["bills", "2027-01", "p", "5000", true],
+      ["bills", "2027-01", "d", "5000", false],
+      ["bills", "abc", "what", "Prąd", false],
+      ["removed", "x", "y", "z", false],
+    ];
+    for (const [page, row, col, value, expected] of cases) {
+      expect(shown({ page, row, col, value }), `${page} ${row} ${col}`).toBe(expected);
+    }
+  });
+});

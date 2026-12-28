@@ -1,0 +1,345 @@
+export interface ReadmeFacts {
+  date: Date;
+  email: string;
+  tabs: number;
+  notes: number;
+  versions: number;
+  unsent: number;
+  historyComplete: boolean;
+  /** "none" when there is no layout or it has no tabs, "broken" when it could not be read. */
+  layout: "ok" | "none" | "broken";
+  tables: { file: string; title: string }[];
+  hidden: number;
+  /** Some text was longer than an Excel cell holds. */
+  shortened: boolean;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+const list = (rows: [string, string][], indent: string) => {
+  const width = Math.max(...rows.map(([name]) => name.length)) + 2;
+  return rows.map(([name, text]) => indent + name.padEnd(width) + text);
+};
+
+function polish(f: ReadmeFacts): string[] {
+  const d = f.date;
+  const when = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}, godz. ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const tables = f.layout === "ok";
+  return [
+    "NOTATKI – KOPIA WSZYSTKICH NOTATEK",
+    "",
+    "To jest pełna kopia notatek z aplikacji Notatki. Żeby ją przeczytać, nie trzeba",
+    "ani tej aplikacji, ani internetu, ani hasła.",
+    "",
+    ...list(
+      [
+        ["Kopia z dnia:", `${when} (czas tego komputera)`],
+        ["Konto:", f.email],
+        ["Zakładki:", String(f.tabs)],
+        ["Notatki:", `${f.notes} (wypełnione komórki)`],
+        ["Wersje w historii:", String(f.versions)],
+        ["Niewysłane zmiany:", `${f.unsent} (z tego urządzenia, są w tej kopii)`],
+      ],
+      "",
+    ),
+    "",
+    f.historyComplete
+      ? "Historia jest pełna: to wszystkie wersje notatek zapisane na serwerze."
+      : "Historia nie jest pełna: są w niej tylko zmiany wpisane na tym urządzeniu.",
+    ...(f.layout === "none"
+      ? [
+          "",
+          "Nie ma zapisanego układu zakładek albo nie ma w nim zakładek, więc nie ma",
+          "też tabel. Wszystkie notatki są w pliku tabele/ukryte.csv i w jedynym",
+          "arkuszu pliku notatki.xlsx.",
+        ]
+      : f.layout === "broken"
+        ? [
+            "",
+            "Zapisanego układu zakładek nie udało się odczytać, więc nie ma tabel.",
+            "Wszystkie notatki są w pliku tabele/ukryte.csv i w jedynym arkuszu pliku",
+            "notatki.xlsx, a układ, taki jak był, w pliku notes.json.",
+          ]
+        : []),
+    "",
+    "",
+    "JAK OTWORZYĆ",
+    "",
+    "Najpierw rozpakuj ten plik ZIP. W Windows kliknij go prawym przyciskiem myszy",
+    "i wybierz „Wyodrębnij wszystkie”. Plik ZIP nie jest skompresowany ani",
+    "zabezpieczony hasłem, więc otworzy go każdy program do archiwów.",
+    "",
+    "Excel: otwórz plik notatki.xlsx. Każda tabela to osobny arkusz (nazwy arkuszy",
+    "są na dole okna).",
+    "",
+    "Notion: wybierz Import, a potem CSV, i wskaż jeden plik z folderu tabele.",
+    "Każdy plik to jedna tabela. Powtórz to dla każdego pliku.",
+    "",
+    "",
+    "CO JEST W ŚRODKU",
+    "",
+    "CZYTAJ.txt",
+    "    Ten opis.",
+    "",
+    "notatki.xlsx",
+    ...(tables
+      ? [
+          "    Tabele wszystkich zakładek, tak jak w aplikacji: jeden arkusz na tabelę.",
+          "    Pierwszy wiersz to nazwy kolumn.",
+        ]
+      : ["    Jeden arkusz ze wszystkimi notatkami, tak jak w tabele/ukryte.csv."]),
+    ...(tables
+      ? [
+          "",
+          "tabele",
+          "    Te same tabele jako pliki CSV, jeden plik na tabelę:",
+          ...list(
+            f.tables.map((t) => [`tabele/${t.file}.csv`, t.title]),
+            "      ",
+          ),
+          "    Kolumny mają te same nazwy co w aplikacji; przed nimi bywa jeszcze dzień,",
+          "    miesiąc albo rok. W tabeli z pozycjami (na przykład zajęć) wiersz to",
+          "    jedna pozycja w jednym roku, z miesiącami I–XII i sumą za rok, a plik",
+          "    z „-dni” w nazwie ma jej wpisy z poszczególnych dni. W liście na każdy",
+          "    miesiąc najpierw jest wiersz z polami miesiąca, potem wiersze listy.",
+        ]
+      : []),
+    "",
+    "tabele/ukryte.csv",
+    ...(tables
+      ? [
+          "    Notatki, których obecny układ zakładek nie pokazuje, na przykład",
+          `    z usuniętej kolumny albo zakładki. Jest ich: ${f.hidden}. Nic nie zginęło.`,
+        ]
+      : [`    Wszystkie notatki, jedna komórka w wierszu. Jest ich: ${f.hidden}.`]),
+    "",
+    "historia.csv",
+    "    Każda zapamiętana wersja każdej komórki, od najstarszej.",
+    "",
+    "notes.json",
+    "    Wszystko w jednym pliku, bez żadnych zmian: notatki, historia, zmiany",
+    "    z tego urządzenia i układ zakładek. Z niego da się odtworzyć całość.",
+    "",
+    "",
+    "LICZBY, DATY I TEKST",
+    "",
+    "To, co aplikacja liczy jako liczbę (na przykład 4,5 albo 900+1600), jest",
+    "w tabelach liczbą (4,5 i 2500), więc Excel może to sumować. Kolumny wyliczane",
+    "mają wartości takie jak w aplikacji. Wszystko inne jest tekstem dokładnie",
+    "takim, jak go wpisano. W plikach CSV liczby mają kropkę (4.5), a daty zapis",
+    "RRRR-MM-DD (2027-01-04). Dokładny zapis każdej komórki jest w notes.json.",
+    ...(f.shortened
+      ? [
+          "Excel mieści w komórce najwyżej 32 767 znaków, więc dłuższe notatki są",
+          "w notatki.xlsx skrócone i kończą się znakiem […]. W całości są w plikach",
+          "CSV i w notes.json.",
+        ]
+      : []),
+    "",
+    "",
+    "KOLUMNY PLIKÓW ukryte.csv I historia.csv",
+    "",
+    ...list(
+      [
+        ["page", "zakładka: jej identyfikator, na przykład log"],
+        ["row", "wiersz: dzień (2027-01-04), miesiąc (2027-01) albo identyfikator"],
+        ["", "pozycji lub wiersza listy (w liście na każdy miesiąc: 2027-01/…)"],
+        ["col", "kolumna: jej identyfikator, a w tabeli z pozycjami dzień"],
+        ["", "(2027-01-04) albo miesiąc i kolumna (2027-01:in); name, group,"],
+        ["", "order, show i hidden to nazwa pozycji, jej grupa, kolejność,"],
+        ["", "sposób podsumowania i ukrycie"],
+        ["value", "wartość dokładnie taka, jak ją wpisano; pusta: komórkę wyczyszczono"],
+        ["changed", "kiedy ją wpisano: data i godzina UTC (2027-01-04T08:30:00.000Z)"],
+      ],
+      "",
+    ),
+    "",
+    "Wyczyszczonych komórek nie ma w ukryte.csv; są w notes.json.",
+    "",
+    "",
+    "POLA PLIKU notes.json",
+    "",
+    ...list(
+      [
+        ["format, version", "„notatki-export” i 1: rodzaj i wersja tego pliku"],
+        ["exportedAt", "kiedy zrobiono kopię"],
+        ["account", "konto: id, email, name"],
+        ["historyComplete", "true: historia jest pełna; false: tylko z tego urządzenia"],
+        ["layoutVersion", "numer obecnego układu zakładek"],
+        ["layout", "obecny układ: zakładki, kolumny, wzory (null: brak)"],
+        ["layouts", "znane wersje układu: version, at, layout"],
+        ["cells", "obecna wartość każdej komórki: page, row, col, value, at"],
+        ["history", "znane wersje komórek: page, row, col, value, at"],
+        ["log", "zmiany wpisane na tym urządzeniu; sent: false – jeszcze"],
+        ["", "niewysłana na serwer"],
+      ],
+      "",
+    ),
+    "",
+    "Czasy (exportedAt i at) to liczba milisekund od 1 stycznia 1970 r., 00:00 UTC.",
+  ];
+}
+
+function english(f: ReadmeFacts): string[] {
+  const d = f.date;
+  const when = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const tables = f.layout === "ok";
+  return [
+    "NOTES – A COPY OF ALL NOTES",
+    "",
+    "This is a complete copy of the notes in the Notes app. Reading it needs",
+    "neither the app, nor the internet, nor a password.",
+    "",
+    ...list(
+      [
+        ["Made:", `${when} (this computer's time)`],
+        ["Account:", f.email],
+        ["Tabs:", String(f.tabs)],
+        ["Notes:", `${f.notes} (cells with something in them)`],
+        ["Versions in history:", String(f.versions)],
+        ["Unsent changes:", `${f.unsent} (from this device, they are in this copy)`],
+      ],
+      "",
+    ),
+    "",
+    f.historyComplete
+      ? "The history is complete: it holds every version saved on the server."
+      : "The history is not complete: it holds only the changes typed on this device.",
+    ...(f.layout === "none"
+      ? [
+          "",
+          "No layout of tabs was saved, or it has no tabs, so there are no tables. All",
+          "notes are in tabele/ukryte.csv and in the only sheet of notatki.xlsx.",
+        ]
+      : f.layout === "broken"
+        ? [
+            "",
+            "The saved layout of tabs could not be read, so there are no tables. All",
+            "notes are in tabele/ukryte.csv and in the only sheet of notatki.xlsx, and",
+            "the layout, as it was, in notes.json.",
+          ]
+        : []),
+    "",
+    "",
+    "HOW TO OPEN IT",
+    "",
+    "First unpack this ZIP file. On Windows, right-click it and choose",
+    '"Extract All". The ZIP file is not compressed and has no password, so any',
+    "archive program opens it.",
+    "",
+    "Excel: open notatki.xlsx. Each table is a sheet (their names are at the",
+    "bottom of the window).",
+    "",
+    "Notion: choose Import, then CSV, and pick one file from the tabele folder.",
+    "Each file is one table. Repeat this for every file.",
+    "",
+    "",
+    "WHAT IS INSIDE",
+    "",
+    "CZYTAJ.txt",
+    "    This text.",
+    "",
+    "notatki.xlsx",
+    ...(tables
+      ? [
+          "    The tables of all tabs, as in the app: one sheet per table. The first",
+          "    row holds the column names.",
+        ]
+      : ["    One sheet with all notes, as in tabele/ukryte.csv."]),
+    ...(tables
+      ? [
+          "",
+          "tabele",
+          "    The same tables as CSV files, one file per table:",
+          ...list(
+            f.tables.map((t) => [`tabele/${t.file}.csv`, t.title]),
+            "      ",
+          ),
+          "    The columns have the names they have in the app, some after a day, month",
+          "    or year. In a table of items (activities, say) a row is one item in",
+          "    one year, with the months I-XII and the year's total; the file with",
+          '    "-dni" in its name has its entries of single days. A list kept per',
+          "    month has a row with the month's fields first, then the list's rows.",
+        ]
+      : []),
+    "",
+    "tabele/ukryte.csv",
+    ...(tables
+      ? [
+          "    Notes that the current layout of tabs does not show, from a removed",
+          `    column or tab, say. There are ${f.hidden}. Nothing was lost.`,
+        ]
+      : [`    All notes, one cell per row. There are ${f.hidden}.`]),
+    "",
+    "historia.csv",
+    "    Every known version of every cell, oldest first.",
+    "",
+    "notes.json",
+    "    Everything in one file, unchanged: notes, history, changes made on this",
+    "    device and the layout of tabs. Everything can be rebuilt from it.",
+    "",
+    "",
+    "NUMBERS, DATES AND TEXT",
+    "",
+    "What the app counts as a number (such as 4,5 or 900+1600) is a number in the",
+    "tables (4.5 and 2500), so Excel can add it up. Computed columns have the",
+    "values the app shows. Everything else is text exactly as it was typed. In",
+    "the CSV files numbers have a decimal point (4.5) and dates are written",
+    "YYYY-MM-DD (2027-01-04). What was typed in each cell is in notes.json.",
+    ...(f.shortened
+      ? [
+          "An Excel cell holds at most 32,767 characters, so longer notes are cut",
+          "short in notatki.xlsx and end with […]. They are whole in the CSV files",
+          "and in notes.json.",
+        ]
+      : []),
+    "",
+    "",
+    "COLUMNS OF ukryte.csv AND historia.csv",
+    "",
+    ...list(
+      [
+        ["page", "the tab: its id, such as log"],
+        ["row", "the row: a day (2027-01-04), a month (2027-01), or the id of an"],
+        ["", "item or list row (in a list kept per month: 2027-01/...)"],
+        ["col", "the column: its id; in a table of items also a day (2027-01-04)"],
+        ["", "or a month and column (2027-01:in); name, group, order, show and"],
+        ["", "hidden are an item's name, group, position, kind of summary and"],
+        ["", "whether it is hidden"],
+        ["value", "the value exactly as typed; empty: the cell was cleared"],
+        ["changed", "when it was typed: date and time in UTC (2027-01-04T08:30:00.000Z)"],
+      ],
+      "",
+    ),
+    "",
+    "Cleared cells are not in ukryte.csv; they are in notes.json.",
+    "",
+    "",
+    "FIELDS OF notes.json",
+    "",
+    ...list(
+      [
+        ["format, version", '"notatki-export" and 1: the kind and version of this file'],
+        ["exportedAt", "when this copy was made"],
+        ["account", "the account: id, email, name"],
+        ["historyComplete", "true: the history is complete; false: this device only"],
+        ["layoutVersion", "the number of the current layout of tabs"],
+        ["layout", "the current layout: tabs, columns, formulas (null: none)"],
+        ["layouts", "known versions of the layout: version, at, layout"],
+        ["cells", "the current value of every cell: page, row, col, value, at"],
+        ["history", "known versions of cells: page, row, col, value, at"],
+        ["log", "changes typed on this device; sent: false means not yet on"],
+        ["", "the server"],
+      ],
+      "",
+    ),
+    "",
+    "Times (exportedAt and at) are milliseconds since 1 January 1970, 00:00 UTC.",
+  ];
+}
+
+/** CZYTAJ.txt: what the export holds and how to open it, in Polish and then in English. */
+export function readme(facts: ReadmeFacts): string {
+  const rule = "-".repeat(78);
+  return "\uFEFF" + [...polish(facts), "", rule, "", ...english(facts), ""].join("\r\n");
+}
