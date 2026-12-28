@@ -3,7 +3,7 @@ import * as v from "valibot";
 import { checkLayout, type Layout } from "../src/core/layout";
 import { applyPatch, PatchError, type PatchOp } from "../src/core/patch";
 import { mostCost, usedBy, type Budget, type Used } from "./budget";
-import { saveLayout, undoTarget } from "./layouts";
+import { hiddenNotes, saveLayout, undoTarget, type Hidden } from "./layouts";
 
 type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.BetaMessage;
@@ -140,10 +140,22 @@ export interface Answer {
   changed: boolean;
   /** The month's budget ran out before the turn was over. */
   budget?: true;
+  /** The layout version from before this turn: restoring it takes the whole turn back. */
+  undo?: number;
+  /** Tabs and columns the turn hid that hold notes. */
+  hidden?: Hidden[];
 }
+
+const hiddenText = (hidden: Hidden[]) =>
+  "Hidden now, with their entries kept: " +
+  hidden
+    .map((h) => `${h.page}${h.column ? `, column ${h.column}` : ""} (${h.notes} entries)`)
+    .join("; ") +
+  ".";
 
 export async function runAssistant(turn: Turn): Promise<Answer> {
   const { claude, db, user, now, budget, spent } = turn;
+  const first = { layout: turn.layout, version: turn.version };
   let { layout, version } = turn;
   let changed = false;
   let toolRuns = 0;
@@ -164,7 +176,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const most = mostCost(MODEL, prompt, MAX_TOKENS);
-    if (!(await budget.hold(most))) return { reply: "", changed, budget: true };
+    if (!(await budget.hold(most))) return answer("", true);
     let used: Used = { input: 0, output: 0, cost: most };
     let response: Message;
     try {
@@ -195,7 +207,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
     if (response.stop_reason === "schema_enforcement_failed") continue;
     if (response.stop_reason !== "tool_use") {
       // After a refusal (also by the fallback model) the reply stays empty and the app says so.
-      return { reply: response.stop_reason === "refusal" ? "" : textOf(response), changed };
+      return answer(response.stop_reason === "refusal" ? "" : textOf(response));
     }
     messages.push({ role: "assistant", content: response.content });
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
@@ -208,7 +220,18 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
     // The model's answer goes back in, at most all it wrote, and the results with it.
     prompt += used.output + bytes(messages.slice(-1)) + MARGIN;
   }
-  return { reply: "", changed };
+  return answer("");
+
+  async function answer(reply: string, overBudget = false): Promise<Answer> {
+    const out: Answer = { reply, changed };
+    if (overBudget) out.budget = true;
+    if (changed && layout) {
+      if (first.version) out.undo = first.version;
+      const hidden = await hiddenNotes(db, user, first.layout, layout);
+      if (hidden.length) out.hidden = hidden;
+    }
+    return out;
+  }
 
   async function runTool(name: string, input: unknown): Promise<readonly [string, boolean]> {
     if (++toolRuns > MAX_TOOL_RUNS) return ["Too many changes in one go. Stop here.", true];
@@ -241,10 +264,11 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
         true,
       ] as const;
     }
+    const hidden = await hiddenNotes(db, user, layout, checked.layout);
     layout = checked.layout;
     version = saved;
     changed = true;
-    return [done, false] as const;
+    return [hidden.length ? `${done} ${hiddenText(hidden)}` : done, false] as const;
   }
 }
 

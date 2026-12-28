@@ -1,4 +1,4 @@
-import type { Layout } from "../src/core/layout";
+import { hiddenParts, type Layout } from "../src/core/layout";
 
 export async function layoutVersion(
   db: D1Database,
@@ -60,4 +60,83 @@ export async function undoTarget(
     .bind(user, version)
     .first<{ body: string; restores: number }>();
   return row ? { layout: JSON.parse(row.body), restores: row.restores } : null;
+}
+
+export interface SavedLayout {
+  version: number;
+  at: number;
+  /** Set when the version took back a change: the version it brought back. */
+  restores: number | null;
+  layout: unknown;
+}
+
+/** Saved layouts before `before`, newest first. */
+export async function layoutsBefore(
+  db: D1Database,
+  user: number,
+  before: number,
+  limit: number,
+): Promise<{ layouts: SavedLayout[]; more: boolean }> {
+  const { results } = await db
+    .prepare(
+      `SELECT version, at, restores, body FROM layouts
+       WHERE user = ?1 AND version < ?2
+       ORDER BY version DESC
+       LIMIT ?3`,
+    )
+    .bind(user, before, limit + 1)
+    .all<{ version: number; at: number; restores: number | null; body: string }>();
+  return {
+    layouts: results
+      .slice(0, limit)
+      .map(({ body, ...rest }) => ({ ...rest, layout: JSON.parse(body) })),
+    more: results.length > limit,
+  };
+}
+
+export interface Hidden {
+  /** The tab's title. */
+  page: string;
+  /** The column's label, when only a column was hidden. */
+  column?: string;
+  /** Cells with text in it, which stay stored. */
+  notes: number;
+}
+
+/** Tabs and columns `after` no longer shows that hold notes, so the owner can be told. */
+export async function hiddenNotes(
+  db: D1Database,
+  user: number,
+  before: Layout | null,
+  after: Layout,
+): Promise<Hidden[]> {
+  const parts = before ? hiddenParts(before, after) : [];
+  if (!parts.length) return [];
+  const counts = await db.batch<{ n: number }>(
+    parts.map((part) => {
+      const [page, col] = part.split("/");
+      return col === undefined
+        ? db
+            .prepare(`SELECT count(*) AS n FROM cells WHERE user = ? AND page = ? AND value <> ''`)
+            .bind(user, page)
+        : db
+            .prepare(
+              `SELECT count(*) AS n FROM cells
+               WHERE user = ? AND page = ? AND col = ? AND value <> ''`,
+            )
+            .bind(user, page, col);
+    }),
+  );
+  return parts.flatMap((part, i) => {
+    const notes = counts[i].results[0]?.n ?? 0;
+    if (!notes) return [];
+    const [id, col] = part.split("/");
+    const page = before!.pages.find((p) => p.id === id)!;
+    if (col === undefined) return [{ page: page.title, notes }];
+    const fields = [
+      ...("fields" in page ? page.fields : []),
+      ...(page.kind === "list" ? (page.monthFields ?? []) : []),
+    ];
+    return [{ page: page.title, column: fields.find((f) => f.id === col)?.label ?? col, notes }];
+  });
 }

@@ -80,7 +80,7 @@ const LayoutSchema = v.strictObject({
   v: v.literal(1),
   lang: v.picklist(["pl", "en"]),
   fontSize: v.pipe(v.number(), v.minValue(16), v.maxValue(40)),
-  pages: v.pipe(v.array(Page), v.maxLength(60)),
+  pages: v.pipe(v.array(Page), v.minLength(1), v.maxLength(60)),
 });
 
 export type Layout = v.InferOutput<typeof LayoutSchema>;

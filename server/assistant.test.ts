@@ -81,7 +81,7 @@ async function setup(steps: Step[], bindings: Partial<Bindings> = {}) {
     });
     return reply.layout as { version: number; data: Layout };
   };
-  return { t, claude, browser, ask, current };
+  return { t, claude, browser, user, ask, current };
 }
 
 const month = async (key: string) =>
@@ -125,6 +125,7 @@ describe("assistant", () => {
     expect(await res.json()).toEqual({
       reply: "Zmieniłem nazwę zakładki na Praca.",
       changed: true,
+      undo: 1,
     });
     const layout = await current();
     expect(layout.version).toBe(2);
@@ -236,6 +237,47 @@ describe("assistant", () => {
     ]);
   });
 
+  it("says which hidden tabs and columns hold notes, and the change can be taken back", async () => {
+    const { ask, claude, browser, current, user } = await setup([
+      change(op("remove", "/pages/0/fields/1")),
+      text("Usunąłem kolumnę Notatka."),
+    ]);
+    const note = (row: string, value: string) => ({ page: "log", row, col: "note", value, at: 1 });
+    await browser.json("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [
+        note("2027-01-04", "Dentysta 9:00"),
+        note("2027-01-05", "Kup mleko"),
+        note("2027-01-06", "Basen"),
+        note("2027-01-07", ""),
+        { page: "log", row: "2027-01-04", col: "hours", value: "3", at: 1 },
+      ],
+    });
+
+    expect(await (await ask("Usuń kolumnę Notatka")).json()).toEqual({
+      reply: "Usunąłem kolumnę Notatka.",
+      changed: true,
+      undo: 1,
+      hidden: [{ page: "Dziennik", column: "Notatka", notes: 3 }],
+    });
+    expect(results(claude.requests[1])).toMatchObject([
+      {
+        is_error: false,
+        content:
+          "Saved. Hidden now, with their entries kept: Dziennik, column Notatka (3 entries).",
+      },
+    ]);
+
+    // Taken back without the assistant, as a new version.
+    expect(await browser.json("/layout/restore", { base: 2, version: 1 })).toEqual({ version: 3 });
+    const layout = await current();
+    expect(layout.version).toBe(3);
+    expect(layout.data).toEqual(starterLayout("pl"));
+  });
+
   it("does not save over a change made meanwhile on another device", async () => {
     const { ask, claude, browser, current } = await setup([]);
     claude.steps.push(async () => {
@@ -334,7 +376,12 @@ describe("assistant", () => {
     costly.usage = { ...costly.usage, output_tokens: 480_000 };
     const { t, ask, claude, current } = await setup([costly, text("Gotowe.")]);
     t.clock.now = Date.UTC(2027, 1, 10, 12);
-    expect(await (await ask()).json()).toEqual({ reply: "", changed: true, budget: true });
+    expect(await (await ask()).json()).toEqual({
+      reply: "",
+      changed: true,
+      budget: true,
+      undo: 1,
+    });
     expect(claude.requests).toHaveLength(1);
     expect((await current()).data.fontSize).toBe(24);
     expect((await month("2027-02")).held).toBe(0);

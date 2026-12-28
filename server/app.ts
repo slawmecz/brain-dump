@@ -8,7 +8,8 @@ import { checkLayout } from "../src/core/layout";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
-import { layoutVersion, saveLayout } from "./layouts";
+import { changes, historyAfter, version, versions } from "./history";
+import { layoutsBefore, layoutVersion, saveLayout } from "./layouts";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
 
@@ -88,6 +89,11 @@ const SaveLayout = v.object({
   layout: v.unknown(),
 });
 
+const RestoreLayout = v.object({
+  base: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  version: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
 const Ask = v.object({
   chat: v.pipe(
     v.array(
@@ -104,6 +110,12 @@ const Ask = v.object({
 async function read<S extends v.GenericSchema>(c: Context, schema: S) {
   const parsed = v.safeParse(schema, await c.req.json().catch(() => null));
   return parsed.success ? parsed.output : null;
+}
+
+/** A whole number from the address, `missing` when it isn't there, null when it isn't one. */
+function whole(text: string | undefined, missing: number): number | null {
+  if (text === undefined) return missing;
+  return /^\d{1,15}$/.test(text) ? Number(text) : null;
 }
 
 function setSession(c: Context, token: string) {
@@ -291,6 +303,58 @@ export function createApp(deps: Deps) {
     // null: another device saved this version first.
     if (version === null) return c.json({ version: account.layout }, 409);
     return c.json({ version });
+  });
+
+  // Taking back a change of the layout never needs the assistant: an old version is saved
+  // again as the newest one, so this can be taken back too.
+  app.post("/layout/restore", signedIn, async (c) => {
+    const body = await read(c, RestoreLayout);
+    if (!body || body.version >= body.base) return c.json({ error: "bad request" }, 400);
+    const account = c.get("account");
+    if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
+    const old = await layoutVersion(c.env.DB, account.id, body.version);
+    if (!old) return c.json({ error: "not found" }, 404);
+    const checked = checkLayout(old);
+    if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    if (version === null) return c.json({ version: account.layout }, 409);
+    return c.json({ version });
+  });
+
+  app.get("/layouts", signedIn, async (c) => {
+    const before = whole(c.req.query("before"), Number.MAX_SAFE_INTEGER);
+    if (before === null) return c.json({ error: "bad request" }, 400);
+    return c.json(await layoutsBefore(c.env.DB, c.get("account").id, before, 10));
+  });
+
+  app.get("/changes", signedIn, async (c) => {
+    const seq = whole(c.req.query("before"), Number.MAX_SAFE_INTEGER);
+    const id = whole(c.req.query("id"), 0);
+    if (seq === null || id === null) return c.json({ error: "bad request" }, 400);
+    return c.json(await changes(c.env.DB, c.get("account").id, { seq, id }, 50));
+  });
+
+  app.get("/versions", signedIn, async (c) => {
+    const { page, row, col } = c.req.query();
+    if (page === undefined || row === undefined || col === undefined) {
+      return c.json({ error: "bad request" }, 400);
+    }
+    const cell = { page, row, col };
+    return c.json({ versions: await versions(c.env.DB, c.get("account").id, cell, 100) });
+  });
+
+  app.get("/version/:id", signedIn, async (c) => {
+    const id = whole(c.req.param("id"), 0);
+    if (!id) return c.json({ error: "bad request" }, 400);
+    const found = await version(c.env.DB, c.get("account").id, id);
+    return found ? c.json(found) : c.json({ error: "not found" }, 404);
+  });
+
+  app.get("/history", signedIn, async (c) => {
+    const seq = whole(c.req.query("after"), 0);
+    const id = whole(c.req.query("id"), 0);
+    if (seq === null || id === null) return c.json({ error: "bad request" }, 400);
+    return c.json(await historyAfter(c.env.DB, c.get("account").id, { seq, id }, 500));
   });
 
   app.post("/assistant", signedIn, async (c) => {

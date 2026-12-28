@@ -77,6 +77,10 @@ describe("layout checks", () => {
     expect(checkLayout(tiny).ok).toBe(false);
   });
 
+  it("refuses a notebook without tabs", () => {
+    expect(checkLayout({ ...starterLayout("pl"), pages: [] }).ok).toBe(false);
+  });
+
   it("names the pages and columns a new layout would hide", () => {
     const before = starterLayout("pl");
     const [log, notes] = before.pages as [PageOf<"days">, PageOf<"list">];
