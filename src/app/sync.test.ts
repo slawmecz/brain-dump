@@ -114,6 +114,21 @@ describe("syncer", () => {
     expect(store.unsentCells()).toEqual([]);
   });
 
+  it("lets a second call wait until a note typed during a sync has gone out too", async () => {
+    const store = await signedIn("syncer-waits");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    const sent = server();
+    const sync = syncer(store);
+
+    const first = sync.run();
+    store.set("log", "2027-01-06", "note", "Kup mleko", 1001);
+    await sync.run();
+
+    expect(rows(sent)).toEqual([["2027-01-05"], ["2027-01-06"]]);
+    expect(store.unsentCells()).toEqual([]);
+    await first;
+  });
+
   it("remembers the server's database at the first sync", async () => {
     const store = await signedIn("syncer-first");
     store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
