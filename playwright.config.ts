@@ -1,6 +1,7 @@
 import { defineConfig, type Project } from "@playwright/test";
 
-const port = 5190;
+// Another copy of the project can run its tests at the same time on its own port.
+const port = Number(process.env.E2E_PORT) || 5190;
 
 interface Screen {
   name: string;
@@ -27,6 +28,17 @@ const device = ({ width, height, phone }: Screen): Project["use"] => ({
   hasTouch: !!phone,
 });
 
+// The demo server keeps every change in memory for all tests, so the ones that change
+// something run after the screens have been checked.
+const edits: Project[] = screens
+  .filter((screen) => screen.name === "1366x768" || screen.name === "390x844")
+  .map((screen) => ({
+    name: `${screen.name} edits`,
+    testIgnore: ["screens.spec.ts", "speed.spec.ts"],
+    dependencies: screens.map((s) => s.name),
+    use: device(screen),
+  }));
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
@@ -52,15 +64,13 @@ export default defineConfig({
       testMatch: "screens.spec.ts",
       use: device(screen),
     })),
-    // The demo server keeps every change in memory for all tests, so the ones that change
-    // something run after the screens have been checked.
-    ...screens
-      .filter((screen) => screen.name === "1366x768" || screen.name === "390x844")
-      .map((screen) => ({
-        name: `${screen.name} edits`,
-        testIgnore: "screens.spec.ts",
-        dependencies: screens.map((s) => s.name),
-        use: device(screen),
-      })),
+    ...edits,
+    // Timings mean little while other tests share the computer, so this one runs alone, last.
+    {
+      name: "speed",
+      testMatch: "speed.spec.ts",
+      dependencies: edits.map((project) => project.name!),
+      use: device(screens[0]),
+    },
   ],
 });

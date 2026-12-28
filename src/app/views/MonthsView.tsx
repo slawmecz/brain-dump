@@ -1,16 +1,21 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MONTH_NAMES } from "../../core/dates";
 import type { PageOf } from "../../core/layout";
 import { monthsTable } from "../../core/months";
-import { Button, CellInput, fieldEm, Toolbar } from "../ui";
+import { Button, CellInput, fieldEm, scrollToToday, Toolbar } from "../ui";
 import type { ViewProps } from "./props";
 
 /** Twelve months as rows, one column per person or thing (weight, meter readings). */
 export function MonthsView({ page, store, lang, today, t }: ViewProps<PageOf<"months">>) {
   const [year, setYear] = useState(today.year);
+  const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void store.loadYears([String(year)]);
+  }, [year]);
+
+  useLayoutEffect(() => {
+    scrollToToday(scroller.current, "nearest");
   }, [year]);
 
   const { rows, bottom } = monthsTable(page, store.sheet, year, lang);
@@ -23,7 +28,7 @@ export function MonthsView({ page, store, lang, today, t }: ViewProps<PageOf<"mo
         <Button onClick={() => setYear(year + 1)}>{year + 1} ▶</Button>
         {year !== today.year && <Button onClick={() => setYear(today.year)}>{t.today}</Button>}
       </Toolbar>
-      <div class="scroll">
+      <div class="scroll" ref={scroller}>
         <table class="grid months">
           <colgroup>
             <col class="monthname" />

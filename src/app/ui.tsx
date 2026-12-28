@@ -1,17 +1,61 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Field } from "../core/layout";
+import type { Field, Summary } from "../core/layout";
 import { normalizeTime } from "../core/values";
 
-/** Rough width of a column in em: enough for its values and for its header. */
-export function fieldEm(field: Pick<Field, "type" | "width" | "formula" | "label">): number {
-  const typical =
-    field.type === "time" ? 5 : field.type === "mark" ? 1 : field.type === "date" ? 9 : 4;
-  const chars = Math.max(
-    field.width ?? (field.type === "text" || !field.type ? 10 : typical),
-    field.label.length,
+/** Rough length of a total, as in "12,5", "6,5 h", "105 (-50)" against a plan, or "310/25,8". */
+function totalChars(s: Summary): number {
+  if (s.fn === "ytd") return 10;
+  const extra = (text?: string) => (text ? text.length + 1 : 0);
+  return (s.vs ? 12 : 5) + extra(s.unit) + extra(s.label);
+}
+
+/** Rough width of a column in em: enough for its values, its header and its totals. */
+export function fieldEm(
+  field: Pick<Field, "type" | "width" | "formula" | "label" | "top" | "bottom">,
+): number {
+  // Without a type, a computed column shows a number, not text.
+  const type = field.type ?? (field.formula ? "number" : "text");
+  const typical = { text: 10, number: 4, time: 5, mark: 1, date: 10 }[type];
+  const totals = [...(field.top ?? []), ...(field.bottom ?? [])].map(totalChars);
+  // Typed values sit in a field with little padding; headers and totals in a padded cell.
+  return Math.max(
+    (field.width ?? typical) * 0.56 + 0.45,
+    Math.max(field.label.length, ...totals) * 0.56 + 0.6,
   );
-  return chars * 0.56 + 0.6;
+}
+
+/**
+ * Scrolls a table to today's cell, leaving no column or row half under the frozen first column
+ * or the header: half hidden, "IV" reads "V" and "2/12,5" reads "/12,5".
+ */
+export function scrollToToday(box: HTMLElement | null, block: ScrollLogicalPosition) {
+  const today = box?.querySelector(".today");
+  const corner = box?.querySelector("thead th");
+  if (!box || !today || !corner) return;
+  const { width, height } = corner.getBoundingClientRect();
+  const foot = box.querySelector("tfoot")?.getBoundingClientRect().height ?? 0;
+  // The sticky header, footer and first column cover these parts of the box.
+  box.style.scrollPadding = `${height}px 0 ${foot}px ${width}px`;
+  today.scrollIntoView({ block, inline: "nearest" });
+
+  const edge = corner.getBoundingClientRect();
+  // Today is now at the right or further in, so a half column can go and leave it in view.
+  const column = [...box.querySelectorAll("thead tr:first-child > th:not(:first-child)")]
+    .map((th) => th.getBoundingClientRect())
+    .find(({ left, right }) => left < edge.right - 1 && right > edge.right + 1);
+  if (column) box.scrollLeft += column.right - edge.right;
+  // A row half under the header is shown whole, unless that would push today's row out at the
+  // bottom (the last month of the year, say); then it goes all the way under the header.
+  const row = [...box.querySelectorAll("tbody tr")]
+    .map((tr) => tr.getBoundingClientRect())
+    .find(({ top, bottom }) => top < edge.bottom - 1 && bottom > edge.bottom + 1);
+  if (row) {
+    const end = box.getBoundingClientRect().top + box.clientTop + box.clientHeight - foot;
+    const up = edge.bottom - row.top;
+    if (today.getBoundingClientRect().bottom + up <= end + 1) box.scrollTop -= up;
+    else box.scrollTop += row.bottom - edge.bottom;
+  }
 }
 
 export function useWidth(ref: RefObject<HTMLElement | null>): number {

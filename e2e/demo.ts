@@ -46,6 +46,21 @@ export const demoLayout: Layout = {
       ],
     },
     {
+      id: "events",
+      kind: "items",
+      title: "Wydarzenia",
+      groups: [
+        { id: "culture", label: "Kultura" },
+        { id: "family", label: "Rodzina" },
+        { id: "friends", label: "Znajomi" },
+        { id: "health", label: "Zdrowie" },
+        { id: "home", label: "Dom" },
+        { id: "trips", label: "Wyjazdy" },
+        { id: "study", label: "Nauka" },
+      ],
+      stats: [{ label: "Razem", fn: "entries" }],
+    },
+    {
       id: "budget",
       kind: "ledger",
       title: "Budżet",
@@ -89,10 +104,46 @@ export const demoLayout: Layout = {
   ],
 };
 
+/** The biggest page: as many items as a well-used yearly table, about 1400 cells on screen. */
+const events: [group: string, name: string][] = [
+  ["culture", "Kino"],
+  ["culture", "Teatr"],
+  ["culture", "Koncert"],
+  ["culture", "Wystawa"],
+  ["family", "Urodziny"],
+  ["family", "Imieniny"],
+  ["family", "Obiad u rodziny"],
+  ["friends", "Spotkanie"],
+  ["friends", "Kawa"],
+  ["friends", "Gra w karty"],
+  ["health", "Lekarz"],
+  ["health", "Dentysta"],
+  ["health", "Badania"],
+  ["home", "Sprzątanie"],
+  ["home", "Ogród"],
+  ["home", "Naprawy"],
+  ["home", "Duże zakupy"],
+  ["trips", "Wycieczka"],
+  ["trips", "Rower"],
+  ["trips", "Góry"],
+  ["study", "Kurs angielskiego"],
+  ["study", "Książka"],
+  ["study", "Wykład"],
+];
+
 /** A few entries for the demo notebook: [page, row, column, value]. */
 export function demoCells(year: number, month: number): [string, string, string, string][] {
   const m = String(month).padStart(2, "0");
   const day = (d: number) => `${year}-${m}-${String(d).padStart(2, "0")}`;
+  const eventCells = events.flatMap(([group, name], i): [string, string, string, string][] => {
+    const id = `00000001${String(i).padStart(2, "0")}`;
+    return [
+      ["events", id, "name", name],
+      ["events", id, "group", group],
+      ["events", id, day(((i * 5) % 28) + 1), "×"],
+      ["events", id, day(((i * 11 + 3) % 28) + 1), "×"],
+    ];
+  });
   return [
     ["log", day(1), "start", "8:00"],
     ["log", day(1), "hours", "4,5"],
@@ -129,5 +180,6 @@ export function demoCells(year: number, month: number): [string, string, string,
     ["bills", `${year}-${m}/0000000001`, "date", `${day(2)}`],
     ["bills", `${year}-${m}/0000000001`, "what", "Prąd"],
     ["bills", `${year}-${m}/0000000001`, "amount", "180"],
+    ...eventCells,
   ];
 }

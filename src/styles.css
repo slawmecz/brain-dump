@@ -32,13 +32,14 @@ body {
 }
 
 /* A little space around the page, like the margin of a sheet of paper. It sits outside the
-   scrolling box, so nothing shows beside the sticky first column. */
+   scrolling box, so nothing shows beside the sticky first column. It stops growing on a big
+   screen, where the yearly tables need the room. */
 #app {
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
-  padding: max(0.3rem, 1.2vh) max(0.4rem, 2.5vw);
+  padding: max(0.3rem, 1.2vh) clamp(0.4rem, 2.5vw, 1.5rem);
 }
 
 button {
@@ -164,11 +165,18 @@ a:focus-visible {
   font-weight: 700;
 }
 
+/* As high as the table, so that a sideways scrollbar sits right below it */
 .scroll {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   padding-bottom: 0.35rem;
+}
+
+/* The ledger's table scrolls on its own, so its scrollbar isn't below the chart */
+.wide {
+  max-height: 100%;
+  overflow: auto;
 }
 
 .note {
@@ -289,8 +297,20 @@ a:focus-visible {
   width: 100%;
 }
 
+/* Room below the last row, so that today's row shows whole even when it is the last one (the
+   31st, December), and the row above it can go clear under the header instead of halfway */
+.grid.days,
+.grid.months {
+  margin-bottom: 1.6rem;
+}
+
 .grid.monthfields {
+  table-layout: fixed;
   margin-bottom: 0.6rem;
+}
+
+.grid.monthfields th {
+  white-space: normal;
 }
 
 .grid .month {
@@ -383,8 +403,6 @@ th.name textarea.cell {
 /* Ledger chart: one lying bar per month */
 
 .chart {
-  position: sticky;
-  left: 0;
   width: min(100%, 40rem);
   margin: 0.8rem 0 0;
 }

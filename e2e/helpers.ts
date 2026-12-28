@@ -85,6 +85,14 @@ export interface PageFacts {
   cutCells: string[];
   /** Cells whose text is wider than the cell. */
   wideCells: string[];
+  /** Cells partly under the frozen first column or under the sticky header. */
+  halfHidden: string[];
+  /** Today's row, when it is not in full view between the header and the footer. */
+  todayHidden: string[];
+  /** Tables cut by the edge of their scroll box although they are no wider than the window. */
+  cutTables: string[];
+  /** Sideways scrollbars with empty space between them and the end of what they scroll. */
+  farScrollbars: string[];
 }
 
 export const readPage = (page: Page): Promise<PageFacts> => page.evaluate(inspect);
@@ -179,11 +187,113 @@ function inspect(): PageFacts {
   }
   probe.remove();
 
+  const tableName = (table: Element) => `table.${[...table.classList].join(".")}`;
+  // An empty-looking cell is named by the field in it.
+  const cellName = (cell: Element) => label(cell.querySelector("input, textarea") ?? cell);
+  const isSticky = (el: Element | null): el is Element =>
+    !!el && getComputedStyle(el).position === "sticky";
+  const scrollBox = (el: Element) => {
+    for (let box = el.parentElement; box; box = box.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(box);
+      if (/auto|scroll/.test(overflowX + overflowY)) return box;
+    }
+    return document.documentElement;
+  };
+  /** The part of a scroll box that shows its content, without the scrollbars. */
+  const shownArea = (box: Element) => {
+    const { left, top } = box.getBoundingClientRect();
+    return {
+      left: left + box.clientLeft,
+      top: top + box.clientTop,
+      right: left + box.clientLeft + box.clientWidth,
+      bottom: top + box.clientTop + box.clientHeight,
+    };
+  };
+
+  const halfHidden: string[] = [];
+  const todayHidden: string[] = [];
+  const cutTables: string[] = [];
+  const boxes = new Set<Element>();
+  for (const table of document.querySelectorAll("table")) {
+    if (!visible(table)) continue;
+    const box = scrollBox(table);
+    const area = shownArea(box);
+    boxes.add(box);
+    const head = isSticky(table.tHead) ? table.tHead.getBoundingClientRect() : null;
+    const foot = isSticky(table.tFoot) ? table.tFoot.getBoundingClientRect() : null;
+    const cells = [...table.querySelectorAll("th, td")];
+    const frozen = cells
+      .filter(isSticky)
+      .map((cell) => ({ cell, rect: cell.getBoundingClientRect() }));
+
+    for (const cell of cells) {
+      const rect = cell.getBoundingClientRect();
+      const inBody = !table.tHead?.contains(cell) && !table.tFoot?.contains(cell);
+      if (head && inBody && rect.top < head.bottom - 1 && rect.bottom > head.bottom + 1) {
+        halfHidden.push(`${cellName(cell)}: ${px(head.bottom - rect.top)} under the header`);
+      }
+      if (frozen.some((f) => f.cell === cell)) continue;
+      const over = frozen.find(
+        (f) =>
+          f.rect.top < rect.bottom - 1 &&
+          f.rect.bottom > rect.top + 1 &&
+          rect.left < f.rect.right - 1 &&
+          rect.right > f.rect.right + 1,
+      );
+      if (over) {
+        const part = `${px(over.rect.right - rect.left)} of ${px(rect.width)}`;
+        halfHidden.push(`${cellName(cell)}: ${part} under ${cellName(over.cell)}`);
+      }
+    }
+
+    const today = [...table.querySelectorAll("tbody tr")].find((row) =>
+      row.querySelector(".today"),
+    );
+    if (today) {
+      const row = today.getBoundingClientRect();
+      const top = Math.max(area.top, head?.bottom ?? area.top);
+      const bottom = Math.min(area.bottom, foot?.top ?? area.bottom);
+      if (row.top < top - 1 || row.bottom > bottom + 1) {
+        const where = `${px(row.top)}-${px(row.bottom)}, free ${px(top)}-${px(bottom)}`;
+        todayHidden.push(`${label(today)}: ${where}`);
+      }
+    }
+
+    // The month's own fields of a monthly list are a few numbers: they fit even a phone.
+    const whole = table.getBoundingClientRect();
+    const fits = whole.width <= innerWidth || table.matches(".monthfields");
+    if (fits && (whole.left < area.left - 1 || whole.right > area.right + 1)) {
+      const shown = Math.min(whole.right, area.right) - Math.max(whole.left, area.left);
+      cutTables.push(`${tableName(table)}: ${px(shown)} of ${px(whole.width)} shown`);
+    }
+  }
+
+  const farScrollbars: string[] = [];
+  for (const box of boxes) {
+    if (box.scrollWidth <= box.clientWidth + 1) continue;
+    const end = Math.max(
+      ...[...box.children].map((child) => {
+        const margin = parseFloat(getComputedStyle(child).marginBottom);
+        return child.getBoundingClientRect().bottom + margin;
+      }),
+    );
+    const gap = shownArea(box).bottom - parseFloat(getComputedStyle(box).paddingBottom) - end;
+    if (gap > 1) {
+      const table = box.querySelector("table");
+      const name = table ? tableName(table) : box.localName;
+      farScrollbars.push(`${name}: ${px(gap)} of empty space above its sideways scrollbar`);
+    }
+  }
+
   return {
     pageWidth: document.scrollingElement!.scrollWidth,
     viewWidth: innerWidth,
     texts,
     cutCells,
     wideCells,
+    halfHidden,
+    todayHidden,
+    cutTables,
+    farScrollbars,
   };
 }
