@@ -3,6 +3,7 @@ import type { Lang } from "../core/dates";
 import { checkLayout, type Layout } from "../core/layout";
 import { cellPlace, layoutChanges, momentText, sameLayout } from "../core/place";
 import { cellYear } from "../core/sheet";
+import { useCopy } from "./copy";
 import type { Strings } from "./i18n";
 import { restoreLayout } from "./restore";
 import type { Store } from "./store";
@@ -65,6 +66,7 @@ export function History({ store, t, lang, sync, onClose }: Props) {
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
   const working = useRef(false);
+  const copy = useCopy(store, t, sync);
 
   const failed = () => setProblem(navigator.onLine ? t.historyFailed : t.historyOffline);
 
@@ -163,6 +165,16 @@ export function History({ store, t, lang, sync, onClose }: Props) {
       </div>
       <div class="panel-log">
         <p>{t.historyIntro}</p>
+        <p>{t.copyIntro}</p>
+        <Button onClick={() => void copy.save()}>{copy.label}</Button>
+        {copy.result && (
+          <p
+            class={copy.result.failed ? "problem" : "done"}
+            role={copy.result.failed ? "alert" : "status"}
+          >
+            {copy.result.text}
+          </p>
+        )}
         <div class="panel-buttons">
           <Button pressed={part === "notes"} onClick={() => setPart("notes")}>
             {t.historyNotes}

@@ -2,6 +2,7 @@ import type { Layout } from "../core/layout";
 import { cellYear, Sheet } from "../core/sheet";
 import {
   allCells,
+  allEdits,
   cellsOfYear,
   dbName,
   editId,
@@ -182,6 +183,32 @@ export class Store {
     this.mine.set(k, [...edits.slice(-1), edit]);
     this.outbox.set(edit.n, edit);
     return edit;
+  }
+
+  /**
+   * Everything this device has of the account: every stored cell of every year, and every edit
+   * typed here. An edit the disk refused is only in memory, and newer than what the disk has.
+   */
+  async everything(): Promise<{ cells: StoredCell[]; log: Edit[] }> {
+    const [stored, log] = await Promise.all([allCells(this.db), allEdits(this.db)]);
+    const cells = new Map(stored.map((cell) => [cell.k, cell]));
+    const edits = new Map(log.map((edit) => [edit.n, edit]));
+    for (const edit of this.outbox.values()) {
+      edits.set(edit.n, { ...edit });
+      if ((cells.get(edit.k)?.at ?? -Infinity) <= edit.at) {
+        const { k, page, row, col, value, at } = edit;
+        cells.set(k, { k, page, row, col, value, at, y: cellYear(row, col) });
+      }
+    }
+    const byId = (a: Edit, b: Edit) => (a.n < b.n ? -1 : a.n > b.n ? 1 : 0);
+    return { cells: [...cells.values()], log: [...edits.values()].sort(byId) };
+  }
+
+  /** How many edits wait to be sent, and the time of the oldest; null when none do. */
+  waiting(): { count: number; since: number } | null {
+    let since = Infinity;
+    for (const edit of this.outbox.values()) since = Math.min(since, edit.at);
+    return this.outbox.size ? { count: this.outbox.size, since } : null;
   }
 
   /** Copies of the edits to send, oldest first. */

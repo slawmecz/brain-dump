@@ -82,6 +82,11 @@ export function allCells(db: IDBDatabase): Promise<StoredCell[]> {
   return done(db.transaction("cells").objectStore("cells").getAll());
 }
 
+/** Every edit typed on this device, sent or not, oldest first. */
+export function allEdits(db: IDBDatabase): Promise<Edit[]> {
+  return done(db.transaction("edits").objectStore("edits").getAll());
+}
+
 /** Edits the server does not have yet, oldest first. */
 export function unsentEdits(db: IDBDatabase): Promise<Edit[]> {
   return done(db.transaction("edits").objectStore("edits").index("sent").getAll(0));
