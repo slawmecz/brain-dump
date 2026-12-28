@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
-import { describe, expect, it } from "vitest";
-import { cellKey, Store } from "./store";
+import { describe, expect, it, vi } from "vitest";
+import { dbName } from "./db";
+import { lastAccount, Store, switchAccount } from "./store";
 
 const jan = new Date(2027, 0, 5);
 let n = 0;
@@ -139,33 +140,96 @@ describe("local store", () => {
     expect(store.unsentCells().map((e) => [e.value, e.at])).toEqual([["Kup mleko", 2000]]);
   });
 
-  it("opens a database of the previous version with its unsent values", async () => {
+  it("stamps an edit later than the value it replaces, even when the clock is behind", async () => {
+    const store = await Store.open(fresh(), jan);
+    const cell = { page: "log", row: "2027-01-05", col: "note" };
+    await store.receive([{ ...cell, value: "Dentysta 9:00", at: 5000 }], 1);
+
+    store.set("log", "2027-01-05", "note", "Dentysta 10:00", 1000);
+
+    expect(store.unsentCells().map((e) => [e.value, e.at])).toEqual([["Dentysta 10:00", 5001]]);
+  });
+
+  it("keeps what was typed or received while its year was still loading", async () => {
     const name = fresh();
-    await new Promise<void>((resolve, reject) => {
-      const req = indexedDB.open(name, 1);
-      req.onupgradeneeded = () => {
-        const cells = req.result.createObjectStore("cells", { keyPath: "k" });
-        cells.createIndex("y", "y");
-        cells.createIndex("dirty", "dirty");
-        req.result.createObjectStore("meta");
-        for (const [row, value, dirty] of [
-          ["2027-01-04", "3", 0],
-          ["2027-01-05", "4", 1],
-        ] as const) {
-          const k = cellKey("log", row, "hours");
-          cells.put({ k, page: "log", row, col: "hours", value, at: 1000, dirty, y: "2027" });
-        }
-      };
-      req.onsuccess = () => {
-        req.result.close();
-        resolve();
-      };
-      req.onerror = () => reject(req.error);
-    });
+    const first = await Store.open(name, jan);
+    first.set("log", "2019-03-01", "note", "z dysku", 1000);
+    first.set("log", "2019-03-02", "note", "z dysku", 1000);
+    await first.confirm(first.unsentCells());
 
     const store = await Store.open(name, jan);
-    expect(store.sheet.get("log", "2027-01-04", "hours")).toBe("3");
-    expect(store.sheet.get("log", "2027-01-05", "hours")).toBe("4");
-    expect(store.unsentCells().map((e) => [e.row, e.value])).toEqual([["2027-01-05", "4"]]);
+    const loading = store.loadYears(["2019"]);
+    store.set("log", "2019-03-01", "note", "wpisane", 2000);
+    await store.receive(
+      [{ page: "log", row: "2019-03-02", col: "note", value: "z serwera", at: 3000 }],
+      1,
+    );
+    await loading;
+
+    expect(store.sheet.get("log", "2019-03-01", "note")).toBe("wpisane");
+    expect(store.sheet.get("log", "2019-03-02", "note")).toBe("z serwera");
+  });
+
+  it("sends everything it has again after the server was restored from a backup", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    await store.setEpoch("e1");
+    await store.receive(
+      [
+        { page: "log", row: "2027-01-04", col: "note", value: "Dentysta 9:00", at: 5000 },
+        { page: "log", row: "2027-01-03", col: "note", value: "", at: 4000 },
+        { page: "log", row: "2019-03-01", col: "note", value: "stara notatka", at: 3000 },
+      ],
+      30,
+    );
+    store.set("log", "2027-01-05", "note", "Kup mleko", 6000);
+
+    await store.startOver("e2");
+
+    const again = (s: Store) =>
+      s
+        .unsentCells()
+        .map((e) => [e.row, e.value, e.at, e.resent ?? 0])
+        .sort();
+    const expected = [
+      ["2019-03-01", "stara notatka", 3000, 1],
+      ["2027-01-03", "", 4000, 1],
+      ["2027-01-04", "Dentysta 9:00", 5000, 1],
+      ["2027-01-05", "Kup mleko", 6000, 0],
+    ];
+    expect(again(store)).toEqual(expected);
+    expect([store.epoch, store.cursor]).toEqual(["e2", 0]);
+    const reopened = await Store.open(name, jan);
+    expect(again(reopened)).toEqual(expected);
+    expect([reopened.epoch, reopened.cursor]).toEqual(["e2", 0]);
+  });
+
+  it("keeps the notes of one account when someone else signs in on the same device", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    try {
+      const anna = { id: 501, email: "anna@example.com", name: "Anna", ai: false };
+      const ben = { id: 502, email: "ben@example.com", name: "Ben", ai: false };
+      await switchAccount(anna);
+      const annas = await Store.open(dbName(lastAccount()!), jan);
+      annas.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+
+      await switchAccount(ben);
+
+      expect(lastAccount()).toBe(502);
+      const bens = await Store.open(dbName(502), jan);
+      expect([bens.user?.email, bens.sheet.get("log", "2027-01-05", "note")]).toEqual([
+        "ben@example.com",
+        "",
+      ]);
+      const again = await Store.open(dbName(501), jan);
+      expect(again.user?.email).toBe("anna@example.com");
+      expect(unsent(again)).toEqual(["Dentysta 9:00"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

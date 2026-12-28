@@ -1,13 +1,15 @@
 import type { Layout } from "../core/layout";
 import { cellYear, Sheet } from "../core/sheet";
 import {
+  allCells,
   cellsOfYear,
-  clearAll,
+  dbName,
   editId,
   getMeta,
   openDb,
   putCells,
   putEdits,
+  restartSync,
   saveEdit,
   setMeta,
   unsentEdits,
@@ -42,6 +44,29 @@ function within(part: string, whole: string): boolean {
   return i === part.length;
 }
 
+const ACCOUNT = "account";
+
+/** The account whose notes this device opens at start, or null before the first sign-in. */
+export function lastAccount(): number | null {
+  try {
+    const id = Number(localStorage.getItem(ACCOUNT));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Makes `user` the account this device opens, in a database of its own. */
+export async function switchAccount(user: User): Promise<void> {
+  const db = await openDb(dbName(user.id));
+  try {
+    await setMeta(db, "user", user);
+  } finally {
+    db.close();
+  }
+  localStorage.setItem(ACCOUNT, String(user.id));
+}
+
 /** The notes in memory, saved to IndexedDB on every change and sent to the server by the syncer. */
 export class Store {
   readonly sheet = new Sheet();
@@ -49,6 +74,8 @@ export class Store {
   layoutVersion = 0;
   user: User | null = null;
   cursor = 0;
+  /** The server's database as of the last sync; null before the first one. */
+  epoch: string | null = null;
   /** This device failed to save a note: it is only in memory until the server has it. */
   notSaved = false;
   /** Called after each local edit, so the syncer can send it. */
@@ -57,22 +84,26 @@ export class Store {
   private outbox = new Map<string, Edit>();
   /** The last two edits of each cell typed in this tab: the only ones it may still change. */
   private mine = new Map<string, Edit[]>();
+  /** When the value on screen was typed, for every cell set since its year was loaded. */
+  private shown = new Map<string, number>();
   private years = new Set<string>();
   private listeners = new Set<() => void>();
 
   private constructor(private db: IDBDatabase) {}
 
-  static async open(name?: string, now = new Date()): Promise<Store> {
+  static async open(name: string, now = new Date()): Promise<Store> {
     const store = new Store(await openDb(name));
-    const [layout, user, cursor] = await Promise.all([
+    const [layout, user, cursor, epoch] = await Promise.all([
       getMeta<{ version: number; data: Layout }>(store.db, "layout"),
       getMeta<User>(store.db, "user"),
       getMeta<number>(store.db, "cursor"),
+      getMeta<string>(store.db, "epoch"),
     ]);
     store.layout = layout?.data ?? null;
     store.layoutVersion = layout?.version ?? 0;
     store.user = user ?? null;
     store.cursor = cursor ?? 0;
+    store.epoch = epoch ?? null;
     for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
     const year = now.getFullYear();
     await store.loadYears(["", String(year), String(year - 1)]);
@@ -94,23 +125,26 @@ export class Store {
     if (!missing.length) return;
     for (const y of missing) this.years.add(y);
     const found = await Promise.all(missing.map((y) => cellsOfYear(this.db, y)));
-    for (const cell of found.flat()) this.sheet.set(cell.page, cell.row, cell.col, cell.value);
+    for (const cell of found.flat()) {
+      // Typed or received while the year was loading: newer than what was read from disk.
+      if (this.shown.has(cell.k)) continue;
+      this.sheet.set(cell.page, cell.row, cell.col, cell.value);
+      this.shown.set(cell.k, cell.at);
+    }
     this.changed();
   }
 
-  /** Something the user typed. */
-  set(page: string, row: string, col: string, value: string, at = Date.now()): void {
+  /**
+   * Something the user typed. It is stamped later than the value it replaces, even when this
+   * device's clock is behind, so an edit made while looking at a value always wins over it.
+   */
+  set(page: string, row: string, col: string, value: string, now = Date.now()): void {
     if (this.sheet.get(page, row, col) === value) return;
+    const k = cellKey(page, row, col);
+    const at = Math.max(now, (this.shown.get(k) ?? 0) + 1);
     this.sheet.set(page, row, col, value);
-    const cell: StoredCell = {
-      k: cellKey(page, row, col),
-      page,
-      row,
-      col,
-      value,
-      at,
-      y: cellYear(row, col),
-    };
+    this.shown.set(k, at);
+    const cell: StoredCell = { k, page, row, col, value, at, y: cellYear(row, col) };
     const edit = this.record(cell);
     try {
       saveEdit(this.db, cell, edit).catch(() => this.saveFailed());
@@ -186,7 +220,10 @@ export class Store {
       if (waiting.has(k)) continue;
       const cell: StoredCell = { k, ...c, y: cellYear(c.row, c.col) };
       stored.push(cell);
-      if (this.years.has(cell.y)) this.sheet.set(c.page, c.row, c.col, c.value);
+      if (this.years.has(cell.y)) {
+        this.sheet.set(c.page, c.row, c.col, c.value);
+        this.shown.set(k, c.at);
+      }
     }
     if (stored.length) await putCells(this.db, stored);
     if (cursor !== this.cursor) {
@@ -194,6 +231,37 @@ export class Store {
       await setMeta(this.db, "cursor", cursor);
     }
     if (stored.length) this.changed();
+  }
+
+  async setEpoch(epoch: string): Promise<void> {
+    this.epoch = epoch;
+    await setMeta(this.db, "epoch", epoch);
+  }
+
+  /**
+   * The server was restored from a backup and may have lost notes this device has: every stored
+   * value goes to it again, and the sync starts from the beginning. Values that are older than
+   * the server's lose there, as any older edit does, and nothing is changed here until it says so.
+   */
+  async startOver(epoch: string): Promise<void> {
+    const waiting = new Set([...this.outbox.values()].map((edit) => edit.k));
+    const again: Edit[] = (await allCells(this.db))
+      .filter((cell) => !waiting.has(cell.k))
+      .map(({ k, page, row, col, value, at }) => ({
+        n: editId(at),
+        k,
+        page,
+        row,
+        col,
+        value,
+        at,
+        sent: 0,
+        resent: 1,
+      }));
+    await restartSync(this.db, again, epoch);
+    for (const edit of again) this.outbox.set(edit.n, edit);
+    this.epoch = epoch;
+    this.cursor = 0;
   }
 
   async setLayout(layout: Layout, version: number): Promise<void> {
@@ -207,11 +275,5 @@ export class Store {
     this.user = user;
     await setMeta(this.db, "user", user);
     this.changed();
-  }
-
-  /** Signing out on a shared computer removes the notes from it. */
-  async forget(): Promise<void> {
-    await clearAll(this.db);
-    location.reload();
   }
 }

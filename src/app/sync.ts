@@ -2,8 +2,11 @@ import type { Layout } from "../core/layout";
 import type { Edit } from "./db";
 import { cellKey, type CellValue, type Store } from "./store";
 
-/** "refused": the server can't keep a note (too long, say); it stays on this device. */
-export type SyncState = "ok" | "offline" | "signedOut" | "failed" | "refused";
+/**
+ * "refused": the server can't keep a note (too long, say); it stays on this device.
+ * "update": the server needs a newer version of the app.
+ */
+export type SyncState = "ok" | "offline" | "signedOut" | "failed" | "refused" | "update";
 
 interface SyncReply {
   cursor: number;
@@ -123,7 +126,9 @@ export class Syncer {
       cursor: this.store.cursor,
       layoutVersion: this.store.layoutVersion,
       now: Date.now(),
-      cells: cells.map(({ page, row, col, value, at }) => ({ page, row, col, value, at })),
+      cells: cells.map(({ page, row, col, value, at, resent }) =>
+        resent ? { page, row, col, value, at, resent: true } : { page, row, col, value, at },
+      ),
     };
   }
 
@@ -141,6 +146,7 @@ export class Syncer {
     if (!this.store.user) return "signedOut";
     // Always tried: browsers can say they are offline on a connection that works.
     let triedLayout = false;
+    let restarted = false;
     // Refused cells stay unsent on this device and are left out until the next round.
     const refused = new Set<string>();
     try {
@@ -150,10 +156,19 @@ export class Syncer {
         const res = await post("/api/sync", this.body(sent));
         // 409: the browser is signed in to another account than the one these notes belong to.
         if (res.status === 401 || res.status === 409) return "signedOut";
+        if (res.status === 426) return "update";
         if (res.status === 413 || res.status >= 500) this.shrink();
         if (!res.ok) return "failed";
         if (sent.length) this.grow();
         const reply: SyncReply = await res.json();
+        if (reply.restart || (this.store.epoch !== null && reply.epoch !== this.store.epoch)) {
+          // Restored from a backup. Once is enough: a server that keeps changing is broken.
+          if (restarted) return "failed";
+          restarted = true;
+          await this.store.startOver(reply.epoch);
+          continue;
+        }
+        if (this.store.epoch === null) await this.store.setEpoch(reply.epoch);
         for (const r of reply.refused ?? []) refused.add(cellKey(r.page, r.row, r.col));
         await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
         await this.store.receive(reply.cells, reply.cursor);

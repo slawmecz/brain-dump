@@ -10,6 +10,7 @@ interface SentCell {
   col: string;
   value: string;
   at: number;
+  resent?: true;
 }
 
 interface Sent {
@@ -19,9 +20,14 @@ interface Sent {
 
 /**
  * A server that keeps notes up to 100,000 characters, like the real one. The first requests
- * get the given failures instead of an answer.
+ * get the given failures instead of an answer, the next ones the given replies.
  */
-function server({ failures = [] as (Response | Error)[], onLine = true } = {}) {
+function server({
+  failures = [] as (Response | Error)[],
+  replies = [] as object[],
+  epoch = "e1",
+  onLine = true,
+} = {}) {
   const sent: Sent[] = [];
   vi.stubGlobal("navigator", { onLine });
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -33,7 +39,7 @@ function server({ failures = [] as (Response | Error)[], onLine = true } = {}) {
     const refused = cells
       .filter((c) => c.value.length > 100_000)
       .map(({ page, row, col, at }) => ({ page, row, col, at, reason: "too long" }));
-    return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1", refused });
+    return Response.json({ cursor: 0, cells: [], more: false, epoch, refused, ...replies.shift() });
   });
   return sent;
 }
@@ -53,6 +59,7 @@ const syncer = (store: Store, states: SyncState[] = []) =>
   );
 
 const rows = (sent: Sent[]) => sent.map(({ cells }) => cells.map((c) => c.row));
+const unsentRows = (store: Store) => store.unsentCells().map((c) => c.row);
 
 describe("syncer", () => {
   afterEach(() => {
@@ -105,6 +112,55 @@ describe("syncer", () => {
     expect(sync.state).toBe("ok");
     expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("remembers the server's database at the first sync", async () => {
+    const store = await signedIn("syncer-first");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    const sent = server();
+
+    await syncer(store).run();
+
+    expect(rows(sent)).toEqual([["2027-01-05"]]);
+    expect(store.epoch).toBe("e1");
+  });
+
+  it("sends every note again when the server was restored from a backup", async () => {
+    const store = await signedIn("syncer-restored");
+    await store.setEpoch("e1");
+    const older = { page: "log", row: "2027-01-04", col: "note" };
+    await store.receive([{ ...older, value: "Dentysta 9:00", at: 5000 }], 10);
+    store.set("log", "2027-01-05", "note", "Kup mleko", 6000);
+    // The restored server has an older text of the first note.
+    const sent = server({
+      epoch: "e2",
+      replies: [{ restart: true, cells: [{ ...older, value: "Dentysta", at: 100 }] }],
+    });
+
+    await syncer(store).run();
+
+    expect(sent.map(({ cells }) => cells.map((c) => [c.value, c.resent ?? false]))).toEqual([
+      [["Kup mleko", false]],
+      [
+        ["Kup mleko", false],
+        ["Dentysta 9:00", true],
+      ],
+    ]);
+    expect(store.sheet.get("log", "2027-01-04", "note")).toBe("Dentysta 9:00");
+    expect(store.epoch).toBe("e2");
+    expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("asks for a newer app when the server no longer syncs with this one", async () => {
+    const store = await signedIn("syncer-update");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    server({ failures: [new Response(null, { status: 426 })] });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe("update");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
   });
 
   it("sends short notes in a request that outlives the page when it is hidden", async () => {

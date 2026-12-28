@@ -77,6 +77,17 @@ describe("sync", () => {
     expect(at).toBe(t.clock.now - 500);
   });
 
+  it("keeps the server's own time on a value sent again after a restore", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    // This device's clock is a minute behind, but the value's time came from the server.
+    const deviceNow = t.clock.now - 60_000;
+    const sent = { ...cell("x", t.clock.now - 500), resent: true };
+    await sync(laptop, { cells: [sent], now: deviceNow });
+    const at = await env.DB.prepare(`SELECT at FROM cells`).first<number>("at");
+    expect(at).toBe(t.clock.now - 500);
+  });
+
   it("hands out many changes in parts", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);

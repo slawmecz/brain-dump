@@ -4,7 +4,7 @@ import type { Day } from "../core/days";
 import { starterLayout, type Page } from "../core/layout";
 import { Assistant, type ChatLine } from "./Assistant";
 import { STRINGS, type Strings } from "./i18n";
-import type { Store, User } from "./store";
+import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
 import { Button } from "./ui";
 import { DaysView } from "./views/DaysView";
@@ -14,7 +14,14 @@ import { ListView } from "./views/ListView";
 import { MonthsView } from "./views/MonthsView";
 import type { ViewProps } from "./views/props";
 
-export function App({ store }: { store: Store }) {
+/** `store` is null on a device where nobody has signed in yet. */
+export function App({ store }: { store: Store | null }) {
+  if (store) return <Notebook store={store} />;
+  const lang = browserLang();
+  return <SignIn store={null} t={STRINGS[lang]} lang={lang} onDone={() => null} />;
+}
+
+function Notebook({ store }: { store: Store }) {
   const [, redraw] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
@@ -65,6 +72,16 @@ export function App({ store }: { store: Store }) {
   }, [store.user?.id]);
 
   useEffect(() => {
+    // Lets the browser fetch the new version now, so it starts when the app is opened again.
+    if (syncState === "update") {
+      void navigator.serviceWorker
+        ?.getRegistration()
+        .then((r) => r?.update())
+        .catch(() => null);
+    }
+  }, [syncState]);
+
+  useEffect(() => {
     document.documentElement.style.fontSize = `${layout?.fontSize ?? 20}px`;
     document.documentElement.lang = lang;
     document.title = page ? `${page.title} · ${t.appName}` : t.appName;
@@ -110,7 +127,9 @@ export function App({ store }: { store: Store }) {
                 ? t.syncFailed
                 : syncState === "refused"
                   ? t.refused
-                  : t.signedOut}
+                  : syncState === "update"
+                    ? t.update
+                    : t.signedOut}
           {syncState === "signedOut" && (
             <Button onClick={() => setSigningIn(true)}>{t.signIn}</Button>
           )}
@@ -189,7 +208,7 @@ const post = (url: string, body: unknown) =>
   });
 
 interface SignInProps {
-  store: Store;
+  store: Store | null;
   t: Strings;
   lang: Lang;
   onDone: () => void;
@@ -200,24 +219,24 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
 
-  /** False when this account can't be used here yet. */
-  async function signedIn(user: User): Promise<boolean> {
-    const previous = store.user;
-    if (previous && previous.id !== user.id) {
-      if (store.unsentCells().length) {
-        // Notes typed here for the other account would be lost; they wait for that account.
-        await post("/api/logout", {}).catch(() => null);
-        setMessage(t.otherAccount.replace("{email}", previous.email));
-        return false;
-      }
-      // Someone else on this computer: their notes must not mix with the previous ones.
-      await store.forget();
-      return true;
+  async function signedIn(user: User) {
+    const withoutInvite = () => {
+      if (location.search) history.replaceState(null, "", location.pathname + location.hash);
+    };
+    if (store?.user?.id === user.id) {
+      await store.setUser(user);
+      withoutInvite();
+      return onDone();
     }
-    await store.setUser(user);
-    if (location.search) history.replaceState(null, "", location.pathname + location.hash);
-    onDone();
-    return true;
+    // Every account keeps its notes in a database of its own on this device, so the notes of
+    // whoever used it before stay as they are, sent or not, until that person signs in again.
+    try {
+      await switchAccount(user);
+    } catch {
+      return setMessage(t.noStorage);
+    }
+    withoutInvite();
+    location.reload();
   }
 
   async function login(credential: string) {
@@ -233,12 +252,9 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
   useEffect(() => {
     let live = true;
     (async () => {
-      let res = await fetch("/api/me").catch(() => null);
+      const res = await fetch("/api/me").catch(() => null);
       if (!live) return;
-      if (res?.ok) {
-        if (await signedIn(((await res.json()) as { user: User }).user)) return;
-        res = await fetch("/api/me").catch(() => null);
-      }
+      if (res?.ok) return signedIn(((await res.json()) as { user: User }).user);
       if (!res) return setMessage(t.offline);
       const { clientId } = (await res.json().catch(() => ({}))) as { clientId?: string };
       const google = clientId ? await loadGoogle().catch(() => null) : null;

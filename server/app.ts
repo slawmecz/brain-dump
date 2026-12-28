@@ -53,6 +53,8 @@ const Cell = v.object({
   col: v.string(),
   value: v.string(),
   at: v.number(),
+  /** Sent again after a restore: `at` is this server's own time, not the device's. */
+  resent: v.optional(v.literal(true)),
 });
 
 /**
@@ -268,11 +270,11 @@ export function createApp(deps: Deps) {
     const skew = body.now === undefined ? 0 : time - body.now;
     const cells = [];
     const refused = [];
-    for (const cell of body.cells) {
+    for (const { resent, ...cell } of body.cells) {
       const reason = problem(cell);
       if (reason)
         refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
-      else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + skew, time)) });
+      else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time)) });
     }
     const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
     return c.json(refused.length ? { ...reply, refused } : reply);

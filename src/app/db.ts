@@ -1,6 +1,8 @@
 /**
- * The browser copy of the notes, kept in IndexedDB: the current value of every cell, every edit
- * typed on this device (also after it was sent), and a few settings.
+ * The browser copy of one account's notes, kept in IndexedDB: the current value of every cell,
+ * every edit typed on this device (also after it was sent), and a few settings. Nothing here
+ * ever deletes: each account has its own database, so another person signing in on the same
+ * computer leaves these notes as they are.
  */
 
 export interface StoredCell {
@@ -27,7 +29,14 @@ export interface Edit {
   at: number;
   /** 0 until the server has it. */
   sent: 0 | 1;
+  /**
+   * A value sent again after the server was restored from a backup. Its time came from the
+   * server, so the server must not correct it for this device's clock.
+   */
+  resent?: 1;
 }
+
+export const dbName = (account: number) => `brain-dump-${account}`;
 
 export const editId = (at: number) =>
   at.toString(36).padStart(9, "0") + Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -44,29 +53,13 @@ const finished = (tx: IDBTransaction) =>
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
 
-export function openDb(name = "brain-dump"): Promise<IDBDatabase> {
-  const req = indexedDB.open(name, 2);
-  req.onupgradeneeded = (event) => {
+export function openDb(name: string): Promise<IDBDatabase> {
+  const req = indexedDB.open(name, 1);
+  req.onupgradeneeded = () => {
     const db = req.result;
-    if (event.oldVersion < 1) {
-      db.createObjectStore("cells", { keyPath: "k" }).createIndex("y", "y");
-      db.createObjectStore("meta");
-    }
-    if (event.oldVersion < 2) {
-      const edits = db.createObjectStore("edits", { keyPath: "n" });
-      edits.createIndex("sent", "sent");
-      // Version 1 kept one unsent value per cell, marked dirty: those become edits.
-      if (event.oldVersion === 1) {
-        const cells = req.transaction!.objectStore("cells");
-        const dirty = cells.index("dirty").getAll(1);
-        dirty.onsuccess = () => {
-          for (const { k, page, row, col, value, at } of dirty.result as StoredCell[]) {
-            edits.put({ n: editId(at), k, page, row, col, value, at, sent: 0 } satisfies Edit);
-          }
-          cells.deleteIndex("dirty");
-        };
-      }
-    }
+    db.createObjectStore("cells", { keyPath: "k" }).createIndex("y", "y");
+    db.createObjectStore("edits", { keyPath: "n" }).createIndex("sent", "sent");
+    db.createObjectStore("meta");
   };
   return done(req);
 }
@@ -81,18 +74,17 @@ export function setMeta(db: IDBDatabase, key: string, value: unknown): Promise<v
   return finished(tx);
 }
 
-export async function cellsOfYear(db: IDBDatabase, year: string): Promise<StoredCell[]> {
+export function cellsOfYear(db: IDBDatabase, year: string): Promise<StoredCell[]> {
   return done(db.transaction("cells").objectStore("cells").index("y").getAll(year));
+}
+
+export function allCells(db: IDBDatabase): Promise<StoredCell[]> {
+  return done(db.transaction("cells").objectStore("cells").getAll());
 }
 
 /** Edits the server does not have yet, oldest first. */
 export function unsentEdits(db: IDBDatabase): Promise<Edit[]> {
   return done(db.transaction("edits").objectStore("edits").index("sent").getAll(0));
-}
-
-export function getCells(db: IDBDatabase, keys: string[]): Promise<(StoredCell | undefined)[]> {
-  const store = db.transaction("cells").objectStore("cells");
-  return Promise.all(keys.map((k) => done<StoredCell | undefined>(store.get(k))));
 }
 
 export function putCells(db: IDBDatabase, cells: StoredCell[]): Promise<void> {
@@ -117,10 +109,15 @@ export function putEdits(db: IDBDatabase, edits: Edit[]): Promise<void> {
   return finished(tx);
 }
 
-export function clearAll(db: IDBDatabase): Promise<void> {
-  const tx = db.transaction(["cells", "edits", "meta"], "readwrite");
-  tx.objectStore("cells").clear();
-  tx.objectStore("edits").clear();
-  tx.objectStore("meta").clear();
+/**
+ * After a restore of the server: the edits that send everything again, the new epoch and a sync
+ * from the start, in one transaction, so a closed tab can't leave half of it done.
+ */
+export function restartSync(db: IDBDatabase, edits: Edit[], epoch: string): Promise<void> {
+  const tx = db.transaction(["edits", "meta"], "readwrite", { durability: "strict" });
+  const store = tx.objectStore("edits");
+  for (const edit of edits) store.put({ ...edit });
+  tx.objectStore("meta").put(epoch, "epoch");
+  tx.objectStore("meta").put(0, "cursor");
   return finished(tx);
 }

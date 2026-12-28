@@ -18,12 +18,13 @@ const pl = {
   signedOut: "Zaloguj się ponownie, żeby zapisywać na serwerze",
   refused:
     "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze",
+  update:
+    "Jest nowa wersja aplikacji – zamknij ją i otwórz ponownie. Notatki są zapisane na tym komputerze.",
   signIn: "Zaloguj się",
   signInText: "Zaloguj się kontem Google. Potem aplikacja pamięta Cię na tym urządzeniu.",
   inviteNeeded: "To konto nie ma jeszcze zaproszenia. Poproś o link z zaproszeniem.",
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
-  otherAccount:
-    "Na tym komputerze są notatki konta {email}, które nie zostały jeszcze wysłane. Zaloguj się tym kontem.",
+  noStorage: "Ta przeglądarka nie pozwala zapisywać notatek.",
   loading: "Wczytuję…",
   close: "Zamknij",
   assistant: "Asystent",
@@ -62,12 +63,13 @@ const en: typeof pl = {
   notSaved: "This device can't save notes – keep the app open until it has sent them to the server",
   signedOut: "Sign in again to save to the server",
   refused: "A note is too long to save to the server – it is only on this device",
+  update:
+    "A new version of the app is ready – close it and open it again. Your notes are saved here.",
   signIn: "Sign in",
   signInText: "Sign in with Google. The app then remembers you on this device.",
   inviteNeeded: "This account has no invite yet. Ask for an invite link.",
   loginFailed: "Sign-in failed. Please try again.",
-  otherAccount:
-    "This device has notes of {email} that were not sent yet. Sign in with that account.",
+  noStorage: "This browser does not allow saving notes.",
   loading: "Loading…",
   close: "Close",
   assistant: "Assistant",

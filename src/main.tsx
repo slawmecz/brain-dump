@@ -1,11 +1,13 @@
 import { render } from "preact";
 import { App } from "./app/App";
-import { Store } from "./app/store";
+import { dbName } from "./app/db";
+import { lastAccount, Store } from "./app/store";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
+const account = lastAccount();
 
-Store.open().then(
+(account ? Store.open(dbName(account)) : Promise.resolve(null)).then(
   (store) => render(<App store={store} />, root),
   () => {
     root.innerHTML =
