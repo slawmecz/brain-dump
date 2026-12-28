@@ -7,7 +7,7 @@
     "demo": "vite --mode demo",
     "api": "wrangler pages dev --port 8788",
     "migrate": "wrangler d1 migrations apply brain-dump --local",
-    "admin": "node scripts/admin.ts",
+    "admin": "node --disable-warning=ExperimentalWarning scripts/admin.ts",
     "build": "vite build",
     "check": "tsc -p . && tsc -p server",
     "test": "vitest run",

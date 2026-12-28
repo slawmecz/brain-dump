@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { unpack } from "./test-helpers";
-import { crc32, zip } from "./zip";
+import { crc32, unzip, zip } from "./zip";
 
 const files = [
   { name: "notatka.txt", data: "Dentysta 9:00\n" },
@@ -50,5 +50,27 @@ describe("zip", () => {
       { name: "a.txt", data: "2" },
     ];
     expect(() => zip(twice, new Date())).toThrow("named a.txt");
+  });
+});
+
+describe("unzip", () => {
+  it("reads back what zip wrote, byte for byte", () => {
+    const back = unzip(zip(files, new Date(2027, 0, 4)));
+    expect([...back.keys()]).toEqual(files.map((f) => f.name));
+    for (const { name, data } of files) expect(Buffer.from(back.get(name)!)).toEqual(bytesOf(data));
+  });
+
+  it("notices a changed byte, a missing end and compressed files", () => {
+    const bytes = zip([{ name: "a.txt", data: "abc" }], new Date(2027, 0, 4));
+    const changed = bytes.slice();
+    changed[36] ^= 1; // the "b" of abc
+    expect(() => unzip(changed)).toThrow("damaged: a.txt");
+    expect(() => unzip(bytes.subarray(0, bytes.length - 4))).toThrow("not a ZIP file");
+
+    const packed = bytes.slice();
+    const view = new DataView(packed.buffer);
+    view.setUint16(8, 8, true); // deflate, in the file's own header
+    view.setUint16(view.getUint32(packed.length - 6, true) + 10, 8, true); // and in the list
+    expect(() => unzip(packed)).toThrow("a.txt is compressed");
   });
 });
