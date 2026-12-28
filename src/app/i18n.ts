@@ -45,6 +45,37 @@ const pl = {
   assistantNoReply: "Asystent nie odpowiedział. Napisz to inaczej i spróbuj jeszcze raz.",
   micBlocked: "Przeglądarka nie pozwala używać mikrofonu.",
   micFailed: "Nie udało się rozpoznać mowy. Spróbuj jeszcze raz albo napisz.",
+  history: "Historia",
+  historyIntro:
+    "Tu są ostatnie zmiany w notatkach i w układzie tabel. Każda wcześniejsza wersja jest zapisana, więc zawsze można do niej wrócić.",
+  historyNotes: "Notatki",
+  historyLayouts: "Układ tabel",
+  before: "Przed zmianą:",
+  after: "Po zmianie:",
+  empty: "(puste)",
+  bringBack: "Przywróć to, co było",
+  noteBack: "Przywrócono. Ta zmiana też jest zapisana w historii.",
+  bringBackLayout: "Przywróć układ sprzed tej zmiany",
+  layoutAsk: "Po przywróceniu:",
+  layoutSafe:
+    "Żadne notatki nie znikną. Wpisy w ukrytych kolumnach i zakładkach wrócą, gdy przywrócisz nowszy układ.",
+  yesBringBack: "Tak, przywróć",
+  cancel: "Anuluj",
+  layoutBack: "Przywrócono układ. Ta zmiana też jest zapisana w historii.",
+  layoutMoved: "Układ zmienił się w międzyczasie. Sprawdź listę jeszcze raz.",
+  firstLayout: "Pierwszy układ tabel",
+  unreadable: "Nie da się odczytać tej wersji.",
+  noChanges: "Nie ma jeszcze żadnych zmian.",
+  showOlder: "Pokaż starsze",
+  historyOffline: "Historia działa tylko z internetem. Notatki zapisują się jak zwykle.",
+  historyFailed: "Nie udało się wczytać historii. Spróbuj za chwilę.",
+  changedLayout: "Zmieniłem układ tabel.",
+  hiddenNotes: (page: string, column: string | undefined, notes: number) =>
+    `${column ? `Ukryto kolumnę »${column}« w zakładce »${page}«` : `Ukryto zakładkę »${page}«`} (liczba wpisów: ${notes}). Wpisy zostają zapisane i wrócą, gdy cofniesz tę zmianę.`,
+  undoChange: "Cofnij tę zmianę",
+  undone: "Cofnięto tę zmianę. Obie wersje są zapisane w historii.",
+  undoMoved:
+    "Nie cofnięto, bo układ zmienił się w międzyczasie. Wcześniejsze wersje są w Historii.",
 };
 
 const en: typeof pl = {
@@ -90,6 +121,37 @@ const en: typeof pl = {
   assistantNoReply: "The assistant gave no answer. Say it differently and try again.",
   micBlocked: "The browser does not allow the microphone.",
   micFailed: "Speech was not recognised. Try again or type.",
+  history: "History",
+  historyIntro:
+    "Here are the latest changes to your notes and to the layout of the tables. Every earlier version is kept, so you can always go back to it.",
+  historyNotes: "Notes",
+  historyLayouts: "Layout of the tables",
+  before: "Before:",
+  after: "After:",
+  empty: "(empty)",
+  bringBack: "Bring back what was there",
+  noteBack: "Brought back. This change is kept in the history too.",
+  bringBackLayout: "Bring back the layout from before this change",
+  layoutAsk: "Bringing it back will do this:",
+  layoutSafe:
+    "No notes will disappear. Entries in hidden columns and tabs come back when you bring back a newer layout.",
+  yesBringBack: "Yes, bring it back",
+  cancel: "Cancel",
+  layoutBack: "The layout is back. This change is kept in the history too.",
+  layoutMoved: "The layout changed in the meantime. Please check the list again.",
+  firstLayout: "The first layout of the tables",
+  unreadable: "This version can't be read.",
+  noChanges: "No changes yet.",
+  showOlder: "Show older",
+  historyOffline: "The history needs the internet. Notes save as usual.",
+  historyFailed: "Could not load the history. Try again in a moment.",
+  changedLayout: "I changed the layout of the tables.",
+  hiddenNotes: (page: string, column: string | undefined, notes: number) =>
+    `${column ? `The column »${column}« in »${page}«` : `The tab »${page}«`} is hidden now (${notes} ${notes === 1 ? "entry" : "entries"}). Nothing was deleted: the entries come back when you undo this change.`,
+  undoChange: "Undo this change",
+  undone: "This change was undone. Both versions are kept in the history.",
+  undoMoved:
+    "Not undone: the layout changed again in the meantime. Earlier versions are in the History.",
 };
 
 export type Strings = typeof pl;

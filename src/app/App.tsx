@@ -3,6 +3,7 @@ import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { starterLayout, type Page } from "../core/layout";
 import { Assistant, type ChatLine } from "./Assistant";
+import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
 import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
@@ -25,7 +26,7 @@ function Notebook({ store }: { store: Store }) {
   const [, redraw] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
-  const [panel, setPanel] = useState<"assistant" | null>(null);
+  const [panel, setPanel] = useState<"assistant" | "history" | null>(null);
   const [chat, setChat] = useState<ChatLine[]>([]);
   const syncer = useMemo(
     () => new Syncer(store, setSyncState, () => starterLayout(browserLang())),
@@ -105,16 +106,22 @@ function Notebook({ store }: { store: Store }) {
               {p.title}
             </a>
           ))}
-          {store.user.ai && (
-            <span class="tools">
+          <span class="tools">
+            <Button
+              pressed={panel === "history"}
+              onClick={() => setPanel(panel === "history" ? null : "history")}
+            >
+              {t.history}
+            </Button>
+            {store.user.ai && (
               <Button
                 pressed={panel === "assistant"}
                 onClick={() => setPanel(panel === "assistant" ? null : "assistant")}
               >
                 {t.assistant}
               </Button>
-            </span>
-          )}
+            )}
+          </span>
         </nav>
       )}
       {(syncState !== "ok" || store.notSaved) && (
@@ -150,6 +157,15 @@ function Notebook({ store }: { store: Store }) {
             chat={chat}
             setChat={setChat}
             onAnswer={() => void syncer.run()}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        {panel === "history" && (
+          <History
+            store={store}
+            t={t}
+            lang={lang}
+            sync={() => syncer.run()}
             onClose={() => setPanel(null)}
           />
         )}

@@ -140,8 +140,11 @@ export interface Answer {
   changed: boolean;
   /** The month's budget ran out before the turn was over. */
   budget?: true;
-  /** The layout version from before this turn: restoring it takes the whole turn back. */
-  undo?: number;
+  /**
+   * Takes the whole turn back when sent to /layout/restore: the version from before the turn,
+   * and the one it ended with, which has to be still the newest then.
+   */
+  undo?: { base: number; version: number };
   /** Tabs and columns the turn hid that hold notes. */
   hidden?: Hidden[];
 }
@@ -226,7 +229,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
     const out: Answer = { reply, changed };
     if (overBudget) out.budget = true;
     if (changed && layout) {
-      if (first.version) out.undo = first.version;
+      if (first.version) out.undo = { base: version, version: first.version };
       const hidden = await hiddenNotes(db, user, first.layout, layout);
       if (hidden.length) out.hidden = hidden;
     }

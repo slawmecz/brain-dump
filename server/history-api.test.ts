@@ -233,15 +233,16 @@ describe("history read back", () => {
     t.clock.now += MIN;
     await browser.json("/layout", { base: 1, layout: second });
 
-    const { layouts, more } = await browser.json<{
+    const { layouts, more, older } = await browser.json<{
       layouts: { version: number; at: number; layout: unknown }[];
       more: boolean;
+      older: unknown;
     }>("/layouts");
     expect(layouts.map((l) => [l.version, l.layout])).toEqual([
       [2, second],
       [1, first],
     ]);
-    expect(more).toBe(false);
+    expect([more, older]).toEqual([false, null]);
 
     expect((await browser.call("/layout/restore", { base: 1, version: 1 })).status).toBe(400);
     expect((await browser.call("/layout/restore", { base: 1, version: 0 })).status).toBe(400);
@@ -256,5 +257,17 @@ describe("history read back", () => {
       [1, first],
     ]);
     expect(await count("layouts")).toBe(3);
+
+    // A page of ten ends with a version whose changes can only be told from the one before it.
+    for (let base = 3; base < 12; base++) {
+      await browser.json("/layout", { base, layout: { ...first, fontSize: 16 + base } });
+    }
+    const page = await browser.json<{
+      layouts: { version: number }[];
+      more: boolean;
+      older: { version: number; layout: unknown } | null;
+    }>("/layouts");
+    expect(page.layouts.map((l) => l.version)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+    expect([page.more, page.older?.version, page.older?.layout]).toEqual([true, 2, second]);
   });
 });

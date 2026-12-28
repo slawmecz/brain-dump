@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { openApp, openTab, settled } from "./helpers.ts";
+import { expect, test } from "@playwright/test";
+import { openApp, openTab, sentToServer, settled } from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -27,15 +27,6 @@ const cases: Case[] = [
   { tab: "Przepisy", kind: "list", cell: (p) => `Przepis ${p.recipe}`, typed: "Mąka, jajka." },
   { tab: "Rachunki", kind: "monthly list", cell: (p) => p.money, typed: "6300" },
 ];
-
-/** Waits until the app has sent the value to the server and the server has stored it. */
-function sentToServer(page: Page, value: string) {
-  return page.waitForResponse((response) => {
-    if (!response.url().endsWith("/api/sync")) return false;
-    const { cells } = response.request().postDataJSON() as { cells: { value: string }[] };
-    return cells.some((cell) => cell.value === value);
-  });
-}
 
 for (const { tab, kind, cell, typed, shows = typed } of cases) {
   test(`${tab} (${kind}): a typed value stays after a reload`, async ({ page, isMobile }) => {

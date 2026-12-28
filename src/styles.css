@@ -434,9 +434,9 @@ th.name textarea.cell {
   font-variant-numeric: tabular-nums;
 }
 
-/* The assistant: a column on the right, so a change shows in the table beside it */
+/* The assistant and the history: a column on the right, so a change shows in the table beside it */
 
-.assistant {
+.panel {
   display: flex;
   flex-direction: column;
   width: min(26rem, 42%);
@@ -444,7 +444,7 @@ th.name textarea.cell {
   background: #fff;
 }
 
-.assistant-head {
+.panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -453,34 +453,81 @@ th.name textarea.cell {
   border-bottom: 2px solid var(--line);
 }
 
-.assistant-head h2 {
+.panel-head h2 {
   margin: 0;
   font-size: 1.2rem;
 }
 
-.assistant-log {
+.panel-log {
   flex: 1;
   overflow-y: auto;
   padding: 0.5rem;
 }
 
-.assistant-log p {
+.panel-log p {
   margin: 0 0 0.6rem;
 }
 
-.assistant-log .asked,
-.assistant-log .problem {
+.panel-log .asked,
+.panel-log .problem,
+.panel-log .notice,
+.panel-log .done {
   padding: 0.3rem 0.5rem;
   border: 2px solid var(--line);
   border-radius: 0.4rem;
 }
 
-.assistant-log .working,
-.assistant-log .problem {
+.panel-log .working,
+.panel-log .problem,
+.panel-log .notice,
+.panel-log .done {
   font-weight: 700;
 }
 
-.assistant-log .problem {
+.panel-log .problem,
+.panel-log .notice {
+  background: var(--today);
+}
+
+.panel-log > button {
+  margin-bottom: 0.6rem;
+}
+
+.panel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.panel-log > .panel-buttons {
+  margin-bottom: 0.6rem;
+}
+
+.changes {
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.changes li {
+  padding: 0.5rem 0;
+  border-bottom: 2px solid var(--line);
+}
+
+.changes li p {
+  margin: 0 0 0.3rem;
+}
+
+.changes .value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.changes .confirm {
+  margin-top: 0.4rem;
+  padding: 0.4rem 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: 0.4rem;
   background: var(--today);
 }
 
@@ -503,12 +550,6 @@ th.name textarea.cell {
   border-radius: 0.4rem;
   padding: 0.3rem 0.4rem;
   resize: vertical;
-}
-
-.assistant-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
 }
 
 /* Sign-in */
@@ -541,7 +582,7 @@ th.name textarea.cell {
 }
 
 @media (max-width: 700px) {
-  .assistant {
+  .panel {
     position: fixed;
     inset: 0;
     z-index: 10;
