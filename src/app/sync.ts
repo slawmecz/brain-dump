@@ -59,7 +59,7 @@ const post = (url: string, body: unknown, init: RequestInit = {}) =>
 export class Syncer {
   state: SyncState = "ok";
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private running = false;
+  private running: Promise<void> | null = null;
   private again = false;
   /** Smaller after a request that was too big or too slow, back up after one that worked. */
   private batch = BATCH;
@@ -77,20 +77,23 @@ export class Syncer {
     this.timer = setTimeout(() => void this.run(), delay);
   }
 
-  async run(): Promise<void> {
+  /** Resolves when everything typed before the call has had its turn to go out. */
+  run(): Promise<void> {
     if (this.running) {
       this.again = true;
-      return;
+      return this.running;
     }
-    this.running = true;
-    try {
-      do {
-        this.again = false;
-        this.setState(await this.once());
-      } while (this.again);
-    } finally {
-      this.running = false;
-    }
+    this.running = (async () => {
+      try {
+        do {
+          this.again = false;
+          this.setState(await this.once());
+        } while (this.again);
+      } finally {
+        this.running = null;
+      }
+    })();
+    return this.running;
   }
 
   private setState(state: SyncState) {

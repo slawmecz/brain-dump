@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import type { Layout } from "../src/core/layout";
 import { demoCells, demoLayout } from "./demo.ts";
 
 interface Cell {
@@ -10,27 +11,69 @@ interface Cell {
   at: number;
 }
 
+interface Version extends Cell {
+  id: number;
+  seq: number;
+}
+
+/** The demo account: the demo notebook, every version of every cell and every layout. */
+class Account {
+  cells = new Map<string, Cell & { seq: number }>();
+  history: Version[] = [];
+  layouts = [{ version: 1, at: Date.now() - 86_400_000, layout: demoLayout }];
+  seq = 0;
+
+  constructor() {
+    const now = new Date();
+    for (const [page, row, col, value] of demoCells(now.getFullYear(), now.getMonth() + 1)) {
+      this.put({ page, row, col, value, at: this.layouts[0].at });
+    }
+  }
+
+  get layout() {
+    return this.layouts.at(-1)!;
+  }
+
+  put(cell: Cell) {
+    const key = `${cell.page}|${cell.row}|${cell.col}`;
+    const old = this.cells.get(key);
+    this.history.push({ ...cell, id: this.history.length + 1, seq: ++this.seq });
+    if (old && old.at > cell.at) return;
+    this.cells.set(key, { ...cell, seq: this.seq });
+  }
+
+  saveLayout(layout: Layout) {
+    this.layouts.push({ version: this.layout.version + 1, at: Date.now(), layout });
+    return this.layout.version;
+  }
+
+  /** The version of the same cell just before `v`, as the real server finds it. */
+  before(v: Version) {
+    const same = this.history.filter(
+      (h) =>
+        h.page === v.page &&
+        h.row === v.row &&
+        h.col === v.col &&
+        (h.at < v.at || (h.at === v.at && h.id < v.id)),
+    );
+    const last = same.sort((a, b) => a.at - b.at || a.id - b.id).at(-1);
+    return last ? { id: last.id, value: last.value, at: last.at } : null;
+  }
+}
+
 /**
- * Stands in for the real API in `npm run demo` and the browser tests:
- * one signed-in user with the demo notebook, kept in memory.
+ * Stands in for the real API in `npm run demo` and the browser tests: one signed-in user with
+ * the demo notebook, kept in memory. A test that needs an account of its own sets the cookie
+ * "demo" to a name of its own; the others share one.
  */
 export function mockApi(): Plugin {
-  const cells = new Map<string, Cell & { seq: number }>();
-  let seq = 0;
-  let layout = demoLayout;
-  let layoutVersion = 1;
-
-  const put = (cell: Cell) => {
-    const key = `${cell.page}|${cell.row}|${cell.col}`;
-    const old = cells.get(key);
-    if (old && old.at > cell.at) return;
-    cells.set(key, { ...cell, seq: ++seq });
+  const accounts = new Map<string, Account>();
+  const accountOf = (req: IncomingMessage) => {
+    const name = /(?:^|;\s*)demo=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
+    let account = accounts.get(name);
+    if (!account) accounts.set(name, (account = new Account()));
+    return account;
   };
-
-  const now = new Date();
-  for (const [page, row, col, value] of demoCells(now.getFullYear(), now.getMonth() + 1)) {
-    put({ page, row, col, value, at: 1 });
-  }
 
   const read = (req: IncomingMessage) =>
     new Promise<string>((resolve) => {
@@ -49,33 +92,36 @@ export function mockApi(): Plugin {
     name: "mock-api",
     configureServer(server) {
       server.middlewares.use("/api", async (req, res) => {
-        if (req.url === "/me") {
+        const account = accountOf(req);
+        const url = new URL(req.url ?? "/", "http://demo");
+        const query = (name: string, otherwise: number) =>
+          Number(url.searchParams.get(name) ?? otherwise);
+
+        if (url.pathname === "/me") {
           return send(res, 200, {
             user: { id: 1, email: "demo@example.com", name: "Demo", ai: true },
           });
         }
-        if (req.url === "/sync" && req.method === "POST") {
+        if (url.pathname === "/sync" && req.method === "POST") {
           const body = JSON.parse(await read(req)) as {
             cursor: number;
             layoutVersion: number;
             cells: Cell[];
           };
-          for (const cell of body.cells) put(cell);
-          const newer = [...cells.values()]
+          for (const cell of body.cells) account.put(cell);
+          const newer = [...account.cells.values()]
             .filter((c) => c.seq > body.cursor)
             .map(({ seq: _, ...cell }) => cell);
+          const { version, layout } = account.layout;
           return send(res, 200, {
-            cursor: seq,
+            cursor: account.seq,
             cells: newer,
             more: false,
             epoch: "demo",
-            layout:
-              body.layoutVersion < layoutVersion
-                ? { version: layoutVersion, data: layout }
-                : undefined,
+            layout: body.layoutVersion < version ? { version, data: layout } : undefined,
           });
         }
-        if (req.url === "/assistant" && req.method === "POST") {
+        if (url.pathname === "/assistant" && req.method === "POST") {
           // A stand-in that knows one request, enough to try the panel without an API key.
           const { chat } = JSON.parse(await read(req)) as { chat: { text: string }[] };
           if (!/większe|bigger/i.test(chat.at(-1)?.text ?? "")) {
@@ -84,9 +130,52 @@ export function mockApi(): Plugin {
               changed: false,
             });
           }
-          layout = { ...layout, fontSize: Math.min(40, layout.fontSize + 4) };
-          layoutVersion += 1;
-          return send(res, 200, { reply: "Powiększyłem litery.", changed: true });
+          const { version, layout } = account.layout;
+          const fontSize = Math.min(40, layout.fontSize + 4);
+          const base = account.saveLayout({ ...layout, fontSize });
+          return send(res, 200, {
+            reply: "Powiększyłem litery.",
+            changed: true,
+            undo: { base, version },
+          });
+        }
+        if (url.pathname === "/changes") {
+          const seq = query("before", Infinity);
+          const id = query("id", 0);
+          const older = account.history
+            .filter((h) => h.seq < seq || (h.seq === seq && h.id < id))
+            .sort((a, b) => b.seq - a.seq || b.id - a.id);
+          return send(res, 200, {
+            changes: older.slice(0, 50).map((h) => ({ ...h, before: account.before(h) })),
+            more: older.length > 50,
+          });
+        }
+        if (url.pathname.startsWith("/version/")) {
+          const found = account.history.find((h) => h.id === Number(url.pathname.slice(9)));
+          return found ? send(res, 200, found) : send(res, 404, { error: "not found" });
+        }
+        if (url.pathname === "/layouts") {
+          const older = account.layouts
+            .filter((l) => l.version < query("before", Infinity))
+            .reverse();
+          return send(res, 200, {
+            layouts: older.slice(0, 10),
+            more: older.length > 10,
+            older: older[10] ?? null,
+          });
+        }
+        if (url.pathname === "/layout/restore" && req.method === "POST") {
+          const { base, version } = JSON.parse(await read(req)) as {
+            base: number;
+            version: number;
+          };
+          if (version >= base) return send(res, 400, { error: "bad request" });
+          if (base !== account.layout.version) {
+            return send(res, 409, { version: account.layout.version });
+          }
+          const old = account.layouts.find((l) => l.version === version);
+          if (!old) return send(res, 404, { error: "not found" });
+          return send(res, 200, { version: account.saveLayout(old.layout) });
         }
         send(res, 404, { error: "not found" });
       });

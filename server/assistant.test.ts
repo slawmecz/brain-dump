@@ -125,7 +125,7 @@ describe("assistant", () => {
     expect(await res.json()).toEqual({
       reply: "Zmieniłem nazwę zakładki na Praca.",
       changed: true,
-      undo: 1,
+      undo: { base: 2, version: 1 },
     });
     const layout = await current();
     expect(layout.version).toBe(2);
@@ -257,10 +257,11 @@ describe("assistant", () => {
       ],
     });
 
-    expect(await (await ask("Usuń kolumnę Notatka")).json()).toEqual({
+    const answer = await (await ask("Usuń kolumnę Notatka")).json<{ undo: object }>();
+    expect(answer).toEqual({
       reply: "Usunąłem kolumnę Notatka.",
       changed: true,
-      undo: 1,
+      undo: { base: 2, version: 1 },
       hidden: [{ page: "Dziennik", column: "Notatka", notes: 3 }],
     });
     expect(results(claude.requests[1])).toMatchObject([
@@ -272,7 +273,7 @@ describe("assistant", () => {
     ]);
 
     // Taken back without the assistant, as a new version.
-    expect(await browser.json("/layout/restore", { base: 2, version: 1 })).toEqual({ version: 3 });
+    expect(await browser.json("/layout/restore", answer.undo)).toEqual({ version: 3 });
     const layout = await current();
     expect(layout.version).toBe(3);
     expect(layout.data).toEqual(starterLayout("pl"));
@@ -380,7 +381,7 @@ describe("assistant", () => {
       reply: "",
       changed: true,
       budget: true,
-      undo: 1,
+      undo: { base: 2, version: 1 },
     });
     expect(claude.requests).toHaveLength(1);
     expect((await current()).data.fontSize).toBe(24);

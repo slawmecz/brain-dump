@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -8,6 +9,20 @@ export const assistantButton = (page: Page) =>
   page.getByRole("button", { name: "Asystent", exact: true });
 
 export const assistantPanel = (page: Page) => page.getByRole("complementary", { name: "Asystent" });
+
+/** A demo account for this test alone, so tests that run at the same time don't meet. */
+export async function ownAccount(page: Page, baseURL: string) {
+  await page.context().addCookies([{ name: "demo", value: randomUUID(), url: baseURL }]);
+}
+
+/** Waits until the app has sent the value to the server and the server has stored it. */
+export function sentToServer(page: Page, value: string) {
+  return page.waitForResponse((response) => {
+    if (!response.url().endsWith("/api/sync")) return false;
+    const { cells } = response.request().postDataJSON() as { cells: { value: string }[] };
+    return cells.some((cell) => cell.value === value);
+  });
+}
 
 /** Opens the app as the signed-in demo user, on the given tab or on the first one. */
 export async function openApp(page: Page, tab?: { id: string; title: string }) {

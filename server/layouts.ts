@@ -70,13 +70,16 @@ export interface SavedLayout {
   layout: unknown;
 }
 
-/** Saved layouts before `before`, newest first. */
+/**
+ * Saved layouts before `before`, newest first, and the one just before the last of them: what
+ * a version changed can only be told next to the version it replaced.
+ */
 export async function layoutsBefore(
   db: D1Database,
   user: number,
   before: number,
   limit: number,
-): Promise<{ layouts: SavedLayout[]; more: boolean }> {
+): Promise<{ layouts: SavedLayout[]; more: boolean; older: SavedLayout | null }> {
   const { results } = await db
     .prepare(
       `SELECT version, at, restores, body FROM layouts
@@ -86,11 +89,11 @@ export async function layoutsBefore(
     )
     .bind(user, before, limit + 1)
     .all<{ version: number; at: number; restores: number | null; body: string }>();
+  const saved = results.map(({ body, ...rest }) => ({ ...rest, layout: JSON.parse(body) }));
   return {
-    layouts: results
-      .slice(0, limit)
-      .map(({ body, ...rest }) => ({ ...rest, layout: JSON.parse(body) })),
-    more: results.length > limit,
+    layouts: saved.slice(0, limit),
+    more: saved.length > limit,
+    older: saved[limit] ?? null,
   };
 }
 
