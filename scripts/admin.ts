@@ -16,8 +16,17 @@
 //       is still at <version>, so nothing changed in the meantime is overwritten
 //   npm run admin -- seed <email> <file>     adds starter rows (names of yearly items) that
 //       the account doesn't have yet; nothing typed is ever overwritten
+//   npm run admin -- import <copy.zip or notes.json> <email> [--yes]
+//       sends the notes of a copy (from the app, export or backup) into an account, as a
+//       device would: nothing newer is overwritten, nothing is deleted, and sending a copy
+//       twice adds nothing. Without --yes it only says what it would send.
+//   npm run admin -- epoch --yes
+//       after the database was put back to an earlier state (Time Travel or a backup's
+//       database.sql): every device sends all its notes again, so nothing typed since is lost
 //
-// Add --local to use the local database of `npm run api` instead.
+// setlayout, seed and import save through the app's API at SITE with a session that lasts a
+// quarter of an hour, so the same checks and rules apply as to any device.
+// Add --local to use the local database of `npm run api` instead (and SITE=http://localhost:8788).
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -28,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { dayKey } from "../src/core/dates.ts";
 import { checkLayout, hiddenParts, type Layout } from "../src/core/layout.ts";
+import * as v from "valibot";
 import { buildExport, type ExportCell, type ExportData } from "../src/export/build.ts";
 import { unzip } from "../src/export/zip.ts";
 import {
@@ -439,7 +449,124 @@ function backup(root: string): void {
   }
 }
 
-function run() {
+/** What the API answers to sync and layout: only the parts the commands use. */
+interface Reply {
+  cursor?: number;
+  refused?: unknown[];
+  version?: number;
+}
+
+type Post = (route: string, body: unknown) => Promise<{ status: number; body: Reply | null }>;
+
+/**
+ * Runs `work` with a session of the account that lasts a quarter of an hour at most, so what
+ * the owner sends is saved by the app's API with the same checks and rules as a device's.
+ */
+async function asAccount<T>(user: Row, work: (post: Post) => Promise<T>): Promise<T> {
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  const until = Date.now() + 15 * 60_000;
+  sql(`INSERT INTO sessions (hash, user, expires) VALUES ('${hash}', ${user.id}, ${until})`);
+  const post: Post = async (route, body) => {
+    const res = await fetch(`${SITE}/api${route}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: SITE,
+        cookie: `__Host-session=${token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  try {
+    return await work(post);
+  } finally {
+    sql(`DELETE FROM sessions WHERE hash = '${hash}'`);
+  }
+}
+
+/** Steps of at most 500 edits and well under the 1 MB a request may carry. */
+function* steps(edits: ExportCell[]): Generator<ExportCell[]> {
+  let step: ExportCell[] = [];
+  let bytes = 0;
+  for (const edit of edits) {
+    const size = Buffer.byteLength(JSON.stringify(edit));
+    if (step.length && (step.length === 500 || bytes + size > 800_000)) {
+      yield step;
+      step = [];
+      bytes = 0;
+    }
+    step.push(edit);
+    bytes += size;
+  }
+  if (step.length) yield step;
+}
+
+/** Sends edits as a device does. Returns how many the server refused (too long or broken). */
+async function sendEdits(post: Post, user: Row, edits: ExportCell[]): Promise<number> {
+  const [now] = sql(`SELECT seq, layout FROM users WHERE id = ${user.id}`).results;
+  let cursor = Number(now.seq);
+  let sent = 0;
+  let refused = 0;
+  for (const step of steps(edits)) {
+    const body = { app: 1, user: Number(user.id), cursor, layoutVersion: Number(now.layout) };
+    const reply = await post("/sync", { ...body, cells: step });
+    if (reply.status !== 200) {
+      throw new Error(
+        `The server answered ${reply.status} after ${sent} of ${edits.length} edits. ` +
+          `Sending again goes on from there: what was saved adds nothing.`,
+      );
+    }
+    cursor = reply.body?.cursor ?? cursor;
+    refused += reply.body?.refused?.length ?? 0;
+    sent += step.length;
+  }
+  return refused;
+}
+
+const Copied = v.object({
+  page: v.string(),
+  row: v.string(),
+  col: v.string(),
+  value: v.string(),
+  at: v.number(),
+});
+
+const CopyFile = v.object({
+  format: v.literal("notatki-export"),
+  exportedAt: v.number(),
+  account: v.object({ email: v.string() }),
+  layout: v.nullable(v.unknown()),
+  cells: v.array(Copied),
+  history: v.array(Copied),
+  log: v.array(Copied),
+});
+
+/** The notes of a copy: a ZIP file the app, export or backup saved, or its notes.json. */
+function readCopy(name: string) {
+  const bytes = readFileSync(name);
+  const json = name.endsWith(".zip") ? unzip(bytes).get("notes.json") : bytes;
+  if (!json) throw new Error(`${name} has no notes.json.`);
+  const parsed = v.safeParse(CopyFile, JSON.parse(new TextDecoder().decode(json)));
+  if (!parsed.success) throw new Error(`${name} is not a copy of notes.`);
+  return parsed.output;
+}
+
+/**
+ * Every edit a copy knows, once each, newest first. In this order an older version stays a
+ * version of its own: sent before a newer one typed on within ten minutes, it would grow into
+ * it (see server/restore.test.ts).
+ */
+function editsOf(copy: ReturnType<typeof readCopy>): ExportCell[] {
+  const once = new Map<string, ExportCell>();
+  for (const { page, row, col, value, at } of [...copy.history, ...copy.cells, ...copy.log]) {
+    once.set(JSON.stringify([page, row, col, at, value]), { page, row, col, value, at });
+  }
+  return [...once.values()].sort((a, b) => b.at - a.at);
+}
+
+async function run() {
   switch (command) {
     case "invite": {
       const code = randomBytes(16).toString("base64url");
@@ -519,26 +646,17 @@ function run() {
         process.exitCode = 1;
         break;
       }
-      const version = base + 1;
-      const body = JSON.stringify(checked.layout);
-      sql(
-        `INSERT INTO layouts (user, version, body, at)
-         SELECT id, ${version}, ${quote(body)}, ${Date.now()} FROM users
-         WHERE id = ${user.id} AND layout = ${base}`,
+      const reply = await asAccount(user, (post) =>
+        post("/layout", { base, layout: checked.layout }),
       );
-      sql(
-        `UPDATE users SET layout = ${version}
-         WHERE id = ${user.id} AND layout = ${base}
-           AND EXISTS (SELECT 1 FROM layouts WHERE user = ${user.id} AND version = ${version})`,
-      );
-      const after = currentLayout(user);
-      if (after.version !== version || JSON.stringify(after.layout) !== body) {
+      if (reply.status === 409) {
         throw new Error(
           `Not saved: ${user.email}'s layout changed at the same moment (now version ` +
-            `${after.version}). Get it again and compare.`,
+            `${reply.body?.version}). Get it again and compare.`,
         );
       }
-      console.log(`Saved as version ${version}. Devices load it at their next sync.`);
+      if (reply.status !== 200) throw new Error(`Not saved: the server answered ${reply.status}.`);
+      console.log(`Saved as version ${reply.body?.version}. Devices load it at their next sync.`);
       break;
     }
     case "seed": {
@@ -558,34 +676,73 @@ function run() {
         console.log(`${user.email} has all these rows already.`);
         break;
       }
-      // Change numbers are taken first, so a device syncing meanwhile can't miss a cell.
-      const [{ seq }] = sql(
-        `UPDATE users SET seq = seq + ${fresh.length} WHERE id = ${user.id} RETURNING seq`,
-      ).results;
-      const first = Number(seq) - fresh.length + 1;
       const at = Date.now();
-      for (let i = 0; i < fresh.length; i += 100) {
-        const chunk = fresh.slice(i, i + 100);
-        const cell = ([page, row, col, value]: (typeof fresh)[number]) =>
-          `${user.id}, ${quote(page)}, ${quote(row)}, ${quote(col)}, ${quote(value)}, ${at}`;
-        const saved = chunk.map((c, j) => `(${cell(c)}, ${first + i + j})`);
-        sql(
-          `INSERT INTO cells (user, page, row, col, value, at, seq)
-           VALUES ${saved.join(", ")} ON CONFLICT DO NOTHING`,
-        );
-        sql(
-          `INSERT INTO history (user, page, row, col, value, at)
-           VALUES ${chunk.map((c) => `(${cell(c)})`).join(", ")}`,
-        );
-      }
+      const edits = fresh.map(([page, row, col, value]) => ({ page, row, col, value, at }));
+      const refused = await asAccount(user, (post) => sendEdits(post, user, edits));
+      if (refused) throw new Error(`The server refused ${refused} of the starter cells.`);
       console.log(
         `${fresh.length} cells added to ${user.email}. Devices load them at their next sync.`,
       );
       break;
     }
+    case "import": {
+      const copy = readCopy(file(params[0]));
+      const user = account(params[1]);
+      const edits = editsOf(copy);
+      const { version, layout } = currentLayout(user);
+      const made = new Date(copy.exportedAt).toLocaleString();
+      console.log(
+        `The copy of ${copy.account.email} made ${made} holds ${copy.cells.length} cells and ` +
+          `${copy.history.length} versions: ${edits.length} edits for ${user.email}, newest ` +
+          `first, in ${[...steps(edits)].length} step(s). What the account has adds nothing; ` +
+          `a newer note is never overwritten.`,
+      );
+      const tables = !layout && copy.layout ? copy.layout : null;
+      if (tables) console.log("The account has no tables yet: the copy's are saved first.");
+      else if (copy.layout && !isDeepStrictEqual(copy.layout, layout)) {
+        console.log(
+          `The copy's tables differ from the account's (version ${version}), which stay. ` +
+            `To use the copy's, save them with setlayout.`,
+        );
+      }
+      if (!sure) {
+        console.log("Nothing was sent. Add --yes to send it.");
+        break;
+      }
+      const refused = await asAccount(user, async (post) => {
+        if (tables) {
+          const reply = await post("/layout", { base: version, layout: tables });
+          if (reply.status !== 200) {
+            throw new Error(`The tables were not saved: the server answered ${reply.status}.`);
+          }
+        }
+        return sendEdits(post, user, edits);
+      });
+      console.log(
+        `Sent ${edits.length - refused} edits to ${user.email}` +
+          (refused ? `; the server refused ${refused} (too long or broken).` : ".") +
+          " Devices load them at their next sync.",
+      );
+      if (refused) process.exitCode = 1;
+      break;
+    }
+    case "epoch": {
+      if (!sure) {
+        console.log(
+          "Only after the database was put back to an earlier state: every device then sends " +
+            "all its notes again, so nothing typed since is lost. Add --yes to do it.",
+        );
+        process.exitCode = 1;
+        break;
+      }
+      sql(`UPDATE meta SET value = lower(hex(randomblob(8))) WHERE key = 'epoch'`);
+      console.log("Done. Each device sends all its notes again at its next sync.");
+      break;
+    }
     default:
       console.log(
-        "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, seed.",
+        "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, " +
+          "seed, import, epoch.",
       );
       console.log("See the top of scripts/admin.ts.");
       process.exitCode = 1;
@@ -593,7 +750,7 @@ function run() {
 }
 
 try {
-  run();
+  await run();
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);
   process.exitCode = 1;
