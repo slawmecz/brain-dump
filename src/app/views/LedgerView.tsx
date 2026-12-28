@@ -6,7 +6,7 @@ import type { PageOf } from "../../core/layout";
 import { formatAmount, itemYear, ledgerCol, ledgerTotals } from "../../core/ledger";
 import { newRowId } from "../../core/sheet";
 import type { Strings } from "../i18n";
-import { Button, CellInput, fieldEm, Toolbar } from "../ui";
+import { Button, CellInput, fieldEm, scrollToToday, Toolbar } from "../ui";
 import type { ViewProps } from "./props";
 
 type LedgerPage = PageOf<"ledger">;
@@ -21,9 +21,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
   }, [year]);
 
   useLayoutEffect(() => {
-    scroller.current
-      ?.querySelector("th.today")
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    scrollToToday(scroller.current, "nearest");
   }, [year]);
 
   const items = itemsOf(page, store.sheet);
@@ -47,78 +45,82 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
         <Button onClick={() => setYear(year + 1)}>{year + 1} ▶</Button>
         {year !== today.year && <Button onClick={() => setYear(today.year)}>{t.today}</Button>}
       </Toolbar>
-      <div class="scroll" ref={scroller}>
-        <table class="grid ledger">
-          <colgroup>
-            <col class="itemname" />
-            {months.map((m) =>
-              fields.map((f) => <col key={`${m}-${f.id}`} style={{ width: `${fieldEm(f)}em` }} />),
-            )}
-          </colgroup>
-          <thead>
-            <tr>
-              <th class="name corner" rowSpan={2}>
-                {page.title} {year}
-              </th>
-              {ROMAN.map((roman, m) => (
-                <th
-                  colSpan={fields.length}
-                  class={`first${year === today.year && m + 1 === today.month ? " today" : ""}`}
-                  title={MONTH_NAMES[lang][m]}
-                  key={roman}
-                >
-                  {roman}
-                </th>
-              ))}
-              <th colSpan={fields.length} class="first year">
-                {t.year}
-              </th>
-            </tr>
-            <tr class="labels">
+      <div class="scroll">
+        <div class="wide" ref={scroller}>
+          <table class="grid ledger">
+            <colgroup>
+              <col class="itemname" />
               {months.map((m) =>
-                fields.map((f, i) => (
-                  <th class={i === 0 ? "first" : undefined} key={`${m}-${f.id}`}>
-                    {f.label}
-                  </th>
+                fields.map((f) => (
+                  <col key={`${m}-${f.id}`} style={{ width: `${fieldEm(f)}em` }} />
                 )),
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((group) => (
-              <LedgerGroup
-                key={group.id}
-                {...{ page, store, lang, t, year, columns }}
-                group={group}
-                items={items.filter((item) => item.group === group.id || !page.groups?.length)}
-                showHeader={groups.length > 1 || !!group.label}
-              />
-            ))}
-          </tbody>
-          <tfoot>
-            <tr class="summary">
-              <th class="name">{t.total}</th>
-              {months.map((i) => {
-                const m = i === 12 ? 0 : i + 1;
-                return fields.map((f, j) => (
-                  <td class={j === 0 ? "first" : undefined} key={`${m}-${f.id}`}>
-                    {formatAmount(fieldTotals[f.id][m], lang)}
-                  </td>
-                ));
-              })}
-            </tr>
-            {(page.totals ?? []).map((total, r) => (
-              <tr class="summary" key={total.id}>
-                <th class="name">{total.label}</th>
-                {months.map((i) => (
-                  <td colSpan={fields.length} class="first" key={i}>
-                    {formatAmount(totals[r][i === 12 ? 0 : i + 1], lang, true)}
-                  </td>
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="name corner" rowSpan={2}>
+                  {page.title} {year}
+                </th>
+                {ROMAN.map((roman, m) => (
+                  <th
+                    colSpan={fields.length}
+                    class={`first${year === today.year && m + 1 === today.month ? " today" : ""}`}
+                    title={MONTH_NAMES[lang][m]}
+                    key={roman}
+                  >
+                    {roman}
+                  </th>
                 ))}
+                <th colSpan={fields.length} class="first year">
+                  {t.year}
+                </th>
               </tr>
-            ))}
-          </tfoot>
-        </table>
+              <tr class="labels">
+                {months.map((m) =>
+                  fields.map((f, i) => (
+                    <th class={i === 0 ? "first" : undefined} key={`${m}-${f.id}`}>
+                      {f.label}
+                    </th>
+                  )),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => (
+                <LedgerGroup
+                  key={group.id}
+                  {...{ page, store, lang, t, year, columns }}
+                  group={group}
+                  items={items.filter((item) => item.group === group.id || !page.groups?.length)}
+                  showHeader={groups.length > 1 || !!group.label}
+                />
+              ))}
+            </tbody>
+            <tfoot>
+              <tr class="summary">
+                <th class="name">{t.total}</th>
+                {months.map((i) => {
+                  const m = i === 12 ? 0 : i + 1;
+                  return fields.map((f, j) => (
+                    <td class={j === 0 ? "first" : undefined} key={`${m}-${f.id}`}>
+                      {formatAmount(fieldTotals[f.id][m], lang)}
+                    </td>
+                  ));
+                })}
+              </tr>
+              {(page.totals ?? []).map((total, r) => (
+                <tr class="summary" key={total.id}>
+                  <th class="name">{total.label}</th>
+                  {months.map((i) => (
+                    <td colSpan={fields.length} class="first" key={i}>
+                      {formatAmount(totals[r][i === 12 ? 0 : i + 1], lang, true)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tfoot>
+          </table>
+        </div>
         {chartIndex >= 0 && (
           <BarChart
             title={page.totals![chartIndex].label}

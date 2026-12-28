@@ -188,11 +188,14 @@ function MonthFields({
 }: Pick<ViewProps<ListPage>, "page" | "store" | "lang"> & { month: string }) {
   const fields = page.monthFields ?? [];
   const values = monthFieldValues(page, store.sheet, month, lang);
+  // A few numbers: on a narrow phone the columns get narrower and their labels wrap.
+  const ems = fields.map(fieldEm);
+  const total = ems.reduce((sum, em) => sum + em, 0);
   return (
-    <table class="grid monthfields">
+    <table class="grid monthfields" style={{ width: `min(${total}em, 100%)` }}>
       <colgroup>
-        {fields.map((f) => (
-          <col key={f.id} style={{ width: `${fieldEm(f)}em` }} />
+        {fields.map((f, i) => (
+          <col key={f.id} style={{ width: `${(100 * ems[i]) / total}%` }} />
         ))}
       </colgroup>
       <thead>

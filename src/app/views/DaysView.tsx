@@ -3,7 +3,7 @@ import { addMonths, compareMonths, MONTH_NAMES, WEEKDAYS, type YearMonth } from 
 import { monthTable, type Day } from "../../core/days";
 import type { PageOf } from "../../core/layout";
 import type { ViewProps } from "./props";
-import { Button, CellInput, fieldEm, remPx, Toolbar, useWidth } from "../ui";
+import { Button, CellInput, fieldEm, remPx, scrollToToday, Toolbar, useWidth } from "../ui";
 
 /** How many months fit, and where to start: the half year like a paper planner, or ending today. */
 export function monthsWindow(today: Day, count: number): YearMonth {
@@ -29,9 +29,7 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
   }, [years.join()]);
 
   useLayoutEffect(() => {
-    scroller.current
-      ?.querySelector("td.today")
-      ?.scrollIntoView({ block: "center", inline: "nearest" });
+    scrollToToday(scroller.current, "center");
   }, [first.year, first.month, count]);
 
   const tables = months.map((m) => monthTable(page, store.sheet, m.year, m.month, today, lang));

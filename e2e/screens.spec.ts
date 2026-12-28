@@ -15,14 +15,6 @@ import {
 
 const tabs = demoLayout.pages.map((page) => page.title);
 
-/** Problems these checks found in the app: their tests are expected to fail until it is fixed. */
-const knownProblems: Record<string, Record<string, string>> = {
-  Praca: {
-    "cell text fits the width of its cell":
-      "the month total under Godz., 9,5 (-125,5), is 108px wide and runs into the next column",
-  },
-};
-
 const smallestFont = 16;
 /** Red, green and blue of black text may each be up to this much above zero. */
 const darkest = 0x22;
@@ -64,9 +56,7 @@ async function expectClickable(targets: Locator[]) {
 
 for (const tab of demoLayout.pages) {
   test.describe(tab.title, () => {
-    test.beforeEach(async ({ page }, { title }) => {
-      const problem = knownProblems[tab.title]?.[title];
-      test.fail(!!problem, problem);
+    test.beforeEach(async ({ page }) => {
       await openApp(page, tab);
     });
 
@@ -126,8 +116,39 @@ for (const tab of demoLayout.pages) {
         expect.soft((await readPage(page)).wideCells, state).toEqual([]);
       });
     });
+
+    test("no row or column is half hidden under the frozen ones", async ({ page }) => {
+      await withAssistant(page, async (state) => {
+        const { halfHidden, todayHidden } = await readPage(page);
+        expect.soft(halfHidden, state).toEqual([]);
+        expect.soft(todayHidden, `today's row, ${state}`).toEqual([]);
+      });
+    });
+
+    test("a table fits the screen or scrolls right below itself", async ({ page }) => {
+      // With the assistant open a wide table can't fit, so only its scrollbar is checked then.
+      expect.soft((await readPage(page)).cutTables).toEqual([]);
+      await withAssistant(page, async (state) => {
+        expect.soft((await readPage(page)).farScrollbars, state).toEqual([]);
+      });
+    });
   });
 }
+
+test("on the 31st nothing is half hidden either", async ({ page }) => {
+  // Today's row is the last one then, right above the sums of the month.
+  await page.clock.setFixedTime(new Date(new Date().getFullYear(), 11, 31, 12));
+  await openApp(page);
+  for (const tab of tabs) {
+    await openTab(page, tab);
+    await withAssistant(page, async (state) => {
+      const { halfHidden, todayHidden } = await readPage(page);
+      expect.soft(halfHidden, `${tab}, ${state}`).toEqual([]);
+      expect.soft(todayHidden, `${tab}, today's row, ${state}`).toEqual([]);
+    });
+    await closeAssistant(page);
+  }
+});
 
 test("every tab opens, with and without the assistant", async ({ page }) => {
   await openApp(page);
