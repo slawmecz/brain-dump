@@ -3,7 +3,8 @@
 //
 //   npm run admin -- invite [email]          a link for one new account, valid two weeks
 //   npm run admin -- accounts                who has an account
-//   npm run admin -- export <email> <file>   all notes of an account, with their history
+//   npm run admin -- export <email> <file.zip>
+//       all notes of an account with their whole history, the same file the app saves
 //   npm run admin -- move <email> <new>      the account signs in with another Google address
 //   npm run admin -- signout <email>         ends the account's sessions on all devices
 //   npm run admin -- backup <file>           the whole database as SQL
@@ -21,6 +22,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { checkLayout, hiddenParts, type Layout } from "../src/core/layout.ts";
+import { buildExport, type ExportCell } from "../src/export/build.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -49,6 +51,28 @@ function sql(query: string): { results: Row[] } {
   const out = wrangler("d1", "execute", DATABASE, "--json", "--command", query);
   return JSON.parse(out)[0];
 }
+
+const STEP = 5000;
+
+/** All rows of a query, read a step at a time, each step after the last row of the one before. */
+function inSteps(query: (last: Row | undefined) => string): Row[] {
+  const all: Row[] = [];
+  let last: Row | undefined;
+  do {
+    const { results } = sql(query(last));
+    all.push(...results);
+    last = results.length === STEP ? results.at(-1) : undefined;
+  } while (last);
+  return all;
+}
+
+const exportCell = ({ page, row, col, value, at }: Row): ExportCell => ({
+  page: String(page),
+  row: String(row),
+  col: String(col),
+  value: String(value),
+  at: Number(at),
+});
 
 function quote(text: string): string {
   return `'${text.replaceAll("'", "''")}'`;
@@ -159,26 +183,45 @@ function run() {
     case "export": {
       const user = account(params[0]);
       const target = file(params[1]);
-      const layout = sql(
-        `SELECT body FROM layouts WHERE user = ${user.id} ORDER BY version DESC LIMIT 1`,
-      ).results[0];
-      const cells = sql(
-        `SELECT page, row, col, value, at FROM cells WHERE user = ${user.id} ORDER BY page, row, col`,
-      ).results;
-      const history = sql(
-        `SELECT page, row, col, value, at FROM history WHERE user = ${user.id} ORDER BY at`,
-      ).results;
-      const notes = {
-        exported: new Date().toISOString(),
-        account: { email: user.email, name: user.name },
-        layout: layout ? JSON.parse(String(layout.body)) : null,
-        cells,
-        history,
-      };
-      writeFileSync(target, JSON.stringify(notes, null, 1));
-      console.log(
-        `${cells.length} cells and ${history.length} earlier versions written to ${target}`,
+      if (!target.endsWith(".zip")) throw new Error("Give a file name ending in .zip.");
+      const { version, layout } = currentLayout(user);
+      const layouts = sql(
+        `SELECT version, at, body FROM layouts WHERE user = ${user.id} ORDER BY version`,
+      ).results.map((l) => ({
+        version: Number(l.version),
+        at: Number(l.at),
+        layout: JSON.parse(String(l.body)) as unknown,
+      }));
+      // By change number, as devices sync: a cell changed in the meantime comes again later,
+      // so none is missed, and the last one read is the newest.
+      const changed = inSteps(
+        (last) =>
+          `SELECT page, row, col, value, at, seq FROM cells
+           WHERE user = ${user.id} AND seq > ${last?.seq ?? -1}
+           ORDER BY seq LIMIT ${STEP}`,
       );
+      const cells = [
+        ...new Map(changed.map((c) => [JSON.stringify([c.page, c.row, c.col]), c])).values(),
+      ];
+      const history = inSteps((last) => {
+        const seq = last?.seq ?? -1;
+        return `SELECT id, page, row, col, value, at, seq FROM history
+                WHERE user = ${user.id} AND seq >= ${seq} AND (seq > ${seq} OR id > ${last?.id ?? 0})
+                ORDER BY seq, id LIMIT ${STEP}`;
+      });
+      const { bytes } = buildExport({
+        exportedAt: Date.now(),
+        account: { id: Number(user.id), email: String(user.email), name: String(user.name) },
+        layout,
+        layoutVersion: version,
+        layouts,
+        cells: cells.map(exportCell),
+        history: history.map(exportCell),
+        historyComplete: true,
+        log: [],
+      });
+      writeFileSync(target, bytes);
+      console.log(`${cells.length} cells and ${history.length} versions written to ${target}`);
       break;
     }
     case "move": {

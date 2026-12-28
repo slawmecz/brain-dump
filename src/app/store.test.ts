@@ -204,6 +204,58 @@ describe("local store", () => {
     expect([reopened.epoch, reopened.cursor]).toEqual(["e2", 0]);
   });
 
+  it("gives every cell of every year and every edit, for a copy of the notes", async () => {
+    const name = fresh();
+    const first = await Store.open(name, jan);
+    first.set("log", "2019-03-02", "hours", "5", 1000);
+    first.set("log", "2027-01-05", "hours", "3", 2000);
+    await first.confirm(first.unsentCells());
+    first.set("log", "2027-01-05", "hours", "4", 3000);
+
+    // Another tab, which has loaded only this year and the last one.
+    const { cells, log } = await (await Store.open(name, jan)).everything();
+
+    expect(cells.map((c) => [c.row, c.value]).sort()).toEqual([
+      ["2019-03-02", "5"],
+      ["2027-01-05", "4"],
+    ]);
+    expect(log.map((edit) => [edit.value, edit.sent])).toEqual([
+      ["5", 1],
+      ["3", 1],
+      ["4", 0],
+    ]);
+  });
+
+  it("adds to it what only memory has when the disk refused to save it", async () => {
+    const store = await Store.open(fresh(), jan);
+    store.set("notes", "a1", "text", "Kup", 1000);
+    await store.everything(); // after the save above, which went first
+    // A full disk: reading still works, writing does not.
+    const db = (store as unknown as { db: IDBDatabase }).db;
+    const open = db.transaction.bind(db);
+    db.transaction = ((names, mode, options) => {
+      if (mode === "readwrite") throw new DOMException("The disk is full", "QuotaExceededError");
+      return open(names, mode, options);
+    }) as IDBDatabase["transaction"];
+
+    store.set("notes", "a1", "text", "Kup mleko", 2000);
+
+    expect(store.notSaved).toBe(true);
+    const { cells, log } = await store.everything();
+    expect(cells.map((c) => [c.value, c.at])).toEqual([["Kup mleko", 2000]]);
+    expect(log.map((edit) => [edit.value, edit.at])).toEqual([["Kup mleko", 2000]]);
+  });
+
+  it("counts the edits that wait to be sent and knows when the oldest was made", async () => {
+    const store = await Store.open(fresh(), jan);
+    expect(store.waiting()).toBeNull();
+    store.set("log", "2027-01-06", "hours", "5", 2000);
+    store.set("log", "2027-01-05", "hours", "3", 1000);
+    expect(store.waiting()).toEqual({ count: 2, since: 1000 });
+    await store.confirm(store.unsentCells());
+    expect(store.waiting()).toBeNull();
+  });
+
   it("keeps the notes of one account when someone else signs in on the same device", async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal("localStorage", {

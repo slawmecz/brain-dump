@@ -150,6 +150,14 @@ export function mockApi(): Plugin {
             more: older.length > 50,
           });
         }
+        if (url.pathname === "/history") {
+          const seq = query("after", 0);
+          const id = query("id", 0);
+          const newer = account.history
+            .filter((h) => h.seq > seq || (h.seq === seq && h.id > id))
+            .sort((a, b) => a.seq - b.seq || a.id - b.id);
+          return send(res, 200, { versions: newer.slice(0, 500), more: newer.length > 500 });
+        }
         if (url.pathname.startsWith("/version/")) {
           const found = account.history.find((h) => h.id === Number(url.pathname.slice(9)));
           return found ? send(res, 200, found) : send(res, 404, { error: "not found" });

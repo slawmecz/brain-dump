@@ -11,13 +11,13 @@ const pl = {
   newItem: "dopisz nową pozycję",
   newRow: "dopisz",
   noGroup: "Bez kategorii",
-  offline: "Brak internetu – wszystko zapisuje się na tym komputerze",
-  syncFailed: "Nie udało się wysłać zmian – spróbuję ponownie",
+  offline: "Brak internetu – wszystko zapisuje się na tym komputerze.",
+  syncFailed: "Nie udało się wysłać zmian – spróbuję ponownie.",
   notSaved:
-    "Ten komputer nie może zapisać notatek – nie zamykaj aplikacji, dopóki nie wyśle ich na serwer",
-  signedOut: "Zaloguj się ponownie, żeby zapisywać na serwerze",
+    "Ten komputer nie może zapisać notatek – nie zamykaj aplikacji, dopóki nie wyśle ich na serwer.",
+  signedOut: "Zaloguj się ponownie, żeby zapisywać na serwerze.",
   refused:
-    "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze",
+    "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze.",
   update:
     "Jest nowa wersja aplikacji – zamknij ją i otwórz ponownie. Notatki są zapisane na tym komputerze.",
   signIn: "Zaloguj się",
@@ -76,6 +76,15 @@ const pl = {
   undone: "Cofnięto tę zmianę. Obie wersje są zapisane w historii.",
   undoMoved:
     "Nie cofnięto, bo układ zmienił się w międzyczasie. Wcześniejsze wersje są w Historii.",
+  copyIntro:
+    "Możesz też zapisać na dysku kopię wszystkich notatek z całą historią. Tabele z kopii otwierają się w Excelu, bez tej aplikacji.",
+  saveCopy: "Zapisz kopię na dysk",
+  savingCopy: "Przygotowuję kopię…",
+  copySaved: (name: string) => `Zapisano kopię w pliku ${name}, zwykle w folderze Pobrane.`,
+  copyPartial:
+    "Nie było połączenia z serwerem, więc jest w niej tylko to, co jest na tym komputerze.",
+  copyFailed: "Nie udało się zapisać kopii. Spróbuj jeszcze raz.",
+  unsent: (count: number, since: string) => `Niewysłane zmiany: ${count}, najstarsza z ${since}.`,
 };
 
 const en: typeof pl = {
@@ -89,11 +98,12 @@ const en: typeof pl = {
   newItem: "add a new item",
   newRow: "add",
   noGroup: "No category",
-  offline: "Offline – everything is saved on this device",
-  syncFailed: "Could not send changes – will try again",
-  notSaved: "This device can't save notes – keep the app open until it has sent them to the server",
-  signedOut: "Sign in again to save to the server",
-  refused: "A note is too long to save to the server – it is only on this device",
+  offline: "Offline – everything is saved on this device.",
+  syncFailed: "Could not send changes – will try again.",
+  notSaved:
+    "This device can't save notes – keep the app open until it has sent them to the server.",
+  signedOut: "Sign in again to save to the server.",
+  refused: "A note is too long to save to the server – it is only on this device.",
   update:
     "A new version of the app is ready – close it and open it again. Your notes are saved here.",
   signIn: "Sign in",
@@ -152,6 +162,15 @@ const en: typeof pl = {
   undone: "This change was undone. Both versions are kept in the history.",
   undoMoved:
     "Not undone: the layout changed again in the meantime. Earlier versions are in the History.",
+  copyIntro:
+    "You can also save a copy of all notes with their whole history. The tables in it open in Excel, without this app.",
+  saveCopy: "Save a copy to disk",
+  savingCopy: "Preparing the copy…",
+  copySaved: (name: string) => `The copy is saved as ${name}, usually in the Downloads folder.`,
+  copyPartial: "The server could not be reached, so it holds only what is on this device.",
+  copyFailed: "Could not save the copy. Please try again.",
+  unsent: (count: number, since: string) =>
+    `Changes not sent yet: ${count}, the oldest from ${since}.`,
 };
 
 export type Strings = typeof pl;

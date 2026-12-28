@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { starterLayout, type Page } from "../core/layout";
+import { momentText } from "../core/place";
 import { Assistant, type ChatLine } from "./Assistant";
+import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
 import { switchAccount, type Store, type User } from "./store";
@@ -125,22 +127,14 @@ function Notebook({ store }: { store: Store }) {
         </nav>
       )}
       {(syncState !== "ok" || store.notSaved) && (
-        <p class="status" role="status">
-          {store.notSaved
-            ? t.notSaved
-            : syncState === "offline"
-              ? t.offline
-              : syncState === "failed"
-                ? t.syncFailed
-                : syncState === "refused"
-                  ? t.refused
-                  : syncState === "update"
-                    ? t.update
-                    : t.signedOut}
-          {syncState === "signedOut" && (
-            <Button onClick={() => setSigningIn(true)}>{t.signIn}</Button>
-          )}
-        </p>
+        <Status
+          store={store}
+          t={t}
+          lang={lang}
+          state={syncState}
+          sync={() => syncer.run()}
+          onSignIn={() => setSigningIn(true)}
+        />
       )}
       <div class="main">
         {!layout ? (
@@ -171,6 +165,40 @@ function Notebook({ store }: { store: Store }) {
         )}
       </div>
     </>
+  );
+}
+
+interface StatusProps {
+  store: Store;
+  t: Strings;
+  lang: Lang;
+  state: SyncState;
+  sync: () => Promise<void>;
+  onSignIn: () => void;
+}
+
+/** Why the notes are not on the server now, how many wait for it, and a way to keep a copy. */
+function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
+  const copy = useCopy(store, t, sync);
+  const waiting = store.waiting();
+  return (
+    <p class="status" role="status">
+      {store.notSaved
+        ? t.notSaved
+        : state === "offline"
+          ? t.offline
+          : state === "failed"
+            ? t.syncFailed
+            : state === "refused"
+              ? t.refused
+              : state === "update"
+                ? t.update
+                : t.signedOut}
+      {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
+      {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
+      {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}
+      {copy.result && ` ${copy.result.text}`}
+    </p>
   );
 }
 
