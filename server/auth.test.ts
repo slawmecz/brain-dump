@@ -62,6 +62,42 @@ describe("sign-in", () => {
     expect(res.status).toBe(403);
   });
 
+  it("uses up a link that someone who has an account opens", async () => {
+    const t = testApp();
+    await signUp(t);
+    await addInvite("code-1", t.clock.now);
+    const anna = await new Browser(t).call("/login", {
+      credential: "google:anna@example.com",
+      invite: "code-1",
+    });
+    expect(anna.status).toBe(200);
+    const stranger = await new Browser(t).call("/login", {
+      credential: "google:ben@example.com",
+      invite: "code-1",
+    });
+    expect(stranger.status).toBe(403);
+  });
+
+  it("leaves the link open when the account could not be made", async () => {
+    const t = testApp();
+    await addInvite("code-1", t.clock.now);
+    const db = env.DB;
+    let failed = false;
+    t.bindings.DB = new Proxy(db, {
+      get(target, key) {
+        if (key === "batch" && !failed) {
+          failed = true;
+          return () => Promise.reject(new Error("D1_ERROR: database or disk is full"));
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const login = { credential: "google:anna@example.com", invite: "code-1" };
+    expect((await new Browser(t).call("/login", login)).status).toBe(500);
+    expect((await new Browser(t).call("/login", login)).status).toBe(200);
+  });
+
   it("keeps an invite for one address to that address", async () => {
     const t = testApp();
     await addInvite("code-1", t.clock.now, "anna@example.com");

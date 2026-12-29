@@ -128,8 +128,9 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
 
 ## Security and privacy
 
-- New accounts need an invite. Google ID tokens are checked on the server, and the session is an
-  HttpOnly `__Host-` cookie whose hash is all the server keeps.
+- New accounts need an invite. The first account that opens a link uses it up, also one that
+  exists already, so a link can't be passed on. Google ID tokens are checked on the server, and
+  the session is an HttpOnly `__Host-` cookie whose hash is all the server keeps.
 - Writes are accepted only as JSON from the site's own origin.
 - One account may save 3,000 new versions of notes and 200 layouts a day (UTC) and keep 20
   million characters in all ([server/allowance.ts](server/allowance.ts)), so it can't use up

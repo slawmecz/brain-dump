@@ -255,28 +255,34 @@ export function createApp(deps: Deps) {
     const find = () => db.prepare(`${ACCOUNT} WHERE email = ?`).bind(email).first<Account>();
 
     let account = await find();
-    if (!account && body.invite) {
-      // Using up the invite is one statement, so a link can't make two accounts.
-      const invite = await db
+    if (body.invite) {
+      // The first account that opens a link uses it up, a known one too, so that it can't be
+      // passed on. A new account is made in the same batch, so a failure leaves the link open.
+      const hash = await sha256(body.invite);
+      const use = db
         .prepare(
-          `UPDATE invites SET used = ?1
-           WHERE hash = ?2 AND used IS NULL AND created > ?3 AND (email IS NULL OR email = ?4)
-           RETURNING hash`,
+          `UPDATE invites SET used = ?1, used_by = ?5
+           WHERE hash = ?2 AND used IS NULL AND created > ?3 AND (email IS NULL OR email = ?4)`,
         )
-        .bind(time, await sha256(body.invite), time - INVITE_DAYS * DAY, email)
-        .first<{ hash: string }>();
-      if (invite) {
+        .bind(time, hash, time - INVITE_DAYS * DAY, email, account?.id ?? null);
+      if (account) await use.run();
+      else {
+        // used_by is still empty only on the invite this batch has just used.
+        const fresh = `SELECT 1 FROM invites WHERE hash = ?4 AND used = ?3 AND used_by IS NULL`;
         await db.batch([
+          use,
           db
             .prepare(
-              `INSERT INTO users (email, name, created) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+              `INSERT INTO users (email, name, created) SELECT ?1, ?2, ?3 WHERE EXISTS (${fresh})
+               ON CONFLICT DO NOTHING`,
             )
-            .bind(email, profile.name, time),
+            .bind(email, profile.name, time, hash),
           db
             .prepare(
-              `UPDATE invites SET used_by = (SELECT id FROM users WHERE email = ?) WHERE hash = ?`,
+              `UPDATE invites SET used_by = (SELECT id FROM users WHERE email = ?1)
+               WHERE hash = ?2 AND used = ?3 AND used_by IS NULL`,
             )
-            .bind(email, invite.hash),
+            .bind(email, hash, time),
         ]);
         account = await find();
       }
