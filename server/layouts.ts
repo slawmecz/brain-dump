@@ -1,4 +1,4 @@
-import { hiddenParts, type Layout } from "../src/core/layout";
+import { hiddenParts, inPart, type Layout } from "../src/core/layout";
 
 export async function layoutVersion(
   db: D1Database,
@@ -108,13 +108,15 @@ export async function layoutsBefore(
 export interface Hidden {
   /** The tab's title. */
   page: string;
+  /** The section's title, when only a section of a project, or one of its columns, was hidden. */
+  section?: string;
   /** The column's label, when only a column was hidden. */
   column?: string;
   /** Cells with text in it, which stay stored. */
   notes: number;
 }
 
-/** Tabs and columns `after` no longer shows that hold notes, so the owner can be told. */
+/** Parts `after` no longer shows that hold notes, so the owner can be told. */
 export async function hiddenNotes(
   db: D1Database,
   user: number,
@@ -123,31 +125,45 @@ export async function hiddenNotes(
 ): Promise<Hidden[]> {
   const parts = before ? hiddenParts(before, after) : [];
   if (!parts.length) return [];
-  // One count per tab and column. A ledger keeps a field's money in columns like "2027-03:in".
-  const pages = [...new Set(parts.map((part) => part.split("/")[0]))];
-  const counts = await db.batch<{ col: string; n: number }>(
+  // One count per tab, by column and by what comes before "/" in the row: a project's section.
+  const pages = [...new Set(parts.map((part) => part.page))];
+  const counts = await db.batch<{ section: string; col: string; n: number }>(
     pages.map((page) =>
       db
         .prepare(
-          `SELECT col, count(*) AS n FROM cells
+          `SELECT substr(row, 1, instr(row, '/')) AS section, col, count(*) AS n FROM cells
            WHERE user = ? AND page = ? AND value <> ''
-           GROUP BY col`,
+           GROUP BY section, col`,
         )
         .bind(user, page),
     ),
   );
   return parts.flatMap((part) => {
-    const [id, col] = part.split("/");
-    const notes = counts[pages.indexOf(id)].results
-      .filter((c) => col === undefined || c.col === col || c.col.endsWith(`:${col}`))
+    const notes = counts[pages.indexOf(part.page)].results
+      .filter((c) => inPart(part, c.section, c.col))
       .reduce((sum, c) => sum + c.n, 0);
     if (!notes) return [];
-    const page = before!.pages.find((p) => p.id === id)!;
-    if (col === undefined) return [{ page: page.title, notes }];
+    const page = before!.pages.find((p) => p.id === part.page)!;
+    if (page.kind === "project") {
+      const section = page.sections.find((s) =>
+        part.journal ? s.kind === "journal" : s.id === part.section,
+      );
+      const field = section?.fields?.find((f) => f.id === part.column);
+      return [
+        {
+          page: page.title,
+          ...(section && (part.section || field) ? { section: section.title } : {}),
+          ...(part.column ? { column: field?.label ?? part.column } : {}),
+          notes,
+        },
+      ];
+    }
+    if (!part.column) return [{ page: page.title, notes }];
     const fields = [
       ...("fields" in page ? page.fields : []),
       ...(page.kind === "list" ? (page.monthFields ?? []) : []),
     ];
-    return [{ page: page.title, column: fields.find((f) => f.id === col)?.label ?? col, notes }];
+    const column = fields.find((f) => f.id === part.column)?.label ?? part.column;
+    return [{ page: page.title, column, notes }];
   });
 }

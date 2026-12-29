@@ -251,6 +251,30 @@ describe("sync", () => {
     });
     expect(res.status).toBe(426);
   });
+
+  it("asks the first app to update before it takes a notebook of projects", async () => {
+    const t = testApp();
+    const { laptop, phone, user, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const projects = {
+      v: 1,
+      lang: "en",
+      fontSize: 20,
+      pages: [{ id: "desk", kind: "desk", title: "Today" }],
+    };
+    expect(await laptop.json("/layout", { base: 0, layout: projects })).toEqual({ version: 1 });
+    const first = await phone.call("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 0,
+      cells: [cell("bought milk", now)],
+      now,
+    });
+    expect(first.status).toBe(426);
+    expect(await env.DB.prepare(`SELECT count(*) AS n FROM cells`).first("n")).toBe(0);
+    expect((await sync(phone, { app: 2 })).layout).toEqual({ version: 1, data: projects });
+  });
 });
 
 describe("layout", () => {

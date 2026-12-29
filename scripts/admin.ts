@@ -53,7 +53,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { dayKey } from "../src/core/dates.ts";
-import { checkLayout, hiddenParts, type Layout } from "../src/core/layout.ts";
+import { checkLayout, hiddenParts, inPart, type Layout, type Part } from "../src/core/layout.ts";
 import * as v from "valibot";
 import { buildExport, type ExportCell, type ExportData } from "../src/export/build.ts";
 import { unzip } from "../src/export/zip.ts";
@@ -205,18 +205,25 @@ function currentLayout(user: Row): { version: number; layout: Layout | null } {
   };
 }
 
-/** How many filled cells a page, or a column of it ("page/column"), holds. */
-function notesIn(user: Row, part: string): number {
-  const [page, column] = part.split("/");
-  const inColumn = column
-    ? ` AND (col = ${quote(column)} OR col GLOB ${quote(`*:${column}`)})`
-    : "";
-  const [{ n }] = sql(
-    `SELECT count(*) AS n FROM cells
-     WHERE user = ${user.id} AND page = ${quote(page)} AND value <> ''${inColumn}`,
+/** How many filled cells a part of a page holds. */
+function notesIn(user: Row, part: Part): number {
+  const rows = sql(
+    `SELECT substr(row, 1, instr(row, '/')) AS section, col, count(*) AS n FROM cells
+     WHERE user = ${user.id} AND page = ${quote(part.page)} AND value <> ''
+     GROUP BY section, col`,
   ).results;
-  return Number(n);
+  return rows
+    .filter((r) => inPart(part, String(r.section), String(r.col)))
+    .reduce((sum, r) => sum + Number(r.n), 0);
 }
+
+/** A part as the setlayout command prints it: "page", "page/column" or "page, section s". */
+const partName = (part: Part) =>
+  part.column
+    ? `${part.page}/${part.column}`
+    : part.section
+      ? `${part.page}, section ${part.section}`
+      : part.page;
 
 type Starter = { id: string; name: string; group?: string; show?: string };
 
@@ -686,7 +693,7 @@ async function run() {
       const withNotes = hidden.filter((part) => notesIn(user, part) > 0);
       if (withNotes.length && !sure) {
         console.log("These would be hidden, although they hold notes (which stay stored):");
-        for (const part of withNotes) console.log(`  ${part}`);
+        for (const part of withNotes) console.log(`  ${partName(part)}`);
         console.log("Add --yes to save it anyway.");
         process.exitCode = 1;
         break;

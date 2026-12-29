@@ -308,6 +308,10 @@ export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
         return [table(ledgerTable(page, sheet, lang, today, words))];
       case "list":
         return [table(listTable(page, sheet, lang, words))];
+      case "desk":
+      case "project":
+        // No tables of their own yet: their notes go to the list of notes not shown.
+        return [];
     }
   });
 }
@@ -356,5 +360,8 @@ function showsOn(page: Page, sheet: Sheet): (row: string, col: string, value: st
         return ids.has(col) && monthOf(row.slice(0, at)) !== null;
       };
     }
+    case "desk":
+    case "project":
+      return () => false;
   }
 }

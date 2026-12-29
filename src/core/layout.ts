@@ -48,14 +48,44 @@ const Total = v.strictObject({
   running: v.optional(v.boolean()),
 });
 
+const Title = v.pipe(v.string(), v.minLength(1), v.maxLength(40));
+
 const base = {
   id: Id,
-  title: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  title: Title,
   note: v.optional(v.pipe(v.string(), v.maxLength(500))),
 };
 
 const Fields = list(Field, 30);
 const Groups = list(Group, 100);
+
+/** A journal's column: a line a day holds one of each, like hours and text. */
+const JournalField = v.strictObject({
+  id: Id,
+  label: Label,
+  type: v.picklist(["text", "number"]),
+  unit: v.optional(v.pipe(v.string(), v.maxLength(10))),
+  /** Shown for the month next to the journal's name. */
+  total: v.optional(v.picklist(["sum", "avg"])),
+});
+
+const sectionShape = {
+  title: Title,
+  /** "journal": a line a day, with its columns; "notes": entries, each a title and a text. */
+  kind: v.picklist(["journal", "notes"]),
+  /** What an entry should hold, shown where a new one is added. */
+  hint: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  fields: v.optional(list(JournalField, 4)),
+};
+
+const Section = v.strictObject({ id: Id, ...sectionShape, hidden: v.optional(v.literal(true)) });
+
+/** A project template of the account's own, copied into each project made from it. */
+const Template = v.strictObject({
+  id: Id,
+  title: Title,
+  sections: v.pipe(list(v.strictObject(sectionShape), 12), v.minLength(1)),
+});
 
 const Page = v.variant("kind", [
   v.strictObject({ ...base, kind: v.literal("days"), fields: Fields }),
@@ -82,6 +112,15 @@ const Page = v.variant("kind", [
     monthly: v.optional(v.boolean()),
     monthFields: v.optional(Fields),
   }),
+  // The first tab of a notebook of projects: today and the to-do list.
+  v.strictObject({ ...base, kind: v.literal("desk") }),
+  // One page with sections. The note is the line under its title.
+  v.strictObject({
+    ...base,
+    kind: v.literal("project"),
+    hidden: v.optional(v.literal(true)),
+    sections: v.pipe(list(Section, 12), v.minLength(1)),
+  }),
 ]);
 
 const LayoutSchema = v.strictObject({
@@ -89,6 +128,7 @@ const LayoutSchema = v.strictObject({
   lang: v.picklist(["pl", "en"]),
   fontSize: v.pipe(v.number(), v.minValue(16), v.maxValue(40)),
   pages: v.pipe(list(Page, 60), v.minLength(1)),
+  templates: v.optional(list(Template, 12)),
 });
 
 export type Layout = v.InferOutput<typeof LayoutSchema>;
@@ -98,16 +138,23 @@ export type Summary = v.InferOutput<typeof Summary>;
 export type Stat = v.InferOutput<typeof Stat>;
 export type Total = v.InferOutput<typeof Total>;
 export type Group = v.InferOutput<typeof Group>;
+export type Section = v.InferOutput<typeof Section>;
+export type JournalField = v.InferOutput<typeof JournalField>;
+export type Template = v.InferOutput<typeof Template>;
 export type PageOf<K extends Page["kind"]> = Extract<Page, { kind: K }>;
 
 /** Names a formula may use besides the page's own column ids. */
-const CONTEXT: Record<Page["kind"], string[]> = {
+const CONTEXT: Record<"days" | "months" | "list", string[]> = {
   days: ["day", "days", "month", "year"],
   months: ["month", "year"],
-  items: [],
-  ledger: [],
   list: ["nr", "gap"],
 };
+
+/** A notebook of projects starts with its desk; one of tables never has one. */
+export const hasDesk = (layout: Layout) => layout.pages[0].kind === "desk";
+
+/** The oldest app that can show the layout: the desk and projects came with the second. */
+export const appFor = (layout: Layout) => (hasDesk(layout) ? 2 : 1);
 
 function duplicates(ids: string[]): string[] {
   const seen = new Set<string>();
@@ -175,6 +222,58 @@ function checkPage(page: Page, errors: string[]) {
       }
       if (page.monthFields) checkFields(page.monthFields, [], `${where} month fields`, errors);
       break;
+    case "desk":
+      break;
+    case "project":
+      for (const id of duplicates(page.sections.map((s) => s.id))) {
+        errors.push(`${where}: section id "${id}" is used twice`);
+      }
+      checkSections(page.sections, where, errors);
+      break;
+  }
+}
+
+function checkSections(sections: Omit<Section, "id">[], where: string, errors: string[]) {
+  if (sections.filter((s) => s.kind === "journal").length > 1) {
+    errors.push(`${where}: a project has one journal at most`);
+  }
+  for (const section of sections) {
+    const at = `${where}, section "${section.title}"`;
+    const fields = section.fields ?? [];
+    if (section.kind === "notes" && section.fields) {
+      errors.push(`${at}: only a journal has columns`);
+    }
+    if (section.kind === "journal" && !fields.length) {
+      errors.push(`${at}: a journal needs one to four columns`);
+    }
+    for (const id of duplicates(fields.map((f) => f.id))) {
+      errors.push(`${at}: column id "${id}" is used twice`);
+    }
+    for (const field of fields) {
+      if (field.total && field.type !== "number") {
+        errors.push(`${at}, column "${field.id}": only numbers have a total`);
+      }
+    }
+  }
+}
+
+/** A notebook holds tables, or a desk and projects; templates belong to the second. */
+function checkNotebook(layout: Layout, errors: string[]) {
+  const desks = layout.pages.filter((p) => p.kind === "desk").length;
+  const projects = layout.pages.filter((p) => p.kind === "project").length;
+  if (!desks && !projects) {
+    if (layout.templates) errors.push("templates belong to a notebook of projects");
+    return;
+  }
+  if (desks + projects < layout.pages.length) {
+    errors.push("a notebook holds tables, or a desk and projects, not both");
+  }
+  if (desks !== 1 || !hasDesk(layout)) errors.push("a notebook of projects starts with its desk");
+  for (const id of duplicates((layout.templates ?? []).map((t) => t.id))) {
+    errors.push(`template id "${id}" is used twice`);
+  }
+  for (const template of layout.templates ?? []) {
+    checkSections(template.sections, `template "${template.id}"`, errors);
   }
 }
 
@@ -201,28 +300,74 @@ export function checkLayout(input: unknown): Checked {
     errors.push(`page id "${id}" is used twice`);
   }
   for (const page of layout.pages) checkPage(page, errors);
+  checkNotebook(layout, errors);
   return errors.length ? { ok: false, errors } : { ok: true, layout };
 }
 
 /**
- * Pages and columns of `before` that `after` no longer shows, as "page" or "page/column".
- * What was typed there stays stored; this is what to look at before replacing a layout.
+ * A part of a page that holds notes: the whole page, a column, or a section of a project. A
+ * section's entries are the rows "<section>/<entry>"; the journal's lines are the dated rows.
  */
-export function hiddenParts(before: Layout, after: Layout): string[] {
+export interface Part {
+  page: string;
+  column?: string;
+  section?: string;
+  /** The column or section belongs to a project's journal. */
+  journal?: true;
+}
+
+/** Whether a cell of the part's page is in the part. A ledger's columns are "2027-03:in". */
+export function inPart(part: Part, row: string, col: string): boolean {
+  if (part.journal && row.includes("/")) return false;
+  if (part.column) return col === part.column || col.endsWith(`:${part.column}`);
+  if (part.section && !part.journal) return row.startsWith(`${part.section}/`);
+  return true;
+}
+
+const shown = (page: Page | undefined) =>
+  page && !(page.kind === "project" && page.hidden) ? page : undefined;
+
+/** The journal a project shows. Its lines are the page's dated rows, whatever its id. */
+const journalOf = (page: PageOf<"project">) =>
+  page.sections.find((s) => s.kind === "journal" && !s.hidden);
+
+/**
+ * The parts of `before` that `after` no longer shows. What was typed there stays stored; this
+ * is what to look at before replacing a layout.
+ */
+export function hiddenParts(before: Layout, after: Layout): Part[] {
   const columns = (page: Page) =>
     [
       ...("fields" in page ? page.fields : []),
       ...(page.kind === "list" ? (page.monthFields ?? []) : []),
     ].map((f) => f.id);
-  const out: string[] = [];
+  const out: Part[] = [];
   for (const page of before.pages) {
-    const next = after.pages.find((p) => p.id === page.id);
+    if (!shown(page)) continue;
+    const next = shown(after.pages.find((p) => p.id === page.id));
     if (next?.kind !== page.kind) {
-      out.push(page.id);
-      continue;
+      out.push({ page: page.id });
+    } else if (page.kind === "project" && next.kind === "project") {
+      for (const section of page.sections) {
+        if (section.hidden || section.kind !== "notes") continue;
+        const now = next.sections.find((s) => s.id === section.id && !s.hidden);
+        if (now?.kind !== "notes") out.push({ page: page.id, section: section.id });
+      }
+      const was = journalOf(page);
+      const is = journalOf(next);
+      if (was && !is) out.push({ page: page.id, section: was.id, journal: true });
+      else if (was && is) {
+        const kept = new Set(is.fields?.map((f) => f.id));
+        for (const field of was.fields ?? []) {
+          if (!kept.has(field.id)) out.push({ page: page.id, column: field.id, journal: true });
+        }
+      }
+    } else {
+      const kept = new Set(columns(next));
+      for (const id of new Set(columns(page))) {
+        if (!kept.has(id)) out.push({ page: page.id, column: id });
+      }
     }
-    const kept = new Set(columns(next));
-    for (const id of new Set(columns(page))) if (!kept.has(id)) out.push(`${page.id}/${id}`);
   }
   return out;
 }

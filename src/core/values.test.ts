@@ -45,6 +45,14 @@ describe("parseNumber", () => {
     expect(parseNumber("5,800")).toBe(5.8);
   });
 
+  it("reads a comma before one or two last digits as a decimal mark in English too", () => {
+    expect(parseNumber("81,4", "en")).toBe(81.4);
+    expect(parseNumber("12,50 kg", "en")).toBe(12.5);
+    expect(parseNumber("1,234", "en")).toBe(1234);
+    expect(parseNumber("1,234,56", "en")).toBe(123456);
+    expect(parseNumber("81,4")).toBe(81.4);
+  });
+
   it("adds up amounts after a comma and a space, or a semicolon", () => {
     expect(parseNumber("700, 1 500")).toBe(2200);
     expect(parseNumber("700; 1500")).toBe(2200);

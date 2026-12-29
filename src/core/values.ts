@@ -4,7 +4,8 @@ const LOCALE: Record<Lang, string> = { pl: "pl-PL", en: "en-GB" };
 
 function parsePlain(text: string, lang: Lang): number | null {
   let s = text;
-  if (lang === "en") s = s.replace(/,/g, "");
+  // In English "81,4" is still 81.4: a comma before one or two last digits is a decimal mark.
+  if (lang === "en") s = /^\d+,\d{1,2}$/.test(s) ? s.replace(",", ".") : s.replace(/,/g, "");
   else if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
   if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
@@ -44,8 +45,9 @@ function parseOne(text: string, lang: Lang): number | null {
 /**
  * Reads a number the way people write it by hand: "4", "4,5", "1 500", "5.800",
  * "700+1500" or "700, 1 500" (a sum), "2x", "5 h", "-20". Hours may be written as "4:30".
- * In Polish the comma is the decimal mark; in English it separates thousands. A comma
- * followed by a space, or a semicolon, separates amounts in both.
+ * In Polish the comma is the decimal mark; in English it separates thousands, unless one or
+ * two digits end the number ("81,4"). A comma followed by a space, or a semicolon, separates
+ * amounts in both.
  */
 export function parseNumber(text: string, lang: Lang = "pl"): number | null {
   const parts = text.split(/;|,(?=\s)|\n/).filter((part) => part.trim());

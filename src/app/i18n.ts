@@ -1,4 +1,5 @@
 import type { Lang } from "../core/dates";
+import type { Hidden } from "./Assistant";
 
 const pl = {
   appName: "Brain Dump",
@@ -76,8 +77,14 @@ const pl = {
   historyOffline: "Historia działa tylko z internetem. Notatki zapisują się jak zwykle.",
   historyFailed: "Nie udało się wczytać historii. Spróbuj za chwilę.",
   changedLayout: "Zmieniłem układ tabel.",
-  hiddenNotes: (page: string, column: string | undefined, notes: number) =>
-    `${column ? `Ukryto kolumnę »${column}« w zakładce »${page}«` : `Ukryto zakładkę »${page}«`} (liczba wpisów: ${notes}). Wpisy zostają zapisane i wrócą, gdy cofniesz tę zmianę.`,
+  hiddenNotes: ({ page, section, column, notes }: Hidden) => {
+    const what = column
+      ? `Ukryto kolumnę »${column}« w ${section ? `sekcji »${section}«` : `zakładce »${page}«`}`
+      : section
+        ? `Ukryto sekcję »${section}« w projekcie »${page}«`
+        : `Ukryto zakładkę »${page}«`;
+    return `${what} (liczba wpisów: ${notes}). Wpisy zostają zapisane i wrócą, gdy cofniesz tę zmianę.`;
+  },
   undoChange: "Cofnij tę zmianę",
   undone: "Cofnięto tę zmianę. Obie wersje są zapisane w historii.",
   undoMoved:
@@ -168,8 +175,14 @@ const en: typeof pl = {
   historyOffline: "The history needs the internet. Notes save as usual.",
   historyFailed: "Could not load the history. Try again in a moment.",
   changedLayout: "I changed the layout of the tables.",
-  hiddenNotes: (page: string, column: string | undefined, notes: number) =>
-    `${column ? `The column »${column}« in »${page}«` : `The tab »${page}«`} is hidden now (${notes} ${notes === 1 ? "entry" : "entries"}). Nothing was deleted: the entries come back when you undo this change.`,
+  hiddenNotes: ({ page, section, column, notes }: Hidden) => {
+    const what = column
+      ? `The column »${column}« in »${section ?? page}«`
+      : section
+        ? `The section »${section}« of »${page}«`
+        : `The tab »${page}«`;
+    return `${what} is hidden now (${notes} ${notes === 1 ? "entry" : "entries"}). Nothing was deleted: the entries come back when you undo this change.`;
+  },
   undoChange: "Undo this change",
   undone: "This change was undone. Both versions are kept in the history.",
   undoMoved:

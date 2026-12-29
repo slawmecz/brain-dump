@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
-import { checkLayout } from "../src/core/layout";
+import { appFor, checkLayout } from "../src/core/layout";
 import { NOTE_LIMIT } from "../src/core/sheet";
 import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
@@ -314,10 +314,16 @@ export function createApp(deps: Deps) {
   app.post("/sync", signedIn, async (c) => {
     const body = await read(c, Sync);
     if (!body) return c.json({ error: "bad request" }, 400);
-    if ((body.app ?? 0) < OLDEST_APP) return c.json({ error: "update" }, 426);
+    const client = body.app ?? 0;
+    if (client < OLDEST_APP) return c.json({ error: "update" }, 426);
     const account = c.get("account");
     // The device still holds notes of another account: they must not end up in this one.
     if (body.user !== account.id) return c.json({ error: "other account" }, 409);
+    // An app too old for the account's layout (the first can't draw projects) updates first.
+    if (body.layoutVersion !== account.layout) {
+      const layout = await layoutVersion(c.env.DB, account.id, account.layout);
+      if (layout && appFor(layout) > client) return c.json({ error: "update" }, 426);
+    }
     // Correct for a device clock that is off, using the time the device says it sent this.
     const time = now();
     const skew = body.now === undefined ? 0 : time - body.now;

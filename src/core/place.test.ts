@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Layout } from "./layout";
+import type { Layout, PageOf } from "./layout";
 import { cellPlace, dayText, layoutChanges, momentText, monthText, sameLayout } from "./place";
 import { Sheet } from "./sheet";
 
@@ -52,6 +52,39 @@ const layout: Layout = {
 const changed = (edit: (copy: Layout) => void) => {
   const copy = structuredClone(layout);
   edit(copy);
+  return copy;
+};
+
+const notebook: Layout = {
+  v: 1,
+  lang: "pl",
+  fontSize: 20,
+  pages: [
+    { id: "desk", kind: "desk", title: "Dziś" },
+    {
+      id: "gym",
+      kind: "project",
+      title: "Sport",
+      sections: [
+        {
+          id: "log",
+          title: "Treningi",
+          kind: "journal",
+          fields: [
+            { id: "training", label: "Trening", type: "text" },
+            { id: "weight", label: "Waga", type: "number", unit: "kg", total: "avg" },
+          ],
+        },
+        { id: "records", title: "Rekordy", kind: "notes" },
+      ],
+    },
+  ],
+};
+
+/** A copy of the notebook with its project changed. */
+const withGym = (edit: (gym: PageOf<"project">) => void) => {
+  const copy = structuredClone(notebook);
+  edit(copy.pages[1] as PageOf<"project">);
   return copy;
 };
 
@@ -115,6 +148,21 @@ describe("cellPlace", () => {
     expect(place("gone", "2027-01-12", "x")).toBe("gone · 2027-01-12 · x");
     expect(place("log", "2027-01-12", "old")).toBe("Dziennik · 12 stycznia 2027 · old");
     expect(cellPlace(null, sheet, { page: "log", row: "r", col: "c" }, "pl")).toBe("log · r · c");
+  });
+
+  it("names tasks by their text, and a project's days and entries by their section", () => {
+    const notes = new Sheet();
+    notes.set("desk", "t1", "task", "Napisać rozdział o metodach i wysłać go");
+    notes.set("gym", "records/r1", "title", "Wyciskanie 80 kg");
+    const at = (page: string, row: string, col: string, lang: "pl" | "en" = "pl") =>
+      cellPlace(notebook, notes, { page, row, col }, lang);
+    expect(at("desk", "t1", "done")).toBe("Dziś · Napisać rozdział o metodach i… · zrobione");
+    expect(at("desk", "t2", "now", "en")).toBe("Dziś · task · now");
+    expect(at("gym", "2027-01-05", "weight")).toBe("Sport · Treningi · 5 stycznia 2027 · Waga");
+    expect(at("gym", "2027-01-05", "run", "en")).toBe("Sport · Treningi · 5 January 2027 · run");
+    expect(at("gym", "records/r1", "text")).toBe("Sport · Rekordy · Wyciskanie 80 kg · tekst");
+    expect(at("gym", "records/r2", "title")).toBe("Sport · Rekordy · wpis · tytuł");
+    expect(at("gym", "old/r1", "title", "en")).toBe("Sport · old · entry · title");
   });
 });
 
@@ -218,6 +266,61 @@ describe("layoutChanges", () => {
     });
     expect(layoutChanges(twice, structuredClone(twice), "pl")).toEqual([
       "Zapisano układ bez zmian",
+    ]);
+  });
+
+  it("describes sections that were added, renamed, hidden, shown and moved", () => {
+    const after = withGym((gym) => {
+      gym.sections[0].title = "Dziennik";
+      gym.sections[1].hidden = true;
+      gym.sections.push({ id: "plan", title: "Plan", kind: "notes" });
+    });
+    expect(layoutChanges(notebook, after, "pl")).toEqual([
+      "Dodano sekcję »Plan« w projekcie »Sport«",
+      "Zmieniono nazwę sekcji »Treningi« na »Dziennik« w projekcie »Sport«",
+      "Ukryto sekcję »Rekordy« w projekcie »Sport«",
+    ]);
+    expect(layoutChanges(after, notebook, "en")).toEqual([
+      "Renamed the section »Dziennik« to »Treningi« in »Sport«",
+      "Showed the section »Rekordy« in »Sport« again",
+      "Hid the section »Plan« in »Sport«",
+    ]);
+    const moved = withGym((gym) => gym.sections.reverse());
+    expect(layoutChanges(notebook, moved, "pl")).toEqual([
+      "Zmieniono kolejność sekcji w projekcie »Sport«",
+    ]);
+  });
+
+  it("describes a journal's columns and a project's settings", () => {
+    const after = withGym((gym) => {
+      gym.note = "Cel: 80 kg";
+      gym.sections[0].fields = [
+        { id: "training", label: "Co ćwiczyłem", type: "text" },
+        { id: "run", label: "Bieg", type: "number", unit: "km", total: "sum" },
+      ];
+    });
+    expect(layoutChanges(notebook, after, "pl")).toEqual([
+      "Zmieniono nazwę kolumny »Trening« na »Co ćwiczyłem« w zakładce »Sport«",
+      "Dodano kolumnę »Bieg« w zakładce »Sport«",
+      "Ukryto kolumnę »Waga« w zakładce »Sport«",
+      "Zmieniono ustawienia zakładki »Sport«",
+    ]);
+    const pounds = withGym((gym) => (gym.sections[0].fields![1].unit = "lb"));
+    expect(layoutChanges(notebook, pounds, "en")).toEqual(["Changed the settings of »Sport«"]);
+  });
+
+  it("describes hidden and shown projects, and changed templates", () => {
+    const after = withGym((gym) => (gym.hidden = true));
+    after.templates = [
+      { id: "run", title: "Bieganie", sections: [{ title: "Biegi", kind: "notes" }] },
+    ];
+    expect(layoutChanges(notebook, after, "pl")).toEqual([
+      "Ukryto zakładkę »Sport«",
+      "Zmieniono szablony projektów",
+    ]);
+    expect(layoutChanges(after, notebook, "en")).toEqual([
+      "Showed the tab »Sport« again",
+      "Changed the project templates",
     ]);
   });
 });

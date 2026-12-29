@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import * as v from "valibot";
-import { checkLayout, type Layout } from "../src/core/layout";
+import { checkLayout, hasDesk, type Layout } from "../src/core/layout";
 import { applyPatch, PatchError, type PatchOp } from "../src/core/patch";
 import { mostCost, usedBy, type Budget, type Used } from "./budget";
 import { hiddenNotes, saveLayout, undoTarget, type Hidden } from "./layouts";
@@ -152,7 +152,10 @@ export interface Answer {
 const hiddenText = (hidden: Hidden[]) =>
   "Hidden now, with their entries kept: " +
   hidden
-    .map((h) => `${h.page}${h.column ? `, column ${h.column}` : ""} (${h.notes} entries)`)
+    .map((h) => {
+      const where = [h.page, h.section && `section ${h.section}`, h.column && `column ${h.column}`];
+      return `${where.filter(Boolean).join(", ")} (${h.notes} entries)`;
+    })
     .join("; ") +
   ".";
 
@@ -260,6 +263,13 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   async function save(next: unknown, done: string, restores: number | null) {
     const checked = checkLayout(next);
     if (!checked.ok) return [`Not saved. Mistakes:\n${checked.errors.join("\n")}`, true] as const;
+    // What a notebook holds is chosen when it is made: tables stay tables, projects projects.
+    if (layout && hasDesk(layout) !== hasDesk(checked.layout)) {
+      return [
+        "Not saved: a notebook of tables can't become one of projects, or back.",
+        true,
+      ] as const;
+    }
     const saved = await saveLayout(db, user, version, checked.layout, now(), restores);
     if (saved === null) {
       return [

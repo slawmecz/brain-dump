@@ -328,6 +328,76 @@ describe("assistant", () => {
     ]);
   });
 
+  it("counts the notes of a project's hidden sections and journal columns", async () => {
+    const { browser, user } = await setup([]);
+    const desk = { id: "desk", kind: "desk" as const, title: "Dziś" };
+    const log = {
+      id: "log",
+      title: "Dziennik",
+      kind: "journal" as const,
+      fields: [
+        { id: "hours", label: "Godziny", type: "number" as const },
+        { id: "text", label: "Co zrobiłem", type: "text" as const },
+      ],
+    };
+    const found = { id: "found", title: "Wyniki", kind: "notes" as const };
+    const work = { id: "work", kind: "project" as const, title: "Praca", sections: [log, found] };
+    const before: Layout = { v: 1, lang: "pl", fontSize: 20, pages: [desk, work] };
+    const withSections = (...sections: (typeof log | typeof found)[]): Layout => ({
+      ...before,
+      pages: [desk, { ...work, sections }],
+    });
+    const cell = (row: string, col: string, value: string) => ({
+      page: "work",
+      row,
+      col,
+      value,
+      at: 1,
+    });
+    await browser.json("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [
+        cell("2027-01-04", "hours", "3"),
+        cell("2027-01-04", "text", "Wstęp"),
+        cell("2027-01-05", "text", "Metody"),
+        cell("found/f1", "title", "Wynik A"),
+        cell("found/f1", "text", "Lepiej o 2 dB"),
+      ],
+    });
+    const notes = (after: Layout) => hiddenNotes(env.DB, user.id, before, after);
+    // An entry's text is not a line of the journal, though its column has the same id.
+    expect(await notes(withSections({ ...log, fields: log.fields.slice(0, 1) }, found))).toEqual([
+      { page: "Praca", section: "Dziennik", column: "Co zrobiłem", notes: 2 },
+    ]);
+    expect(await notes(withSections(log, { ...found, hidden: true } as typeof found))).toEqual([
+      { page: "Praca", section: "Wyniki", notes: 2 },
+    ]);
+    expect(await notes(withSections(found))).toEqual([
+      { page: "Praca", section: "Dziennik", notes: 3 },
+    ]);
+  });
+
+  it("keeps a notebook of tables one of tables", async () => {
+    const { ask, claude, current } = await setup([
+      change(op("replace", "/pages", [{ id: "desk", kind: "desk", title: "Dziś" }])),
+      text("Tego nie mogę zrobić."),
+    ]);
+    expect(await (await ask("Zrób z tego projekty")).json()).toEqual({
+      reply: "Tego nie mogę zrobić.",
+      changed: false,
+    });
+    expect(results(claude.requests[1])).toMatchObject([
+      {
+        is_error: true,
+        content: "Not saved: a notebook of tables can't become one of projects, or back.",
+      },
+    ]);
+    expect((await current()).version).toBe(1);
+  });
+
   it("does not save over a change made meanwhile on another device", async () => {
     const { ask, claude, browser, current } = await setup([]);
     claude.steps.push(async () => {
