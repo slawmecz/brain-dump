@@ -6,6 +6,7 @@ import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { checkLayout } from "../src/core/layout";
 import { NOTE_LIMIT } from "../src/core/sheet";
+import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
@@ -113,6 +114,15 @@ async function read<S extends v.GenericSchema>(c: Context, schema: S) {
   return parsed.success ? parsed.output : null;
 }
 
+/** Lets `work` run to its end on the platform even when the browser goes away first. */
+function keepGoing(c: Context, work: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(work.catch(() => undefined));
+  } catch {
+    // Called without the platform's context, as in the tests: the request waits for it anyway.
+  }
+}
+
 /** A whole number from the address, `missing` when it isn't there, null when it isn't one. */
 function whole(text: string | undefined, missing: number): number | null {
   if (text === undefined) return missing;
@@ -177,7 +187,7 @@ export function createApp(deps: Deps) {
     const hash = await sha256(token);
     const time = now();
     const row = await c.env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.seq, u.layout, s.expires
+      `SELECT u.id, u.email, u.name, u.seq, u.layout, u.stored, s.expires
        FROM sessions AS s JOIN users AS u ON u.id = s.user
        WHERE s.hash = ? AND s.expires > ?`,
     )
@@ -194,6 +204,15 @@ export function createApp(deps: Deps) {
     }
     const { expires: _, ...account } = row;
     return account;
+  }
+
+  /** The answer when the account may not save another layout now, or null. */
+  async function overLimit(c: Context<AppEnv>, account: Account) {
+    if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+    if (!(await takeLayout(c.env.DB, account.id, now()))) {
+      return c.json({ error: "allowance" }, 429);
+    }
+    return null;
   }
 
   const signedIn = createMiddleware<AppEnv>(async (c, next) => {
@@ -299,6 +318,13 @@ export function createApp(deps: Deps) {
         refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
       else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time)) });
     }
+    // Over the account's limits nothing is saved; the device keeps its edits and says why.
+    if (cells.length) {
+      if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+      if (!(await takeVersions(c.env.DB, account.id, cells, time))) {
+        return c.json({ error: "allowance" }, 429);
+      }
+    }
     const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
     return c.json(refused.length ? { ...reply, refused } : reply);
   });
@@ -310,6 +336,8 @@ export function createApp(deps: Deps) {
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
     const account = c.get("account");
     if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
+    const over = await overLimit(c, account);
+    if (over) return over;
     const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
     // null: another device saved this version first.
     if (version === null) return c.json({ version: account.layout }, 409);
@@ -327,6 +355,8 @@ export function createApp(deps: Deps) {
     if (!old) return c.json({ error: "not found" }, 404);
     const checked = checkLayout(old);
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    const over = await overLimit(c, account);
+    if (over) return over;
     const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
     if (version === null) return c.json({ version: account.layout }, 409);
     return c.json({ version });
@@ -398,32 +428,40 @@ export function createApp(deps: Deps) {
     const month = day.slice(0, 7);
     const budget = new Budget(db, month, monthBudget(c.env.AI_BUDGET, month));
     const spent = { input: 0, output: 0, cost: 0 };
+    const turn = (async () => {
+      try {
+        return await runAssistant({
+          claude: (deps.claude ?? claudeClient)(key),
+          db,
+          user: account.id,
+          version: account.layout,
+          layout: await layoutVersion(db, account.id, account.layout),
+          chat,
+          now,
+          budget,
+          spent,
+        });
+      } finally {
+        await db
+          .prepare(
+            `UPDATE ai_usage SET input = input + ?, output = output + ?, cost = cost + ?
+             WHERE user = ? AND day = ?`,
+          )
+          .bind(spent.input, spent.output, spent.cost, account.id, day)
+          .run();
+      }
+    })();
+    // A closed tab must not stop the turn half way: what a model call holds of the month's
+    // budget is given back only when the call ends.
+    keepGoing(c, turn);
     try {
-      const answer = await runAssistant({
-        claude: (deps.claude ?? claudeClient)(key),
-        db,
-        user: account.id,
-        version: account.layout,
-        layout: await layoutVersion(db, account.id, account.layout),
-        chat,
-        now,
-        budget,
-        spent,
-      });
+      const answer = await turn;
       if (answer.budget && !answer.changed) return c.json({ error: "budget" }, 429);
       return c.json(answer);
     } catch (e) {
       if (!(e instanceof APIError)) throw e;
       console.error("Claude API error", e.status, e.requestID);
       return c.json({ error: "claude" }, 502);
-    } finally {
-      await db
-        .prepare(
-          `UPDATE ai_usage SET input = input + ?, output = output + ?, cost = cost + ?
-           WHERE user = ? AND day = ?`,
-        )
-        .bind(spent.input, spent.output, spent.cost, account.id, day)
-        .run();
     }
   });
 

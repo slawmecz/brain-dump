@@ -25,6 +25,11 @@
 //   npm run admin -- epoch --yes
 //       after the database was put back to an earlier state (Time Travel or a backup's
 //       database.sql): every device sends all its notes again, so nothing typed since is lost
+//   npm run admin -- budget [release --yes]
+//       what the assistant spent this month (UTC), all accounts together and each one, and
+//       what calls hold that have not ended. A call cut off by the platform holds its share
+//       until the month ends; after comparing with the usage page of the Claude Console,
+//       "release --yes" gives it back
 //
 // setlayout, seed and import save through the app's API at SITE with a session that lasts a
 // quarter of an hour, so the same checks and rules apply as to any device.
@@ -543,8 +548,14 @@ async function sendEdits(post: Post, user: Row, edits: ExportCell[]): Promise<nu
     const body = { app: 1, user: Number(user.id), cursor, layoutVersion: Number(now.layout) };
     const reply = await post("/sync", { ...body, cells: step });
     if (reply.status !== 200) {
+      const why =
+        reply.status === 429
+          ? " (as much as one account may save in a day: send again tomorrow)"
+          : reply.status === 507
+            ? " (the account keeps as much as it may, see STORED_LIMIT)"
+            : "";
       throw new Error(
-        `The server answered ${reply.status} after ${sent} of ${edits.length} edits. ` +
+        `The server answered ${reply.status}${why} after ${sent} of ${edits.length} edits. ` +
           `Sending again goes on from there: what was saved adds nothing.`,
       );
     }
@@ -756,6 +767,32 @@ async function run() {
       if (refused) process.exitCode = 1;
       break;
     }
+    case "budget": {
+      const month = new Date().toISOString().slice(0, 7);
+      const dollars = (millionths: unknown) => `$${(Number(millionths ?? 0) / 1e6).toFixed(2)}`;
+      const [total] = sql(`SELECT spent, held FROM ai_month WHERE month = '${month}'`).results;
+      console.log(`${month}: spent ${dollars(total?.spent)}, held ${dollars(total?.held)}.`);
+      const { results } = sql(
+        `SELECT u.email, sum(a.requests) AS requests, sum(a.cost) AS cost
+         FROM ai_usage AS a JOIN users AS u ON u.id = a.user
+         WHERE a.day LIKE '${month}-%' GROUP BY u.email ORDER BY u.email`,
+      );
+      for (const row of results) {
+        console.log(`  ${row.email}: ${row.requests} requests, ${dollars(row.cost)}`);
+      }
+      if (params[0] !== "release") break;
+      if (!sure) {
+        console.log(
+          "What is held belongs to calls still running or cut off. Compare with the usage page " +
+            "of the Claude Console, then add --yes to give it back.",
+        );
+        process.exitCode = 1;
+        break;
+      }
+      sql(`UPDATE ai_month SET held = 0 WHERE month = '${month}'`);
+      console.log("Given back: the assistant may spend it again this month.");
+      break;
+    }
     case "epoch": {
       if (!sure) {
         console.log(
@@ -772,7 +809,7 @@ async function run() {
     default:
       console.log(
         "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, " +
-          "seed, import, epoch.",
+          "seed, import, epoch, budget.",
       );
       console.log("See the top of scripts/admin.ts.");
       process.exitCode = 1;

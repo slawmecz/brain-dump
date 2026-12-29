@@ -5,6 +5,13 @@ import { FormulaError, compile, formulaNames } from "./formula.ts";
 const Id = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9_]{0,30}$/, "ids use a-z, 0-9 and _"));
 const Label = v.pipe(v.string(), v.maxLength(60));
 
+/** Characters a layout may take as JSON. Every saved version is kept for good. */
+export const LAYOUT_LIMIT = 100_000;
+
+// Lists have maximums far above what a notebook needs, so no list can grow without end.
+const list = <T extends v.GenericSchema>(item: T, max: number) =>
+  v.pipe(v.array(item), v.maxLength(max));
+
 const Summary = v.strictObject({
   fn: v.picklist(["sum", "avg", "count", "min", "max", "ytd"]),
   per: v.optional(v.picklist(["days", "entries"])),
@@ -21,8 +28,8 @@ const Field = v.strictObject({
   width: v.optional(v.pipe(v.number(), v.minValue(1), v.maxValue(60))),
   formula: v.optional(v.pipe(v.string(), v.maxLength(200))),
   running: v.optional(v.boolean()),
-  top: v.optional(v.array(Summary)),
-  bottom: v.optional(v.array(Summary)),
+  top: v.optional(list(Summary, 10)),
+  bottom: v.optional(list(Summary, 10)),
 });
 
 const Group = v.strictObject({ id: Id, label: Label });
@@ -30,7 +37,7 @@ const Group = v.strictObject({ id: Id, label: Label });
 const Stat = v.strictObject({
   label: Label,
   fn: v.picklist(["days", "entries", "sum"]),
-  parts: v.optional(v.array(v.array(Id))),
+  parts: v.optional(list(list(Id, 30), 30)),
   at: v.optional(v.picklist(["top", "bottom"])),
 });
 
@@ -47,7 +54,8 @@ const base = {
   note: v.optional(v.pipe(v.string(), v.maxLength(500))),
 };
 
-const Fields = v.pipe(v.array(Field), v.maxLength(30));
+const Fields = list(Field, 30);
+const Groups = list(Group, 100);
 
 const Page = v.variant("kind", [
   v.strictObject({ ...base, kind: v.literal("days"), fields: Fields }),
@@ -55,15 +63,15 @@ const Page = v.variant("kind", [
   v.strictObject({
     ...base,
     kind: v.literal("items"),
-    groups: v.optional(v.array(Group)),
-    stats: v.optional(v.array(Stat)),
+    groups: v.optional(Groups),
+    stats: v.optional(list(Stat, 30)),
   }),
   v.strictObject({
     ...base,
     kind: v.literal("ledger"),
-    groups: v.optional(v.array(Group)),
+    groups: v.optional(Groups),
     fields: Fields,
-    totals: v.optional(v.array(Total)),
+    totals: v.optional(list(Total, 60)),
     chart: v.optional(Id),
   }),
   v.strictObject({
@@ -80,7 +88,7 @@ const LayoutSchema = v.strictObject({
   v: v.literal(1),
   lang: v.picklist(["pl", "en"]),
   fontSize: v.pipe(v.number(), v.minValue(16), v.maxValue(40)),
-  pages: v.pipe(v.array(Page), v.minLength(1), v.maxLength(60)),
+  pages: v.pipe(list(Page, 60), v.minLength(1)),
 });
 
 export type Layout = v.InferOutput<typeof LayoutSchema>;
@@ -102,7 +110,10 @@ const CONTEXT: Record<Page["kind"], string[]> = {
 };
 
 function duplicates(ids: string[]): string[] {
-  return ids.filter((id, i) => ids.indexOf(id) !== i);
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const id of ids) (seen.has(id) ? twice : seen).add(id);
+  return [...twice];
 }
 
 function checkFormula(src: string, known: string[], where: string, errors: string[]) {
@@ -182,6 +193,10 @@ export function checkLayout(input: unknown): Checked {
   }
   const layout = parsed.output;
   const errors: string[] = [];
+  const size = JSON.stringify(layout).length;
+  if (size > LAYOUT_LIMIT) {
+    errors.push(`the layout takes ${size} characters, more than ${LAYOUT_LIMIT}`);
+  }
   for (const id of duplicates(layout.pages.map((p) => p.id))) {
     errors.push(`page id "${id}" is used twice`);
   }

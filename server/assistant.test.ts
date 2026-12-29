@@ -1,10 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { starterLayout, type Layout } from "../src/core/layout";
 import type { Bindings } from "./app";
 import type { Claude } from "./assistant";
-import { DAY, signUp, testApp } from "./test-helpers";
+import { DAY, signUp, SITE, testApp } from "./test-helpers";
 
 type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.BetaMessage;
@@ -355,6 +355,37 @@ describe("assistant", () => {
     expect(spent).toBeGreaterThan(2 * 16000 * 10);
     const usage = await env.DB.prepare(`SELECT cost FROM ai_usage`).first();
     expect(usage).toEqual({ cost: spent });
+  });
+
+  it("lets the platform finish a turn that nobody waits for any more", async () => {
+    let answer = (_: Message) => {};
+    const { t, browser, claude } = await setup([
+      () => new Promise<Message>((resolve) => (answer = resolve)),
+    ]);
+    const handed: Promise<unknown>[] = [];
+    const platform = {
+      waitUntil: (work: Promise<unknown>) => void handed.push(work),
+      passThroughOnException: () => {},
+      props: {},
+    };
+    // The tab is closed: nothing reads the answer to this request.
+    void t.app.request(
+      `${SITE}/api/assistant`,
+      {
+        method: "POST",
+        headers: { origin: SITE, "content-type": "application/json", cookie: browser.cookie },
+        body: JSON.stringify({ chat: [{ role: "user", text: "Zmień nazwę" }] }),
+      },
+      t.bindings,
+      platform,
+    );
+    await vi.waitFor(() => expect(claude.requests).toHaveLength(1));
+    expect(handed).toHaveLength(1);
+    expect((await month("2027-01")).held).toBeGreaterThan(0);
+
+    answer(text("Gotowe."));
+    await handed[0];
+    expect((await month("2027-01")).held).toBe(0);
   });
 
   it("stops before the month's budget could run over, for every account", async () => {

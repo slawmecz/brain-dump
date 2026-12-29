@@ -181,19 +181,19 @@ interface StatusProps {
 function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
   const copy = useCopy(store, t, sync);
   const waiting = store.waiting();
+  const messages: Record<SyncState, string> = {
+    ok: "",
+    offline: t.offline,
+    signedOut: t.signedOut,
+    failed: t.syncFailed,
+    refused: t.refused,
+    update: t.update,
+    limit: t.limit,
+    full: t.full,
+  };
   return (
     <p class="status" role="status">
-      {store.notSaved
-        ? t.notSaved
-        : state === "offline"
-          ? t.offline
-          : state === "failed"
-            ? t.syncFailed
-            : state === "refused"
-              ? t.refused
-              : state === "update"
-                ? t.update
-                : t.signedOut}
+      {store.notSaved ? t.notSaved : messages[state]}
       {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
       {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
       {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}

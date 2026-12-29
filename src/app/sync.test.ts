@@ -144,6 +144,36 @@ describe("syncer", () => {
     expect(store.unsentCells()).toEqual([]);
   });
 
+  it("waits with what the server takes no more today, and sends less at a time", async () => {
+    const store = await signedIn("syncer-allowance");
+    for (const day of ["05", "06", "07"]) {
+      store.set("log", `2027-01-${day}`, "note", "x".repeat(90_000), 1000);
+    }
+    const sent = server({ failures: [new Response(null, { status: 429 })] });
+    const sync = syncer(store);
+
+    await sync.run();
+    expect(sync.state).toBe("limit");
+    expect(unsentRows(store)).toHaveLength(3);
+    await sync.run();
+
+    expect(sync.state).toBe("ok");
+    expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
+    expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("keeps the notes here when the account has no more room on the server", async () => {
+    const store = await signedIn("syncer-full");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    server({ failures: [new Response(null, { status: 507 })] });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe("full");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
+  });
+
   it("keeps the notes here when another account signed in on this browser", async () => {
     const store = await signedIn("syncer-other-account");
     store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);

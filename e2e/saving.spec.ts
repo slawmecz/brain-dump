@@ -46,6 +46,28 @@ for (const { tab, kind, cell, typed, shows = typed } of cases) {
   });
 }
 
+test("says why a note waits when the server takes no more from this account today", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("**/api/sync", async (route) => {
+    const { cells } = route.request().postDataJSON() as { cells: unknown[] };
+    if (!cells.length) return route.fallback();
+    await route.fulfill({ status: 429, json: { error: "allowance" } });
+  });
+  await openApp(page);
+  await openTab(page, "Praca");
+  const day = (isMobile ? phone : laptop).day + 1;
+  const field = page.getByRole("textbox", { name: `Godz. ${day}.${month}.${year}`, exact: true });
+  await field.fill("7");
+  await field.press("Tab");
+
+  const status = page.getByRole("status").filter({ hasText: "Serwer przyjął już dziś" });
+  await expect(status).toContainText("resztę wyślę jutro");
+  await page.reload();
+  await expect(field).toHaveValue("7");
+});
+
 test("amounts after a comma add up, and digits the app cannot read show in red", async ({
   page,
   isMobile,

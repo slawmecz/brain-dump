@@ -8,7 +8,17 @@ import { cellKey, type CellValue, type Store } from "./store";
  * "refused": the server can't keep a note (too long, say); it stays on this device.
  * "update": the server needs a newer version of the app.
  */
-export type SyncState = "ok" | "offline" | "signedOut" | "failed" | "refused" | "update";
+export type SyncState =
+  | "ok"
+  | "offline"
+  | "signedOut"
+  | "failed"
+  | "refused"
+  | "update"
+  /** The account saved as much as it may today; the rest waits here until tomorrow. */
+  | "limit"
+  /** The account keeps as much as it may on the server. */
+  | "full";
 
 interface SyncReply {
   cursor: number;
@@ -166,6 +176,12 @@ export class Syncer {
         // 409: the browser is signed in to another account than the one these notes belong to.
         if (res.status === 401 || res.status === 409) return "signedOut";
         if (res.status === 426) return "update";
+        if (res.status === 507) return "full";
+        if (res.status === 429) {
+          // Less at a time, so what still fits in today's allowance goes out.
+          this.shrink();
+          return "limit";
+        }
         if (res.status === 413 || res.status >= 500) this.shrink();
         if (!res.ok) return "failed";
         if (sent.length) this.grow();

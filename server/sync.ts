@@ -16,6 +16,8 @@ export interface Account {
   seq: number;
   /** Current layout version, 0 while there is none. */
   layout: number;
+  /** Characters kept in the history of its notes and in its layouts. */
+  stored: number;
 }
 
 export interface SyncReply {

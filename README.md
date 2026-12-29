@@ -83,6 +83,9 @@ On a free Cloudflare account:
    separated).
 5. `npm run deploy`, then add the custom domain to the Pages project.
 
+To update, apply new migrations first (`npx wrangler d1 migrations apply brain-dump --remote`),
+then `npm run deploy`: the new code may read columns that only the migration adds.
+
 `AI_BUDGET` caps what the assistant may cost a month, all accounts together, in dollars:
 `5, 2027-01: 20` means 5 a month and 20 in January 2027. `AI_DAILY_LIMIT` sets the requests per
 account a day (40 when not set).
@@ -100,8 +103,8 @@ npm run admin -- backup <folder> [email ...]   # a checked copy, see below
 npm run admin -- import <copy.zip> <email>     # sends a copy's notes back, see below
 ```
 
-The full list, with `move`, `signout`, `layout`, `setlayout`, `seed` and `epoch`, is at the top
-of [scripts/admin.ts](scripts/admin.ts).
+The full list, with `move`, `signout`, `layout`, `setlayout`, `seed`, `epoch` and `budget` (what
+the assistant spent this month), is at the top of [scripts/admin.ts](scripts/admin.ts).
 
 ## Backups
 
@@ -113,7 +116,8 @@ of [scripts/admin.ts](scripts/admin.ts).
   are copied and the SQL file is not kept. Run it on a schedule (Task Scheduler, cron).
 - `npm run admin -- import <copy.zip> <email>` sends the notes of a copy back through the API,
   as a device would: nothing newer is overwritten and nothing is deleted. Without `--yes` it only
-  says what it would send.
+  says what it would send. It sends at most a day's allowance of the account; run it again the
+  next day for the rest.
 - After the database is put back to an earlier state, `npm run admin -- epoch --yes` makes every
   device send all its notes again, so nothing typed since is lost.
 
@@ -122,6 +126,10 @@ of [scripts/admin.ts](scripts/admin.ts).
 - New accounts need an invite. Google ID tokens are checked on the server, and the session is an
   HttpOnly `__Host-` cookie whose hash is all the server keeps.
 - Writes are accepted only as JSON from the site's own origin.
+- One account may save 3,000 new versions of notes and 200 layouts a day (UTC) and keep 20
+  million characters in all ([server/allowance.ts](server/allowance.ts)), so it can't use up
+  the free database's daily writes or its space for the others. Past that, the device keeps its
+  edits and says why.
 - Only the accounts in `AI_EMAILS` can use the assistant, within the daily limit and the monthly
   cap. The API key never leaves the server.
 - No analytics, ads or tracking, and search engines are asked not to index the site. See

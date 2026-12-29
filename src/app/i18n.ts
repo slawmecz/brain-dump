@@ -20,6 +20,9 @@ const pl = {
     "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze.",
   update:
     "Jest nowa wersja aplikacji – zamknij ją i otwórz ponownie. Notatki są zapisane na tym komputerze.",
+  limit:
+    "Serwer przyjął już dziś tyle zmian z tego konta, ile może – resztę wyślę jutro. Notatki są zapisane na tym komputerze.",
+  full: "Na serwerze nie ma już miejsca na notatki tego konta – są tylko na tym komputerze. Powiedz o tym osobie, od której masz zaproszenie.",
   signIn: "Zaloguj się",
   signInText: "Zaloguj się kontem Google. Potem aplikacja pamięta Cię na tym urządzeniu.",
   inviteNeeded: "To konto nie ma jeszcze zaproszenia. Poproś o link z zaproszeniem.",
@@ -109,6 +112,9 @@ const en: typeof pl = {
   refused: "A note is too long to save to the server – it is only on this device.",
   update:
     "A new version of the app is ready – close it and open it again. Your notes are saved here.",
+  limit:
+    "The server has taken as many changes from this account today as it can – the rest go out tomorrow. Your notes are saved here.",
+  full: "This account has no more room on the server – its notes are only on this device. Tell the person who invited you.",
   signIn: "Sign in",
   signInText: "Sign in with Google. The app then remembers you on this device.",
   inviteNeeded: "This account has no invite yet. Ask for an invite link.",

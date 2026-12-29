@@ -72,6 +72,55 @@ describe("layout checks", () => {
     }
   });
 
+  it("refuses lists far longer than a notebook needs, and a layout over 100,000 characters", () => {
+    const ledger = (totals: number) => ({
+      v: 1,
+      lang: "en",
+      fontSize: 20,
+      pages: [
+        {
+          id: "money",
+          kind: "ledger",
+          title: "Money",
+          fields: [{ id: "amount", label: "Amount", type: "number" }],
+          totals: Array.from({ length: totals }, (_, i) => ({
+            id: `t${i}`,
+            label: `Total ${i}`,
+            formula: "amount",
+          })),
+        },
+      ],
+    });
+    expect(checkLayout(ledger(60)).ok).toBe(true);
+    expect(checkLayout(ledger(1000)).ok).toBe(false);
+
+    const big = {
+      v: 1,
+      lang: "en",
+      fontSize: 20,
+      pages: Array.from({ length: 60 }, (_, p) => ({
+        id: `p${p}`,
+        kind: "list",
+        title: `Page ${p}`,
+        note: "n".repeat(500),
+        fields: Array.from({ length: 30 }, (_, f) => ({ id: `f${f}`, label: "l".repeat(60) })),
+      })),
+    };
+    const result = checkLayout(big);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual([
+        expect.stringMatching(/^the layout takes \d+ characters, more than 100000$/),
+      ]);
+    }
+  });
+
+  it("names a page id used three times once", () => {
+    const page = { id: "x", kind: "list", title: "X", fields: [] };
+    const result = checkLayout({ v: 1, lang: "en", fontSize: 20, pages: [page, page, page] });
+    expect(result.ok ? [] : result.errors).toEqual(['page id "x" is used twice']);
+  });
+
   it("keeps fonts readable", () => {
     const tiny: Layout = { ...starterLayout("pl"), fontSize: 12 };
     expect(checkLayout(tiny).ok).toBe(false);
