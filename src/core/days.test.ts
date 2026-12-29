@@ -168,3 +168,21 @@ describe("clients", () => {
     expect(jun.bottom[1][2]).toBe("24/4");
   });
 });
+
+describe("names that every object has", () => {
+  it("reads a column called constructor as that column", () => {
+    const page: PageOf<"days"> = {
+      id: "odd",
+      kind: "days",
+      title: "Odd",
+      fields: [
+        { id: "constructor", label: "A", type: "number" },
+        { id: "double", label: "B", formula: "constructor * 2" },
+      ],
+    };
+    const sheet = new Sheet();
+    sheet.set("odd", "2027-01-04", "constructor", "4");
+    const rows = monthTable(page, sheet, 2027, 1, longAgo, "pl").rows;
+    expect(rows[3].values).toEqual(["4", "8"]);
+  });
+});

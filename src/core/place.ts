@@ -116,7 +116,8 @@ export function cellPlace(
   if (!page) return [cell.page, row, col].join(" · ");
   const label = (fields: Field[] | undefined, id: string) =>
     fields?.find((f) => f.id === id)?.label || id;
-  const itemColumn = (id: string) => ITEM_COLUMNS[lang][id] ?? id;
+  const itemColumn = (id: string) =>
+    Object.hasOwn(ITEM_COLUMNS[lang], id) ? ITEM_COLUMNS[lang][id] : id;
   const item = () => sheet.get(page.id, row, "name") || row;
   let where: string[];
   switch (page.kind) {

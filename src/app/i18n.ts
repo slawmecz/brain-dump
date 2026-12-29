@@ -26,6 +26,8 @@ const pl = {
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
   noStorage: "Ta przeglądarka nie pozwala zapisywać notatek.",
   loading: "Wczytuję…",
+  brokenTab:
+    "Tej zakładki nie da się pokazać. Notatki są zapisane, a w Historii można przywrócić wcześniejszy układ.",
   close: "Zamknij",
   assistant: "Asystent",
   assistantIntro:
@@ -112,6 +114,8 @@ const en: typeof pl = {
   loginFailed: "Sign-in failed. Please try again.",
   noStorage: "This browser does not allow saving notes.",
   loading: "Loading…",
+  brokenTab:
+    "This tab can't be shown. Its notes are kept, and History can bring back an earlier layout.",
   close: "Close",
   assistant: "Assistant",
   assistantIntro:

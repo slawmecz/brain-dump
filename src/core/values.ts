@@ -31,7 +31,8 @@ function parseOne(text: string, lang: Lang): number | null {
   for (const part of s.split(/(?=[+-])/)) {
     const sign = part.startsWith("-") ? -1 : 1;
     const body = part.replace(/^[+-]/, "");
-    const m = TERM.exec(body);
+    // No amount is this long, and TERM takes seconds over a long run of dots.
+    const m = body.length <= 40 ? TERM.exec(body) : null;
     if (!m) return null;
     const value = parsePlain(m[1].replace(/[.,]$/, ""), lang);
     if (value === null) return null;

@@ -60,6 +60,10 @@ describe("parseNumber", () => {
     expect(parseNumber("4 5")).toBeNull();
     expect(parseNumber("12 345 678")).toBe(12345678);
   });
+
+  it("gives up at once on a long run of dots", () => {
+    expect(parseNumber(`1${".".repeat(99_998)}!`)).toBeNull();
+  });
 });
 
 describe("uncounted", () => {

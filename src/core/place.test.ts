@@ -93,6 +93,7 @@ describe("cellPlace", () => {
       "Rachunki · Prąd · styczeń 2027, Zapłacono",
     );
     expect(place("bills", "power", "hidden", "en")).toBe("Rachunki · Prąd · hidden");
+    expect(place("sport", "swim", "constructor")).toBe("Sport · swim · constructor");
   });
 
   it("names a list row by its other text, cut when long", () => {

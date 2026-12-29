@@ -64,7 +64,7 @@ function evaluateRow(
   const results = new Map<string, number | null>();
   const busy = new Set<string>();
   const lookup = (name: string): number | null => {
-    if (name in context) return context[name];
+    if (Object.hasOwn(context, name)) return context[name];
     if (inputs.has(name)) return inputs.get(name)!;
     if (results.has(name)) return results.get(name)!;
     const field = fields.find((f) => f.id === name);
@@ -250,7 +250,7 @@ function summarize(s: Summary, field: Field, values: number[], ctx: SummaryConte
       year: ctx.year,
     };
     const target = plan?.formula
-      ? evaluate(compile(plan.formula), (name) => at[name] ?? null)
+      ? evaluate(compile(plan.formula), (name) => (Object.hasOwn(at, name) ? at[name] : null))
       : null;
     if (target !== null && ctx.counted > 0) {
       text += ` (${formatNumber(value - target, lang, { sign: true })})`;

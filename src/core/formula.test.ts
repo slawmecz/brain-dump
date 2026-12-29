@@ -32,4 +32,10 @@ describe("formulas", () => {
   it.each(["", "2 +", "(1", "foo(1)", "a b", "1 = 2", "drop table"])("rejects %j", (src) => {
     expect(() => parseFormula(src)).toThrow(FormulaError);
   });
+
+  it("knows no function by a name that every object has", () => {
+    for (const src of ["__proto__(1)", "constructor(1)", "toString(1)"]) {
+      expect(() => parseFormula(src)).toThrow(FormulaError);
+    }
+  });
 });

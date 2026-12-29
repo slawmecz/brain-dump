@@ -82,7 +82,9 @@ export function parseFormula(src: string): Expr {
     if (token.type === "num") return { kind: "num", value: Number(token.text) };
     if (token.type === "name") {
       if (peek()?.text !== "(") return { kind: "name", name: token.text };
-      if (!(token.text in FUNCTIONS)) throw new FormulaError(`Unknown function: ${token.text}`);
+      if (!Object.hasOwn(FUNCTIONS, token.text)) {
+        throw new FormulaError(`Unknown function: ${token.text}`);
+      }
       take("(");
       const args: Expr[] = [];
       if (peek()?.text !== ")") {

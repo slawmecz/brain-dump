@@ -122,7 +122,8 @@ a:focus-visible {
   margin-left: 0.6rem;
 }
 
-.loading {
+.loading,
+.broken {
   margin: auto;
   padding: 1rem;
   font-size: 1.2rem;
@@ -137,7 +138,8 @@ a:focus-visible {
 }
 
 .main > .page,
-.main > .loading {
+.main > .loading,
+.main > .broken {
   flex: 1;
   min-width: 0;
 }

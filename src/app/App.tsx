@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useErrorBoundary, useMemo, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { starterLayout, type Page } from "../core/layout";
@@ -141,7 +141,7 @@ function Notebook({ store }: { store: Store }) {
           <p class="loading">{t.loading}</p>
         ) : (
           page && (
-            <PageView key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
+            <SafePage key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
           )
         )}
         {panel === "assistant" && (
@@ -200,6 +200,16 @@ function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
       {copy.result && ` ${copy.result.text}`}
     </p>
   );
+}
+
+/** A tab that cannot be drawn (a formula that fails, say) says so; History still works. */
+function SafePage(props: ViewProps<Page>) {
+  const [error, retry] = useErrorBoundary();
+  // A layout put back from History may draw again.
+  useEffect(() => {
+    if (error) retry();
+  }, [props.page]);
+  return error ? <p class="broken">{props.t.brokenTab}</p> : <PageView {...props} />;
 }
 
 function PageView({ page, ...rest }: ViewProps<Page>) {
@@ -359,7 +369,14 @@ function browserLang(): Lang {
 }
 
 function useHash(): string {
-  const read = () => decodeURIComponent(location.hash.slice(1));
+  const read = () => {
+    try {
+      return decodeURIComponent(location.hash.slice(1));
+    } catch {
+      // A broken address ("#%") opens the first tab.
+      return "";
+    }
+  };
   const [hash, setHash] = useState(read);
   useEffect(() => {
     const changed = () => setHash(read());
