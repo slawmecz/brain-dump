@@ -54,6 +54,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { dayKey } from "../src/core/dates.ts";
 import { checkLayout, hiddenParts, inPart, type Layout, type Part } from "../src/core/layout.ts";
+import { checkStarter, starterCells, type StarterRows } from "../src/core/starters.ts";
 import * as v from "valibot";
 import { buildExport, type ExportCell, type ExportData } from "../src/export/build.ts";
 import { unzip } from "../src/export/zip.ts";
@@ -224,47 +225,6 @@ const partName = (part: Part) =>
     : part.section
       ? `${part.page}, section ${part.section}`
       : part.page;
-
-type Starter = { id: string; name: string; group?: string; show?: string };
-
-const SHOW = ["auto", "count", "sum", "last", "progress"];
-
-/** Starter rows must belong to the yearly tables of the layout and name their groups. */
-function checkStarter(layout: Layout | null, rows: Record<string, Starter[]>): string[] {
-  const errors: string[] = [];
-  for (const [id, items] of Object.entries(rows)) {
-    const page = layout?.pages.find((p) => p.id === id);
-    if (page?.kind !== "items" && page?.kind !== "ledger") {
-      errors.push(`"${id}" is not a yearly table of this layout`);
-      continue;
-    }
-    const groups = (page.groups ?? []).map((g) => g.id);
-    for (const item of items) {
-      const at = `${id}/${item.id}`;
-      if (!/^[a-z0-9_]{1,40}$/.test(item.id ?? "")) errors.push(`${at}: needs a short id`);
-      if (!item.name?.trim()) errors.push(`${at}: needs a name`);
-      if (groups.length ? !groups.includes(item.group ?? "") : item.group) {
-        errors.push(`${at}: unknown group "${item.group ?? ""}"`);
-      }
-      if (item.show && !SHOW.includes(item.show)) errors.push(`${at}: unknown show "${item.show}"`);
-    }
-  }
-  return errors;
-}
-
-/** The cells of starter rows: a name, a group, how months are summed up, and their order. */
-function starterCells(rows: Record<string, Starter[]>): [string, string, string, string][] {
-  const cells: [string, string, string, string][] = [];
-  for (const [page, items] of Object.entries(rows)) {
-    items.forEach((item, i) => {
-      cells.push([page, item.id, "name", item.name]);
-      if (item.group) cells.push([page, item.id, "group", item.group]);
-      if (item.show) cells.push([page, item.id, "show", item.show]);
-      cells.push([page, item.id, "order", String(i + 1)]);
-    });
-  }
-  return cells;
-}
 
 const MB = 1_000_000;
 const mb = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
@@ -713,7 +673,7 @@ async function run() {
     }
     case "seed": {
       const user = account(params[0]);
-      const rows = JSON.parse(readFileSync(file(params[1]), "utf8")) as Record<string, Starter[]>;
+      const rows = JSON.parse(readFileSync(file(params[1]), "utf8")) as StarterRows;
       const errors = checkStarter(currentLayout(user).layout, rows);
       if (errors.length) throw new Error(`Nothing added:\n${errors.join("\n")}`);
       const cells = starterCells(rows);
