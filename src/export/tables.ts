@@ -15,11 +15,12 @@ import { listRows, monthFieldValues } from "../core/list.ts";
 import { monthsTable } from "../core/months.ts";
 import type { Sheet } from "../core/sheet.ts";
 import { parseNumber } from "../core/values.ts";
+import { NAMES } from "./names.ts";
 import type { Value } from "./xlsx.ts";
 
 /** One table of a tab, as the app shows it: data rows only, no summaries. */
 export interface Table {
-  /** The CSV file in tabele/, without ".csv". */
+  /** The CSV file in the tables folder, without ".csv". */
   file: string;
   /** The tab title, and what tells this table apart when a tab has two. */
   name: string;
@@ -39,7 +40,6 @@ const WORDS = {
     item: "Pozycja",
     total: "Razem",
     entry: "Wpis",
-    days: "dni",
   },
   en: {
     date: "Date",
@@ -49,7 +49,6 @@ const WORDS = {
     item: "Item",
     total: "Total",
     entry: "Entry",
-    days: "days",
   },
 };
 
@@ -276,19 +275,20 @@ function listTable(
   return [[words.month, ...fields.map(label), ...own.map(label)], rows];
 }
 
-// tabele/ukryte.csv is taken, and Windows can't open a file named like a device.
-const RESERVED = /^(ukryte|con|prn|aux|nul|com\d|lpt\d)$/;
+// The file of hidden notes is taken, and Windows can't open a file named like a device.
+const RESERVED = /^(ukryte|hidden|con|prn|aux|nul|com\d|lpt\d)$/;
 
 /** The tables of every tab, in the order of the tabs. */
 export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
   const { lang } = layout;
   const words = WORDS[lang];
+  const names = NAMES[lang];
   return layout.pages.flatMap((page) => {
-    const file = RESERVED.test(page.id) ? `${page.id}-zakladka` : page.id;
+    const file = RESERVED.test(page.id) ? `${page.id}-${names.tab}` : page.id;
     const table = ([header, rows]: [string[], Value[][]], daily = false): Table => ({
-      file: daily ? `${page.id}-dni` : file,
+      file: daily ? `${page.id}-${names.days}` : file,
       name: page.title,
-      suffix: daily ? ` (${words.days})` : "",
+      suffix: daily ? ` (${names.days})` : "",
       fallback: page.id,
       header: unique(header),
       rows,

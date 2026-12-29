@@ -268,6 +268,8 @@ describe("tables", () => {
     const [table] = pageTables(layoutOf([page]), sheet, today);
     expect(table.file).toBe("ukryte-zakladka");
     expect(table.rows).toEqual([["61 1090 1014 0000 0712 1981 2874"], [0.3]]);
+    const english = layoutOf([{ ...page, id: "hidden" }], "en");
+    expect(pageTables(english, sheetWith("hidden", {}), today)[0].file).toBe("hidden-tab");
   });
 
   it("tells which stored cells the tables show", () => {

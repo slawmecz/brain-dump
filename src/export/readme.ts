@@ -1,4 +1,9 @@
+import type { Lang } from "../core/dates.ts";
+import { NAMES, type Names } from "./names.ts";
+
 export interface ReadmeFacts {
+  /** The account's language: its text comes first, and the files are named in it. */
+  lang: Lang;
   date: Date;
   email: string;
   tabs: number;
@@ -21,15 +26,15 @@ const list = (rows: [string, string][], indent: string) => {
   return rows.map(([name, text]) => indent + name.padEnd(width) + text);
 };
 
-function polish(f: ReadmeFacts): string[] {
+function polish(f: ReadmeFacts, n: Names): string[] {
   const d = f.date;
   const when = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}, godz. ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const tables = f.layout === "ok";
   return [
-    "NOTATKI – KOPIA WSZYSTKICH NOTATEK",
+    "BRAIN DUMP – KOPIA WSZYSTKICH NOTATEK",
     "",
-    "To jest pełna kopia notatek z aplikacji Notatki. Żeby ją przeczytać, nie trzeba",
-    "ani tej aplikacji, ani internetu, ani hasła.",
+    "To jest pełna kopia notatek z aplikacji Brain Dump. Żeby ją przeczytać, nie",
+    "trzeba ani tej aplikacji, ani internetu, ani hasła.",
     "",
     ...list(
       [
@@ -50,15 +55,15 @@ function polish(f: ReadmeFacts): string[] {
       ? [
           "",
           "Nie ma zapisanego układu zakładek albo nie ma w nim zakładek, więc nie ma",
-          "też tabel. Wszystkie notatki są w pliku tabele/ukryte.csv i w jedynym",
-          "arkuszu pliku notatki.xlsx.",
+          `też tabel. Wszystkie notatki są w pliku ${n.folder}/${n.hidden}.csv i w jedynym`,
+          `arkuszu pliku ${n.workbook}.`,
         ]
       : f.layout === "broken"
         ? [
             "",
             "Zapisanego układu zakładek nie udało się odczytać, więc nie ma tabel.",
-            "Wszystkie notatki są w pliku tabele/ukryte.csv i w jedynym arkuszu pliku",
-            "notatki.xlsx, a układ, taki jak był, w pliku notes.json.",
+            `Wszystkie notatki są w pliku ${n.folder}/${n.hidden}.csv i w jedynym arkuszu pliku`,
+            `${n.workbook}, a układ, taki jak był, w pliku notes.json.`,
           ]
         : []),
     "",
@@ -69,43 +74,43 @@ function polish(f: ReadmeFacts): string[] {
     "i wybierz „Wyodrębnij wszystkie”. Plik ZIP nie jest skompresowany ani",
     "zabezpieczony hasłem, więc otworzy go każdy program do archiwów.",
     "",
-    "Excel: otwórz plik notatki.xlsx. Każda tabela to osobny arkusz (nazwy arkuszy",
+    `Excel: otwórz plik ${n.workbook}. Każda tabela to osobny arkusz (nazwy arkuszy`,
     "są na dole okna).",
     "",
-    "Notion: wybierz Import, a potem CSV, i wskaż jeden plik z folderu tabele.",
+    `Notion: wybierz Import, a potem CSV, i wskaż jeden plik z folderu ${n.folder}.`,
     "Każdy plik to jedna tabela. Powtórz to dla każdego pliku.",
     "",
     "",
     "CO JEST W ŚRODKU",
     "",
-    "CZYTAJ.txt",
+    n.readme,
     "    Ten opis.",
     "",
-    "notatki.xlsx",
+    n.workbook,
     ...(tables
       ? [
           "    Tabele wszystkich zakładek, tak jak w aplikacji: jeden arkusz na tabelę.",
           "    Pierwszy wiersz to nazwy kolumn.",
         ]
-      : ["    Jeden arkusz ze wszystkimi notatkami, tak jak w tabele/ukryte.csv."]),
+      : [`    Jeden arkusz ze wszystkimi notatkami, tak jak w ${n.folder}/${n.hidden}.csv.`]),
     ...(tables
       ? [
           "",
-          "tabele",
+          n.folder,
           "    Te same tabele jako pliki CSV, jeden plik na tabelę:",
           ...list(
-            f.tables.map((t) => [`tabele/${t.file}.csv`, t.title]),
+            f.tables.map((t) => [`${n.folder}/${t.file}.csv`, t.title]),
             "      ",
           ),
           "    Kolumny mają te same nazwy co w aplikacji; przed nimi bywa jeszcze dzień,",
           "    miesiąc albo rok. W tabeli z pozycjami (na przykład zajęć) wiersz to",
           "    jedna pozycja w jednym roku, z miesiącami I–XII i sumą za rok, a plik",
-          "    z „-dni” w nazwie ma jej wpisy z poszczególnych dni. W liście na każdy",
+          `    z „-${n.days}” w nazwie ma jej wpisy z poszczególnych dni. W liście na każdy`,
           "    miesiąc najpierw jest wiersz z polami miesiąca, potem wiersze listy.",
         ]
       : []),
     "",
-    "tabele/ukryte.csv",
+    `${n.folder}/${n.hidden}.csv`,
     ...(tables
       ? [
           "    Notatki, których obecny układ zakładek nie pokazuje, na przykład",
@@ -113,7 +118,7 @@ function polish(f: ReadmeFacts): string[] {
         ]
       : [`    Wszystkie notatki, jedna komórka w wierszu. Jest ich: ${f.hidden}.`]),
     "",
-    "historia.csv",
+    n.history,
     "    Każda zapamiętana wersja każdej komórki, od najstarszej.",
     "",
     "notes.json",
@@ -131,13 +136,13 @@ function polish(f: ReadmeFacts): string[] {
     ...(f.shortened
       ? [
           "Excel mieści w komórce najwyżej 32 767 znaków, więc dłuższe notatki są",
-          "w notatki.xlsx skrócone i kończą się znakiem […]. W całości są w plikach",
+          `w ${n.workbook} skrócone i kończą się znakiem […]. W całości są w plikach`,
           "CSV i w notes.json.",
         ]
       : []),
     "",
     "",
-    "KOLUMNY PLIKÓW ukryte.csv I historia.csv",
+    `KOLUMNY PLIKÓW ${n.hidden}.csv I ${n.history}`,
     "",
     ...list(
       [
@@ -154,7 +159,7 @@ function polish(f: ReadmeFacts): string[] {
       "",
     ),
     "",
-    "Wyczyszczonych komórek nie ma w ukryte.csv; są w notes.json.",
+    `Wyczyszczonych komórek nie ma w ${n.hidden}.csv; są w notes.json.`,
     "",
     "",
     "POLA PLIKU notes.json",
@@ -180,15 +185,16 @@ function polish(f: ReadmeFacts): string[] {
   ];
 }
 
-function english(f: ReadmeFacts): string[] {
+function english(f: ReadmeFacts, n: Names): string[] {
+  const hidden = f.hidden === 1 ? "There is 1." : `There are ${f.hidden}.`;
   const d = f.date;
   const when = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const tables = f.layout === "ok";
   return [
-    "NOTES – A COPY OF ALL NOTES",
+    "BRAIN DUMP – A COPY OF ALL NOTES",
     "",
-    "This is a complete copy of the notes in the Notes app. Reading it needs",
-    "neither the app, nor the internet, nor a password.",
+    "This is a complete copy of the notes in the Brain Dump app. Reading it",
+    "needs neither the app, nor the internet, nor a password.",
     "",
     ...list(
       [
@@ -209,13 +215,13 @@ function english(f: ReadmeFacts): string[] {
       ? [
           "",
           "No layout of tabs was saved, or it has no tabs, so there are no tables. All",
-          "notes are in tabele/ukryte.csv and in the only sheet of notatki.xlsx.",
+          `notes are in ${n.folder}/${n.hidden}.csv and in the only sheet of ${n.workbook}.`,
         ]
       : f.layout === "broken"
         ? [
             "",
             "The saved layout of tabs could not be read, so there are no tables. All",
-            "notes are in tabele/ukryte.csv and in the only sheet of notatki.xlsx, and",
+            `notes are in ${n.folder}/${n.hidden}.csv and in the only sheet of ${n.workbook}, and`,
             "the layout, as it was, in notes.json.",
           ]
         : []),
@@ -227,51 +233,51 @@ function english(f: ReadmeFacts): string[] {
     '"Extract All". The ZIP file is not compressed and has no password, so any',
     "archive program opens it.",
     "",
-    "Excel: open notatki.xlsx. Each table is a sheet (their names are at the",
+    `Excel: open ${n.workbook}. Each table is a sheet (their names are at the`,
     "bottom of the window).",
     "",
-    "Notion: choose Import, then CSV, and pick one file from the tabele folder.",
+    `Notion: choose Import, then CSV, and pick one file from the ${n.folder} folder.`,
     "Each file is one table. Repeat this for every file.",
     "",
     "",
     "WHAT IS INSIDE",
     "",
-    "CZYTAJ.txt",
+    n.readme,
     "    This text.",
     "",
-    "notatki.xlsx",
+    n.workbook,
     ...(tables
       ? [
           "    The tables of all tabs, as in the app: one sheet per table. The first",
           "    row holds the column names.",
         ]
-      : ["    One sheet with all notes, as in tabele/ukryte.csv."]),
+      : [`    One sheet with all notes, as in ${n.folder}/${n.hidden}.csv.`]),
     ...(tables
       ? [
           "",
-          "tabele",
+          n.folder,
           "    The same tables as CSV files, one file per table:",
           ...list(
-            f.tables.map((t) => [`tabele/${t.file}.csv`, t.title]),
+            f.tables.map((t) => [`${n.folder}/${t.file}.csv`, t.title]),
             "      ",
           ),
           "    The columns have the names they have in the app, some after a day, month",
           "    or year. In a table of items (activities, say) a row is one item in",
           "    one year, with the months I-XII and the year's total; the file with",
-          '    "-dni" in its name has its entries of single days. A list kept per',
+          `    "-${n.days}" in its name has its entries of single days. A list kept per`,
           "    month has a row with the month's fields first, then the list's rows.",
         ]
       : []),
     "",
-    "tabele/ukryte.csv",
+    `${n.folder}/${n.hidden}.csv`,
     ...(tables
       ? [
           "    Notes that the current layout of tabs does not show, from a removed",
-          `    column or tab, say. There are ${f.hidden}. Nothing was lost.`,
+          `    column or tab, say. ${hidden} Nothing was lost.`,
         ]
-      : [`    All notes, one cell per row. There are ${f.hidden}.`]),
+      : [`    All notes, one cell per row. ${hidden}`]),
     "",
-    "historia.csv",
+    n.history,
     "    Every known version of every cell, oldest first.",
     "",
     "notes.json",
@@ -289,13 +295,13 @@ function english(f: ReadmeFacts): string[] {
     ...(f.shortened
       ? [
           "An Excel cell holds at most 32,767 characters, so longer notes are cut",
-          "short in notatki.xlsx and end with […]. They are whole in the CSV files",
+          `short in ${n.workbook} and end with […]. They are whole in the CSV files`,
           "and in notes.json.",
         ]
       : []),
     "",
     "",
-    "COLUMNS OF ukryte.csv AND historia.csv",
+    `COLUMNS OF ${n.hidden}.csv AND ${n.history}`,
     "",
     ...list(
       [
@@ -312,7 +318,7 @@ function english(f: ReadmeFacts): string[] {
       "",
     ),
     "",
-    "Cleared cells are not in ukryte.csv; they are in notes.json.",
+    `Cleared cells are not in ${n.hidden}.csv; they are in notes.json.`,
     "",
     "",
     "FIELDS OF notes.json",
@@ -338,8 +344,13 @@ function english(f: ReadmeFacts): string[] {
   ];
 }
 
-/** CZYTAJ.txt: what the export holds and how to open it, in Polish and then in English. */
+/** The readme of a copy: what it holds and how to open it, in the account's language first. */
 export function readme(facts: ReadmeFacts): string {
+  const names = NAMES[facts.lang];
+  const [first, second] =
+    facts.lang === "pl"
+      ? [polish(facts, names), english(facts, names)]
+      : [english(facts, names), polish(facts, names)];
   const rule = "-".repeat(78);
-  return "\uFEFF" + [...polish(facts), "", rule, "", ...english(facts), ""].join("\r\n");
+  return "\uFEFF" + [...first, "", rule, "", ...second, ""].join("\r\n");
 }

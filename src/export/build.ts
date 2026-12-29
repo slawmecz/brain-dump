@@ -2,6 +2,7 @@ import { dayKey } from "../core/dates.ts";
 import { checkLayout, type Layout } from "../core/layout.ts";
 import { Sheet } from "../core/sheet.ts";
 import { csv } from "./csv.ts";
+import { langOf, NAMES } from "./names.ts";
 import { readme } from "./readme.ts";
 import { pageTables, shownBy } from "./tables.ts";
 import { MAX_TEXT, xlsx, type Value, type Worksheet } from "./xlsx.ts";
@@ -52,7 +53,7 @@ const csvText = (value: Value) =>
   typeof value === "object" ? dayKey(value.year, value.month, value.day) : String(value);
 
 /** "notatki-anna-zolc-lecka-2027-01-04.zip" for Anna Żółć-Łęcka, on the day of the export. */
-function fileName(name: string, date: Date): string {
+function fileName(prefix: string, name: string, date: Date): string {
   const slug = name
     .toLowerCase()
     .replaceAll("ł", "l")
@@ -62,17 +63,20 @@ function fileName(name: string, date: Date): string {
     .slice(0, 40)
     .replace(/^-+|-+$/g, "");
   const day = dayKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
-  return slug ? `notatki-${slug}-${day}.zip` : `notatki-${day}.zip`;
+  return slug ? `${prefix}-${slug}-${day}.zip` : `${prefix}-${day}.zip`;
 }
 
 /**
- * The export: every note with its history in files that need no app to read (CZYTAJ.txt says
- * what each holds). notes.json keeps everything as it was; the tables are for Excel and Notion.
+ * The export: every note with its history in files that need no app to read (the readme says
+ * what each holds), named in the account's language. notes.json keeps everything as it was; the
+ * tables are for Excel and Notion.
  */
 export function buildExport(data: ExportData): { name: string; bytes: Uint8Array<ArrayBuffer> } {
   const date = new Date(data.exportedAt);
   const checked = data.layout ? checkLayout(data.layout) : null;
   const layout = checked?.ok ? checked.layout : null;
+  const lang = langOf(data.layout);
+  const names = NAMES[lang];
 
   // In time order, so that if a cell came twice its later value counts, as in the app.
   const sheet = new Sheet();
@@ -94,7 +98,7 @@ export function buildExport(data: ExportData): { name: string; bytes: Uint8Array
       }))
     : [
         {
-          name: layout?.lang === "en" ? "Notes" : "Notatki",
+          name: lang === "en" ? "Notes" : "Notatki",
           rows: [CELL_COLUMNS, ...hidden.map(cellRow)],
         },
       ];
@@ -114,6 +118,7 @@ export function buildExport(data: ExportData): { name: string; bytes: Uint8Array
   };
 
   const text = readme({
+    lang,
     date,
     email: data.account.email,
     tabs: layout?.pages.length ?? 0,
@@ -131,17 +136,20 @@ export function buildExport(data: ExportData): { name: string; bytes: Uint8Array
 
   const bytes = zip(
     [
-      { name: "CZYTAJ.txt", data: text },
+      { name: names.readme, data: text },
       { name: "notes.json", data: JSON.stringify(notes, null, 2) + "\n" },
-      { name: "notatki.xlsx", data: xlsx(sheets, date) },
+      { name: names.workbook, data: xlsx(sheets, date) },
       ...tables.map((t) => ({
-        name: `tabele/${t.file}.csv`,
+        name: `${names.folder}/${t.file}.csv`,
         data: csv([t.header, ...t.rows.map((row) => row.map(csvText))]),
       })),
-      { name: "tabele/ukryte.csv", data: csv([CELL_COLUMNS, ...hidden.map(cellRow)]) },
-      { name: "historia.csv", data: csv([CELL_COLUMNS, ...history.map(cellRow)]) },
+      {
+        name: `${names.folder}/${names.hidden}.csv`,
+        data: csv([CELL_COLUMNS, ...hidden.map(cellRow)]),
+      },
+      { name: names.history, data: csv([CELL_COLUMNS, ...history.map(cellRow)]) },
     ],
     date,
   );
-  return { name: fileName(data.account.name, date), bytes };
+  return { name: fileName(names.zip, data.account.name, date), bytes };
 }

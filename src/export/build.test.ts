@@ -214,6 +214,7 @@ describe("buildExport", () => {
     expect(readme.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
     expect(readme.indexOf("KOPIA WSZYSTKICH NOTATEK")).toBeLessThan(readme.indexOf("A COPY OF"));
     for (const line of [
+      /To jest pełna kopia notatek z aplikacji Brain Dump\./,
       /Kopia z dnia:\s+05\.01\.2027, godz\. 12:00 \(czas tego komputera\)\r\n/,
       /Konto:\s+anna@example\.com\r\n/,
       /Zakładki:\s+3\r\n/,
@@ -224,6 +225,7 @@ describe("buildExport", () => {
       /tabele\/sport-dni\.csv\s+Sport \(dni\)\r\n/,
       /Jest ich: 6\. Nic nie zginęło\./,
       /najwyżej 32 767 znaków/,
+      /This is a complete copy of the notes in the Brain Dump app\./,
       /Made:\s+2027-01-05, 12:00/,
       /Account:\s+anna@example\.com\r\n/,
       /There are 6\. Nothing was lost\./,
@@ -233,24 +235,48 @@ describe("buildExport", () => {
     }
   });
 
-  it("puts every note in ukryte.csv and in one sheet when there is no layout", () => {
+  it("names the files in English for an English account, and says it in English first", () => {
+    const english = buildExport({ ...data, layout: { ...layout, lang: "en" } });
+    expect(english.name).toBe("notes-anna-zolc-lecka-2027-01-05.zip");
+    const copy = unpack(english.bytes);
+    expect(copy.names).toEqual([
+      "README.txt",
+      "notes.json",
+      "notes.xlsx",
+      "tables/work.csv",
+      "tables/sport.csv",
+      "tables/sport-days.csv",
+      "tables/notes.csv",
+      "tables/hidden.csv",
+      "history.csv",
+    ]);
+    const readme = text(copy, "README.txt");
+    expect(readme.indexOf("A COPY OF ALL NOTES")).toBeLessThan(
+      readme.indexOf("KOPIA WSZYSTKICH NOTATEK"),
+    );
+    expect(readme).toMatch(/tables\/sport-days\.csv\s+Sport \(days\)\r\n/);
+    expect(readme).toMatch(/Excel: otwórz plik notes\.xlsx\./);
+    expect(readme).not.toMatch(/tabele\/|ukryte\.csv|historia\.csv|notatki\.xlsx|CZYTAJ/);
+  });
+
+  it("puts every note in hidden.csv and in one sheet when there is no layout", () => {
     const bare = unpack(buildExport({ ...data, layout: null, layouts: [] }).bytes);
     expect(bare.names).toEqual([
-      "CZYTAJ.txt",
+      "README.txt",
       "notes.json",
-      "notatki.xlsx",
-      "tabele/ukryte.csv",
-      "historia.csv",
+      "notes.xlsx",
+      "tables/hidden.csv",
+      "history.csv",
     ]);
-    const hidden = csvOf(bare, "tabele/ukryte.csv");
+    const hidden = csvOf(bare, "tables/hidden.csv");
     expect(hidden.slice(1)).toHaveLength(13);
     expect(hidden.slice(1)).toEqual(expect.arrayContaining(filledRows(cells)));
     expect(JSON.parse(text(bare, "notes.json")).layout).toBeNull();
-    expect(text(bare, "CZYTAJ.txt")).toMatch(/Nie ma zapisanego układu zakładek/);
+    expect(text(bare, "README.txt")).toMatch(/No layout of tabs was saved/);
 
-    const book = unpack(bare.files.get("notatki.xlsx")!);
+    const book = unpack(bare.files.get("notes.xlsx")!);
     const workbook = text(book, "xl/workbook.xml");
-    expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual(["Notatki"]);
+    expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual(["Notes"]);
     const sheet = text(book, "xl/worksheets/sheet1.xml");
     expect(xmlProblems(sheet)).toEqual([]);
     expect(sheet.match(/<row /g)).toHaveLength(14);
