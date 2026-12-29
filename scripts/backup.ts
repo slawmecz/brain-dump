@@ -1,4 +1,4 @@
-// The checks of the nightly copy (npm run admin -- backup). A copy is checked the night it is
+// The checks of the scheduled copy (npm run admin -- backup). A copy is checked when it is
 // made, so one that is not exact is noticed then, not on the day it is needed.
 
 import type { DatabaseSync } from "node:sqlite";
@@ -44,6 +44,8 @@ export interface Summary {
   version: 1;
   at: number;
   epoch: string;
+  /** The accounts asked for, when the copy is of these only. */
+  only?: string[];
   accounts: {
     id: number;
     email: string;
@@ -55,7 +57,8 @@ export interface Summary {
     history: number;
     layouts: number;
   }[];
-  sql: { file: string; sha256: string };
+  /** The whole database; not kept with a copy of some accounts only, as it holds all of them. */
+  sql: { file: string; sha256: string } | null;
   warnings: string[];
   problems: string[];
 }
@@ -182,7 +185,10 @@ const COUNTS = {
 export function wentDown(before: Summary, now: Summary): string[] {
   const out: string[] = [];
   const accounts = new Map(now.accounts.map((a) => [a.id, a]));
+  // A copy of some accounts says nothing about the others.
+  const asked = now.only && new Set(now.only);
   for (const was of before.accounts) {
+    if (asked && !asked.has(was.email)) continue;
     const is = accounts.get(was.id);
     if (!is) {
       out.push(`account ${was.id} (${was.email}) is no longer in the database`);

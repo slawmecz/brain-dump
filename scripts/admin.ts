@@ -7,9 +7,11 @@
 //       all notes of an account with their whole history, the same file the app saves
 //   npm run admin -- move <email> <new>      the account signs in with another Google address
 //   npm run admin -- signout <email>         ends the account's sessions on all devices
-//   npm run admin -- backup <folder>
+//   npm run admin -- backup <folder> [email ...]
 //       a new dated folder in <folder> with a copy of every account (the file the app saves)
-//       and the whole database as SQL, all read back and checked; meant for every night
+//       and the whole database as SQL, all read back and checked; meant to run on a schedule.
+//       With emails, only those accounts are copied, and the SQL file, which holds every
+//       account, is only checked against and not kept.
 //   npm run admin -- layout <email> <file>   the account's tables and columns as they are now
 //   npm run admin -- setlayout <email> <file> <version>
 //       saves the layout in <file> as the account's next version, but only while the account
@@ -30,7 +32,17 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -350,9 +362,12 @@ function checkSql(
 /**
  * A new dated folder with a copy of every account (the file the app saves) and the whole
  * database as SQL. Each copy is read back from the disk, the SQL file must hold the same notes,
- * and nothing may have gone down since the copy before.
+ * and nothing may have gone down since the copy before. With `asked`, only those accounts are
+ * copied, and the SQL file, which holds every account, is checked against and not kept.
  */
-function backup(root: string): void {
+function backup(root: string, asked: string[]): void {
+  for (const address of asked) email(address); // stops at a mistyped address
+  const only = asked.map((address) => address.toLowerCase());
   const now = new Date();
   mkdirSync(root, { recursive: true });
   const names = readdirSync(root);
@@ -365,7 +380,14 @@ function backup(root: string): void {
     const [meta] = sql(`SELECT value FROM meta WHERE key = 'epoch'`).results;
     const copies = new Map<number, Stored>();
     const accounts: Summary["accounts"] = [];
-    for (const user of sql(`SELECT id, email, name FROM users ORDER BY id`).results) {
+    const which = only.length ? `WHERE email IN (${only.map(email).join(", ")})` : "";
+    const users = sql(`SELECT id, email, name FROM users ${which} ORDER BY id`).results;
+    for (const address of only) {
+      if (!users.some((user) => user.email === address)) {
+        warnings.push(`${address} has no account yet`);
+      }
+    }
+    for (const user of users) {
       const id = Number(user.id);
       const notes = readNotes(id);
       const data = exportData(user, notes);
@@ -390,8 +412,14 @@ function backup(root: string): void {
     }
 
     // Made after the copies, so it holds at least what they hold.
-    wrangler("d1", "export", DATABASE, "--output", path.join(folder, "database.sql"));
-    const dump = readFileSync(path.join(folder, "database.sql"));
+    const scratch = only.length ? mkdtempSync(path.join(tmpdir(), "brain-dump-")) : folder;
+    let dump: Buffer;
+    try {
+      wrangler("d1", "export", DATABASE, "--output", path.join(scratch, "database.sql"));
+      dump = readFileSync(path.join(scratch, "database.sql"));
+    } finally {
+      if (scratch !== folder) rmSync(scratch, { recursive: true, force: true });
+    }
     checkSql(dump, copies, warnings, problems);
 
     let size: number | null = null;
@@ -411,8 +439,9 @@ function backup(root: string): void {
       version: 1,
       at: now.getTime(),
       epoch: String(meta?.value ?? ""),
+      ...(only.length ? { only } : {}),
       accounts,
-      sql: { file: "database.sql", sha256: sha256(dump) },
+      sql: only.length ? null : { file: "database.sql", sha256: sha256(dump) },
       warnings,
       problems,
     };
@@ -441,7 +470,8 @@ function backup(root: string): void {
       for (const p of problems) console.log(`  ${p}.`);
       process.exitCode = 1;
     } else {
-      console.log("Every copy was read back from the disk and checked against database.sql.");
+      const against = only.length ? "the whole database" : "database.sql";
+      console.log(`Every copy was read back from the disk and checked against ${against}.`);
     }
   } catch (e) {
     console.error(`The copy in ${folder} is not complete.`);
@@ -611,7 +641,7 @@ async function run() {
     }
     case "backup":
       if (!params[0]) throw new Error("Give the folder that keeps the copies.");
-      backup(params[0]);
+      backup(params[0], params.slice(1));
       break;
     case "layout": {
       const user = account(params[0]);

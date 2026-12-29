@@ -154,4 +154,16 @@ describe("wentDown", () => {
       "account 2 (a@example.com) is no longer in the database",
     ]);
   });
+
+  it("looks only at the accounts a copy was made of", () => {
+    const before = summary([{}, { id: 2, email: "b@example.com" }]);
+    const some = { ...summary([{ seq: 9 }]), only: ["a@example.com"] };
+    expect(wentDown(before, some)).toEqual([
+      "account 1: the last change number went down from 10 to 9",
+    ]);
+    const gone = { ...summary([]), only: ["a@example.com"] };
+    expect(wentDown(before, gone)).toEqual([
+      "account 1 (a@example.com) is no longer in the database",
+    ]);
+  });
 });
