@@ -102,6 +102,27 @@ describe("sync", () => {
     expect(second.more).toBe(false);
   });
 
+  it("hands out long notes a few at a time", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const long = (i: number) => cell(String(i % 10).repeat(100_000), now - 1000, `row${i}`);
+    for (let i = 0; i < 40; i += 5) {
+      const cells = Array.from({ length: 5 }, (_, j) => long(i + j));
+      await sync(laptop, { cells, now });
+    }
+    const replies: Reply[] = [];
+    let cursor = 0;
+    do {
+      replies.push(await sync(phone, { cursor }));
+      cursor = replies.at(-1)!.cursor;
+    } while (replies.at(-1)!.more && replies.length < 10);
+    expect(replies.map((r) => r.cells.length)).toEqual([10, 10, 10, 10, 0]);
+    expect(replies.flatMap((r) => r.cells.map((c) => c.row))).toEqual(
+      Array.from({ length: 40 }, (_, i) => `row${i}`),
+    );
+  });
+
   it("keeps the notes of different accounts apart", async () => {
     const t = testApp();
     const { sync, laptop } = await twoDevices(t);

@@ -32,6 +32,8 @@ export interface SyncReply {
 }
 
 const PAGE_SIZE = 1000;
+/** Text one reply carries, besides the note that goes past it: long notes come a few at a time. */
+const PAGE_CHARS = 1_000_000;
 
 // The cells arrive as one JSON array (?2), so a sync costs the same few queries however many
 // cells it carries. ?1 is the account id. Every statement starts from the JSON and finds rows
@@ -98,11 +100,20 @@ const LOST = `
     AND c.col = j.value ->> 'col'
   WHERE c.value <> j.value ->> 'value' OR c.at <> j.value ->> 'at'`;
 
+// Changes after the device's cursor, in order: up to ?3 cells, ending with the one that reaches
+// ?4 characters. The running total is taken over the lengths only, then the page is read whole.
 const NEWER = `
   SELECT page, row, col, value, at, seq FROM cells
-  WHERE user = ?1 AND seq > ?2
-  ORDER BY seq
-  LIMIT ?3`;
+  WHERE user = ?1 AND seq > ?2 AND seq <= (
+    SELECT max(seq) FROM (
+      SELECT seq, sum(size) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) - size AS before
+      FROM (
+        SELECT seq, length(value) AS size FROM cells
+        WHERE user = ?1 AND seq > ?2
+        ORDER BY seq
+        LIMIT ?3))
+    WHERE before < ?4)
+  ORDER BY seq`;
 
 const LAYOUT = `SELECT version, body FROM layouts WHERE user = ?1 AND version = ?2`;
 
@@ -134,7 +145,7 @@ export async function sync(
     );
     lostAt = statements.push(db.prepare(LOST).bind(id, json)) - 1;
   }
-  const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE)) - 1;
+  const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE, PAGE_CHARS)) - 1;
   const withLayout = account.layout > layoutVersion;
   if (withLayout) statements.push(db.prepare(LAYOUT).bind(id, account.layout));
 
@@ -146,10 +157,12 @@ export async function sync(
   for (const { page, row, col, value, at } of [...newer, ...rows(lostAt)]) {
     out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at });
   }
+  // A full page may be the last one; the device then asks once more and gets nothing.
+  const chars = newer.reduce((sum, cell) => sum + cell.value.length, 0);
   const reply: SyncReply = {
     cursor: newer.length ? newer[newer.length - 1].seq : cursor,
     cells: [...out.values()],
-    more: newer.length === PAGE_SIZE,
+    more: newer.length === PAGE_SIZE || chars >= PAGE_CHARS,
     epoch: (results[0].results?.[0] as { value: string } | undefined)?.value ?? "",
   };
   if (restart) reply.restart = true;
