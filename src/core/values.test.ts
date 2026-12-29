@@ -15,11 +15,11 @@ describe("parseNumber", () => {
     ["4", 4],
     ["4,5", 4.5],
     ["4.5", 4.5],
-    [" 1 600 ", 1600],
-    ["6.200", 6200],
-    ["6.200,50", 6200.5],
-    ["900+1600", 2500],
-    ["900 + 1 600 + 500", 3000],
+    [" 1 500 ", 1500],
+    ["5.800", 5800],
+    ["5.800,50", 5800.5],
+    ["700+1500", 2200],
+    ["700 + 1 500 + 300", 2500],
     ["10+4", 14],
     ["-20", -20],
     ["+50", 50],
@@ -39,9 +39,9 @@ describe("parseNumber", () => {
   });
 
   it("treats the comma as a thousands separator in English", () => {
-    expect(parseNumber("6,200", "en")).toBe(6200);
+    expect(parseNumber("5,800", "en")).toBe(5800);
     expect(parseNumber("2.5", "en")).toBe(2.5);
-    expect(parseNumber("6,200")).toBe(6.2);
+    expect(parseNumber("5,800")).toBe(5.8);
   });
 });
 
@@ -102,16 +102,16 @@ describe("parseDate", () => {
 
 describe("numbers on screen", () => {
   it("rounds to a step", () => {
-    expect(roundTo(105 / 31, 0.5)).toBe(3.5);
-    expect(roundTo(96 / 31, 0.5)).toBe(3);
+    expect(roundTo(80 / 31, 0.5)).toBe(2.5);
+    expect(roundTo(90 / 31, 0.5)).toBe(3);
     expect(roundTo(0.1 + 0.2, 0.1)).toBe(0.3);
   });
 
   it("formats the Polish way with a sign when asked", () => {
     const nbsp = "\u00a0";
     expect(formatNumber(3.5, "pl")).toBe("3,5");
-    expect(formatNumber(6200, "pl")).toBe(`6${nbsp}200`);
-    expect(formatNumber(-50, "pl", { sign: true })).toBe("-50");
+    expect(formatNumber(5800, "pl")).toBe(`5${nbsp}800`);
+    expect(formatNumber(-35, "pl", { sign: true })).toBe("-35");
     expect(formatNumber(5, "pl", { sign: true })).toBe("+5");
     expect(formatNumber(3.5, "en")).toBe("3.5");
   });

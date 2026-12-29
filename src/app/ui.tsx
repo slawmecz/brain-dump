@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Field, Summary } from "../core/layout";
 import { normalizeTime } from "../core/values";
 
-/** Rough length of a total, as in "12,5", "6,5 h", "105 (-50)" against a plan, or "310/25,8". */
+/** Rough length of a total, as in "12,5", "6,5 h", "120 (-35)" against a plan, or "310/25,8". */
 function totalChars(s: Summary): number {
   if (s.fn === "ytd") return 10;
   const extra = (text?: string) => (text ? text.length + 1 : 0);

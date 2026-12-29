@@ -154,7 +154,7 @@ describe("tables", () => {
       totals: [{ id: "balance", label: "Bilans", formula: "in - out" }],
     };
     const sheet = sheetWith("budget", {
-      pay: { name: "Pensja", "2027-01:in": "6.200", "2027-02:in": "6.200" },
+      pay: { name: "Pensja", "2027-01:in": "5.800", "2027-02:in": "5.800" },
       food: { name: "Jedzenie", "2027-01:out": "10+10+5", "2027-03:out": "brak paragonu" },
     });
     const [table] = pageTables(layoutOf([budget]), sheet, today);
@@ -169,7 +169,7 @@ describe("tables", () => {
     expect(table.header.slice(-3)).toEqual(["XII Wydatki", "Razem Wpływy", "Razem Wydatki"]);
     expect(table.rows).toEqual([
       [2027, "Jedzenie", "", 25, "", "", "", "brak paragonu", ...blanks(18), "", 25],
-      [2027, "Pensja", 6200, "", 6200, "", ...blanks(20), 12400, ""],
+      [2027, "Pensja", 5800, "", 5800, "", ...blanks(20), 11600, ""],
     ]);
   });
 
@@ -189,18 +189,18 @@ describe("tables", () => {
     };
     const [first, second, third] = [4, 9, 20].map((day) => newRowId(Date.UTC(2027, 0, day)));
     const sheet = sheetWith("trips", {
-      [third]: { date: "14 II", who: "Ola", cost: "1 600,50" },
-      [first]: { date: "4 I 2027", who: "Anna", cost: "6.200" },
+      [third]: { date: "14 II", who: "Ola", cost: "1 500,50" },
+      [first]: { date: "4 I 2027", who: "Anna", cost: "5.800" },
       [second]: { who: "Ewa" },
     });
     const [table] = pageTables(layoutOf([trips]), sheet, today);
     expect(table.header).toEqual(["Data", "Po dniach", "Nr", "Uczestnik", "Koszt"]);
     expect(table.rows).toEqual([
-      ["4 I 2027", "", 1, "Anna", 6200],
+      ["4 I 2027", "", 1, "Anna", 5800],
       ["", "", 2, "Ewa", ""],
-      ["14 II", 41, 1, "Ola", 1600.5],
+      ["14 II", 41, 1, "Ola", 1500.5],
     ]);
-    expect(listRows(trips, sheet, "pl")[2].values).toEqual(["14 II", "41", "1", "Ola", "1 600,50"]);
+    expect(listRows(trips, sheet, "pl")[2].values).toEqual(["14 II", "41", "1", "Ola", "1 500,50"]);
   });
 
   it("puts the month fields of a monthly list on a row before the month's rows", () => {
@@ -248,10 +248,10 @@ describe("tables", () => {
         { id: "blank", label: " " },
       ],
     };
-    const sheet = sheetWith("log", { "2027-01-04": { km: "6,200", km2: "6,200", blank: "x" } });
+    const sheet = sheetWith("log", { "2027-01-04": { km: "5,800", km2: "5,800", blank: "x" } });
     const [table] = pageTables(layoutOf([page], "en"), sheet, today);
     expect(table.header).toEqual(["Date", "Km", "km (2)", "blank"]);
-    expect(table.rows).toEqual([[{ year: 2027, month: 1, day: 4 }, 6200, "6,200", "x"]]);
+    expect(table.rows).toEqual([[{ year: 2027, month: 1, day: 4 }, 5800, "5,800", "x"]]);
   });
 
   it("keeps long numbers as text and gives a tab with a taken name another file", () => {

@@ -14,8 +14,8 @@ function parsePlain(text: string, lang: Lang): number | null {
 const TERM = /^[x×]?(\d[\d.,]*)[a-ząćęłńóśźż.×]*$/i;
 
 /**
- * Reads a number the way people write it by hand: "4", "4,5", "1 600", "6.200",
- * "900+1600" (a sum), "2x", "5 h", "-20". Hours may be written as "4:30".
+ * Reads a number the way people write it by hand: "4", "4,5", "1 500", "5.800",
+ * "700+1500" (a sum), "2x", "5 h", "-20". Hours may be written as "4:30".
  * In Polish the comma is the decimal mark; in English it separates thousands.
  */
 export function parseNumber(text: string, lang: Lang = "pl"): number | null {
