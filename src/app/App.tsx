@@ -1,7 +1,7 @@
 import { useEffect, useErrorBoundary, useMemo, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
-import { starterLayout, type Page } from "../core/layout";
+import type { Page } from "../core/layout";
 import { momentText } from "../core/place";
 import { Assistant, type ChatLine } from "./Assistant";
 import { useCopy } from "./copy";
@@ -30,10 +30,10 @@ function Notebook({ store }: { store: Store }) {
   const [signingIn, setSigningIn] = useState(false);
   const [panel, setPanel] = useState<"assistant" | "history" | null>(null);
   const [chat, setChat] = useState<ChatLine[]>([]);
-  const syncer = useMemo(
-    () => new Syncer(store, setSyncState, () => starterLayout(browserLang())),
-    [store],
-  );
+  /** Choosing again what the notebook starts with, while it is still empty. */
+  const [again, setAgain] = useState(false);
+  const [chooseLang, setChooseLang] = useState<Lang>(browserLang);
+  const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
   const today = useToday();
   const hash = useHash();
 
@@ -41,6 +41,8 @@ function Notebook({ store }: { store: Store }) {
   const lang: Lang = layout?.lang ?? browserLang();
   const t = STRINGS[lang];
   const page = layout?.pages.find((p) => p.id === hash) ?? layout?.pages[0];
+  const choosing = again || (!layout && syncState === "choose");
+  const { Choose, failed: chooserFailed } = useChooser(choosing);
 
   useEffect(() => store.subscribe(() => redraw((n) => n + 1)), [store]);
 
@@ -94,6 +96,22 @@ function Notebook({ store }: { store: Store }) {
     return <SignIn store={store} t={t} lang={lang} onDone={() => setSigningIn(false)} />;
   }
 
+  if (choosing) {
+    if (!Choose) return <p class="loading">{chooserFailed ? t.chooseNotLoaded : t.loading}</p>;
+    return (
+      <Choose
+        lang={chooseLang}
+        setLang={setChooseLang}
+        again={again}
+        onChoose={async (chosen, rows) => {
+          await syncer.choose(chosen, rows);
+          setAgain(false);
+        }}
+        onBack={() => setAgain(false)}
+      />
+    );
+  }
+
   return (
     <>
       {layout && (
@@ -126,7 +144,7 @@ function Notebook({ store }: { store: Store }) {
           </span>
         </nav>
       )}
-      {(syncState !== "ok" || store.notSaved) && (
+      {((syncState !== "ok" && syncState !== "choose") || store.notSaved) && (
         <Status
           store={store}
           t={t}
@@ -161,6 +179,11 @@ function Notebook({ store }: { store: Store }) {
             lang={lang}
             sync={() => syncer.run()}
             onClose={() => setPanel(null)}
+            onStartAgain={() => {
+              setChooseLang(lang);
+              setAgain(true);
+              setPanel(null);
+            }}
           />
         )}
       </div>
@@ -190,6 +213,7 @@ function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
     update: t.update,
     limit: t.limit,
     full: t.full,
+    choose: "",
   };
   return (
     <p class="status" role="status">
@@ -200,6 +224,18 @@ function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
       {copy.result && ` ${copy.result.text}`}
     </p>
   );
+}
+
+/** The first screen's code and styles, fetched only for a notebook that needs them. */
+function useChooser(needed: boolean) {
+  const [chooser, setChooser] = useState<typeof import("../modern/Choose") | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (needed && !chooser) {
+      void import("../modern/Choose").then(setChooser, () => setFailed(true));
+    }
+  }, [needed]);
+  return { Choose: chooser?.Choose ?? null, failed };
 }
 
 /** A tab that cannot be drawn (a formula that fails, say) says so; History still works. */

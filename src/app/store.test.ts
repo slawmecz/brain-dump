@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
+import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { dbName } from "./db";
 import { lastAccount, Store, switchAccount } from "./store";
 
@@ -266,6 +267,28 @@ describe("local store", () => {
     const { cells, log } = await store.everything();
     expect(cells.map((c) => [c.value, c.at])).toEqual([["Kup mleko", 2000]]);
     expect(log.map((edit) => [edit.value, edit.at])).toEqual([["Kup mleko", 2000]]);
+  });
+
+  it("tells a notebook still as it started from one with notes in it", async () => {
+    const store = await Store.open(fresh(), jan);
+    await store.setLayout(paperLayout("pl"), 1);
+    for (const [page, row, col, value] of starterCells(paperRows("pl"))) {
+      store.set(page, row, col, value);
+    }
+    expect(await store.holdsNotes()).toBe(false);
+
+    store.set("events", "cinema", "name", "Kino Muranów");
+    expect(await store.holdsNotes()).toBe(true);
+    store.set("events", "cinema", "name", "Kino");
+    store.set("work", "2027-01-05", "hours", "3");
+    expect(await store.holdsNotes()).toBe(true);
+    store.set("work", "2027-01-05", "hours", "");
+    expect(await store.holdsNotes()).toBe(false);
+
+    // A year that was never opened is still on disk only.
+    await store.receive([{ page: "work", row: "2019-03-04", col: "hours", value: "2", at: 5 }], 1);
+    expect(store.sheet.get("work", "2019-03-04", "hours")).toBe("");
+    expect(await store.holdsNotes()).toBe(true);
   });
 
   it("counts the edits that wait to be sent and knows when the oldest was made", async () => {

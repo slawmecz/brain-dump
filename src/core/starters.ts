@@ -247,6 +247,16 @@ export function paperRows(lang: Lang): StarterRows {
   };
 }
 
+const STARTER = new Set(
+  (["pl", "en"] as const).flatMap((lang) =>
+    starterCells(paperRows(lang)).map((cell) => JSON.stringify(cell)),
+  ),
+);
+
+/** Whether a cell is one of the rows a new paper calendar starts with, in either language. */
+export const isStarterCell = (page: string, row: string, col: string, value: string) =>
+  STARTER.has(JSON.stringify([page, row, col, value]));
+
 /** The templates every notebook of projects can make a project from. */
 export function builtInTemplates(lang: Lang): Template[] {
   const t = inLang(lang);

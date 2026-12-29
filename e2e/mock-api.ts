@@ -16,14 +16,18 @@ interface Version extends Cell {
   seq: number;
 }
 
-/** The demo account: the demo notebook, every version of every cell and every layout. */
+/**
+ * A demo account: the demo notebook, every version of every cell and every layout. A new one
+ * has no layout yet, so its first screen asks what it starts with.
+ */
 class Account {
   cells = new Map<string, Cell & { seq: number }>();
   history: Version[] = [];
-  layouts: { version: number; at: number; layout: Layout }[];
+  layouts: { version: number; at: number; layout: Layout }[] = [];
   seq = 0;
 
-  constructor() {
+  constructor(isNew: boolean) {
+    if (isNew) return;
     const { layout, cells } = demoNotebook();
     this.layouts = [{ version: 1, at: Date.now() - 86_400_000, layout }];
     for (const [page, row, col, value] of cells) {
@@ -32,7 +36,7 @@ class Account {
   }
 
   get layout() {
-    return this.layouts.at(-1)!;
+    return this.layouts.at(-1);
   }
 
   put(cell: Cell) {
@@ -44,8 +48,9 @@ class Account {
   }
 
   saveLayout(layout: Layout) {
-    this.layouts.push({ version: this.layout.version + 1, at: Date.now(), layout });
-    return this.layout.version;
+    const version = (this.layout?.version ?? 0) + 1;
+    this.layouts.push({ version, at: Date.now(), layout });
+    return version;
   }
 
   /** The version of the same cell just before `v`, as the real server finds it. */
@@ -65,14 +70,15 @@ class Account {
 /**
  * Stands in for the real API in `npm run demo` and the browser tests: one signed-in user with
  * the demo notebook, kept in memory. A test that needs an account of its own sets the cookie
- * "demo" to a name of its own; the others share one.
+ * "demo" to a name of its own; the others share one. A name that starts with "new-" makes an
+ * account with nothing in it yet.
  */
 export function mockApi(): Plugin {
   const accounts = new Map<string, Account>();
   const accountOf = (req: IncomingMessage) => {
     const name = /(?:^|;\s*)demo=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
     let account = accounts.get(name);
-    if (!account) accounts.set(name, (account = new Account()));
+    if (!account) accounts.set(name, (account = new Account(name.startsWith("new-"))));
     return account;
   };
 
@@ -116,14 +122,23 @@ export function mockApi(): Plugin {
           const newer = [...account.cells.values()]
             .filter((c) => c.seq > body.cursor)
             .map(({ seq: _, ...cell }) => cell);
-          const { version, layout } = account.layout;
+          const current = account.layout;
           return send(res, 200, {
             cursor: account.seq,
             cells: newer,
             more: false,
             epoch: "demo",
-            layout: body.layoutVersion < version ? { version, data: layout } : undefined,
+            layout:
+              current && body.layoutVersion < current.version
+                ? { version: current.version, data: current.layout }
+                : undefined,
           });
+        }
+        if (url.pathname === "/layout" && req.method === "POST") {
+          const { base, layout } = JSON.parse(await read(req)) as { base: number; layout: Layout };
+          const version = account.layout?.version ?? 0;
+          if (base !== version) return send(res, 409, { version });
+          return send(res, 200, { version: account.saveLayout(layout) });
         }
         if (url.pathname === "/assistant" && req.method === "POST") {
           // A stand-in that knows one request, enough to try the panel without an API key.
@@ -134,6 +149,7 @@ export function mockApi(): Plugin {
               changed: false,
             });
           }
+          if (!account.layout) return send(res, 404, { error: "not found" });
           const { version, layout } = account.layout;
           const fontSize = Math.min(40, layout.fontSize + 4);
           const base = account.saveLayout({ ...layout, fontSize });
@@ -182,9 +198,8 @@ export function mockApi(): Plugin {
             version: number;
           };
           if (version >= base) return send(res, 400, { error: "bad request" });
-          if (base !== account.layout.version) {
-            return send(res, 409, { version: account.layout.version });
-          }
+          const current = account.layout?.version ?? 0;
+          if (base !== current) return send(res, 409, { version: current });
           const old = account.layouts.find((l) => l.version === version);
           if (!old) return send(res, 404, { error: "not found" });
           return send(res, 200, { version: account.saveLayout(old.layout) });

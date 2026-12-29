@@ -7,6 +7,7 @@ import { cellKey, type CellValue, type Store } from "./store";
 /**
  * "refused": the server can't keep a note (too long, say); it stays on this device.
  * "update": the server needs a newer version of the app.
+ * "choose": the account has no layout yet; its owner picks what the notebook starts with.
  */
 export type SyncState =
   | "ok"
@@ -18,7 +19,8 @@ export type SyncState =
   /** The account saved as much as it may today; the rest waits here until tomorrow. */
   | "limit"
   /** The account keeps as much as it may on the server. */
-  | "full";
+  | "full"
+  | "choose";
 
 interface SyncReply {
   cursor: number;
@@ -85,8 +87,6 @@ export class Syncer {
   constructor(
     private store: Store,
     private onState: (state: SyncState) => void,
-    /** The layout a new account starts with. */
-    private firstLayout: () => Layout,
   ) {}
 
   soon(delay = 1500): void {
@@ -201,11 +201,8 @@ export class Syncer {
         await this.store.receive(reply.cells, reply.cursor);
         if (reply.layout) await this.store.setLayout(reply.layout.data, reply.layout.version);
         if (reply.more || sent.length < unsent.length) continue;
-        if (!this.store.layout && !triedLayout) {
-          triedLayout = true;
-          // Another device may have saved one first; the next round brings it.
-          if (!(await this.startLayout())) continue;
-        }
+        // The server has no layout either, or it would have sent it.
+        if (!this.store.layout) return "choose";
         if (reply.layoutAhead && !triedLayout) {
           triedLayout = true;
           await this.resendLayout();
@@ -219,13 +216,21 @@ export class Syncer {
     }
   }
 
-  private async startLayout(): Promise<boolean> {
-    const layout = this.firstLayout();
-    const res = await post("/api/layout", { base: 0, layout });
-    if (res.status === 409) return false;
+  /**
+   * Saves what the owner chose to start with, and the rows it starts with. False when another
+   * device changed the layout first: then the sync that follows brings that one.
+   */
+  async choose(layout: Layout, rows: [string, string, string, string][]): Promise<boolean> {
+    const res = await post("/api/layout", { base: this.store.layoutVersion, layout });
+    if (res.status === 409) {
+      void this.run();
+      return false;
+    }
     if (!res.ok) throw new Error(`Saving the layout failed: ${res.status}`);
     const { version } = (await res.json()) as { version: number };
     await this.store.setLayout(layout, version);
+    for (const [page, row, col, value] of rows) this.store.set(page, row, col, value);
+    void this.run();
     return true;
   }
 

@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { starterLayout } from "../core/layout";
+import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { Store } from "./store";
 import { Syncer, type SyncState } from "./sync";
 
@@ -58,11 +59,7 @@ async function signedIn(name: string) {
 }
 
 const syncer = (store: Store, states: SyncState[] = []) =>
-  new Syncer(
-    store,
-    (state) => states.push(state),
-    () => starterLayout("pl"),
-  );
+  new Syncer(store, (state) => states.push(state));
 
 const rows = (sent: Sent[]) => sent.map(({ cells }) => cells.map((c) => c.row));
 const unsentRows = (store: Store) => store.unsentCells().map((c) => c.row);
@@ -236,6 +233,67 @@ describe("syncer", () => {
     expect(store.sheet.get("log", "2027-01-04", "note")).toBe("Dentysta 9:00");
     expect(store.epoch).toBe("e2");
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("asks what the notebook starts with when neither this device nor the server has a layout", async () => {
+    const store = await Store.open("syncer-choose", new Date(2027, 0, 5));
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });
+    server();
+    const states: SyncState[] = [];
+
+    await syncer(store, states).run();
+
+    expect(states).toEqual(["choose"]);
+    expect(store.layout).toBeNull();
+  });
+
+  it("saves the layout chosen for a new notebook, then sends the rows it starts with", async () => {
+    const store = await Store.open("syncer-chosen", new Date(2027, 0, 5));
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });
+    const requests: { url: string; body: { cells?: SentCell[] } }[] = [];
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push({ url, body: JSON.parse(init.body as string) });
+      if (url === "/api/layout") return Response.json({ version: 1 });
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1" });
+    });
+    const layout = paperLayout("pl");
+    const starter = starterCells(paperRows("pl"));
+    const sync = syncer(store);
+
+    expect(await sync.choose(layout, starter)).toBe(true);
+    await sync.run();
+
+    expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout } });
+    expect(store.layout).toEqual(layout);
+    expect(store.layoutVersion).toBe(1);
+    const sent = requests.flatMap(({ body }) => body.cells ?? []);
+    const cells = sent.map(({ page, row, col, value }) => [page, row, col, value]);
+    expect(cells.sort()).toEqual([...starter].sort());
+    expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("takes the layout another device chose first, without the rows of this choice", async () => {
+    const store = await Store.open("syncer-chosen-elsewhere", new Date(2027, 0, 5));
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });
+    const theirs = paperLayout("en");
+    const sent: SentCell[] = [];
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url === "/api/layout") return new Response(null, { status: 409 });
+      sent.push(...(JSON.parse(init.body as string) as { cells: SentCell[] }).cells);
+      const layout = { version: 1, data: theirs };
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1", layout });
+    });
+    const sync = syncer(store);
+
+    expect(await sync.choose(paperLayout("pl"), starterCells(paperRows("pl")))).toBe(false);
+    await sync.run();
+
+    expect(store.layout).toEqual(theirs);
+    expect(sync.state).toBe("ok");
+    expect(sent).toEqual([]);
+    expect(store.sheet.get("events", "cinema", "name")).toBe("");
   });
 
   it("gives its layout back when the server was put back to an older one", async () => {

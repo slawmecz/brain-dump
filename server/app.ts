@@ -4,14 +4,14 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
-import { appFor, checkLayout } from "../src/core/layout";
+import { appFor, checkLayout, hasDesk } from "../src/core/layout";
 import { NOTE_LIMIT } from "../src/core/sheet";
 import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
-import { layoutsBefore, layoutVersion, saveLayout } from "./layouts";
+import { holdsNotes, layoutsBefore, layoutVersion, saveLayout } from "./layouts";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
 
@@ -353,6 +353,15 @@ export function createApp(deps: Deps) {
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
     const account = c.get("account");
     if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
+    // Tables or projects are chosen when a notebook is made, and again only while it is empty.
+    const current = await layoutVersion(c.env.DB, account.id, account.layout);
+    if (
+      current &&
+      hasDesk(current) !== hasDesk(checked.layout) &&
+      (await holdsNotes(c.env.DB, account.id))
+    ) {
+      return c.json({ errors: ["a notebook that holds notes keeps tables or projects"] }, 400);
+    }
     const over = await overLimit(c, account);
     if (over) return over;
     const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());

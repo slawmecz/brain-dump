@@ -1,5 +1,6 @@
 import type { Layout } from "../core/layout";
 import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP } from "../core/sheet";
+import { isStarterCell } from "../core/starters";
 import { showAccount } from "./api";
 import {
   allCells,
@@ -221,6 +222,20 @@ export class Store {
     }
     const byId = (a: Edit, b: Edit) => (a.n < b.n ? -1 : a.n > b.n ? 1 : 0);
     return { cells: [...cells.values()], log: [...edits.values()].sort(byId) };
+  }
+
+  /**
+   * Whether the notebook holds notes besides the rows a new paper calendar starts with. The tabs
+   * in memory tell at once in a notebook in use; one that looks empty is read whole from disk.
+   */
+  async holdsNotes(): Promise<boolean> {
+    for (const page of this.layout?.pages ?? []) {
+      for (const [row, cells] of this.sheet.rows(page.id)) {
+        for (const [col, value] of cells) if (!isStarterCell(page.id, row, col, value)) return true;
+      }
+    }
+    const { cells } = await this.everything();
+    return cells.some((c) => c.value !== "" && !isStarterCell(c.page, c.row, c.col, c.value));
   }
 
   /** How many edits wait to be sent, and the time of the oldest; null when none do. */

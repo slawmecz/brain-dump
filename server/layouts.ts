@@ -1,4 +1,5 @@
 import { hiddenParts, inPart, type Layout } from "../src/core/layout";
+import { isStarterCell, paperRows, starterCells } from "../src/core/starters";
 
 export async function layoutVersion(
   db: D1Database,
@@ -47,6 +48,19 @@ export async function saveLayout(
     throw e;
   }
   return version;
+}
+
+// Cells of the paper calendar's starter rows, in both languages.
+const STARTER_CELLS = (["pl", "en"] as const).flatMap((l) => starterCells(paperRows(l))).length;
+
+/** Whether the account holds notes, besides the rows a new paper calendar starts with. */
+export async function holdsNotes(db: D1Database, user: number): Promise<boolean> {
+  // More cells than the starter rows have would hold a note anyway.
+  const { results } = await db
+    .prepare(`SELECT page, row, col, value FROM cells WHERE user = ? AND value <> '' LIMIT ?`)
+    .bind(user, STARTER_CELLS + 1)
+    .all<{ page: string; row: string; col: string; value: string }>();
+  return results.some((c) => !isStarterCell(c.page, c.row, c.col, c.value));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { builtInTemplates } from "../core/starters";
 import { STRINGS } from "./i18n";
 
 describe("texts", () => {
@@ -25,5 +26,14 @@ describe("texts", () => {
     expect(en.hiddenNotes({ page: "Work", section: "Log", column: "Hours", notes: 2 })).toMatch(
       /^The column »Hours« in »Log« is hidden now/,
     );
+  });
+
+  it("name and describe every choice of a new notebook's first screen", () => {
+    for (const lang of ["pl", "en"] as const) {
+      const choices = ["paper", ...builtInTemplates(lang).map((template) => template.id)];
+      for (const id of choices) {
+        expect(STRINGS[lang].choices[id]?.filter(Boolean)).toHaveLength(2);
+      }
+    }
   });
 });

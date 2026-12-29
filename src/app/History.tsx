@@ -39,6 +39,8 @@ interface Props {
   /** Sends what this device has not sent yet and brings what is new, layout included. */
   sync: () => Promise<void>;
   onClose: () => void;
+  /** Shows the first screen again, to start with something else while nothing is written. */
+  onStartAgain: () => void;
 }
 
 /** The JSON the server sends, or null when it could not be reached or said no. */
@@ -56,7 +58,7 @@ const readable = (saved: Saved | null): Layout | null => {
  * What changed lately in the notes and in the layout, newest first, and a way back to what was
  * there before. Going back only adds a new version: the one it replaces stays in the history.
  */
-export function History({ store, t, lang, sync, onClose }: Props) {
+export function History({ store, t, lang, sync, onClose, onStartAgain }: Props) {
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [moreChanges, setMoreChanges] = useState(false);
   const [layouts, setLayouts] = useState<Saved[]>([]);
@@ -66,6 +68,7 @@ export function History({ store, t, lang, sync, onClose }: Props) {
   const [busy, setBusy] = useState(true);
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
+  const [empty, setEmpty] = useState(false);
   const working = useRef(false);
   const copy = useCopy(store, t, sync);
 
@@ -99,10 +102,13 @@ export function History({ store, t, lang, sync, onClose }: Props) {
       get<{ layouts: Saved[]; older: Saved | null }>("/api/layouts"),
     ]);
     if (!notes || !saved) return failed();
-    setChanges(await withYears(notes.changes));
+    const list = await withYears(notes.changes);
+    const empty = !(await store.holdsNotes());
+    setChanges(list);
     setMoreChanges(notes.more);
     setLayouts(saved.layouts);
     setOlder(saved.older);
+    setEmpty(empty);
   }
 
   useEffect(() => void act(load), []);
@@ -271,6 +277,12 @@ export function History({ store, t, lang, sync, onClose }: Props) {
               })}
             </ul>
             {older && <Button onClick={() => void olderLayouts()}>{t.showOlder}</Button>}
+          </>
+        )}
+        {empty && (
+          <>
+            <p>{t.startAgainText}</p>
+            <Button onClick={onStartAgain}>{t.startAgain}</Button>
           </>
         )}
       </div>

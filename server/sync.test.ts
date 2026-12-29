@@ -1,6 +1,13 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { starterLayout } from "../src/core/layout";
+import {
+  builtInTemplates,
+  paperLayout,
+  paperRows,
+  projectsLayout,
+  starterCells,
+} from "../src/core/starters";
 import { saveLayout } from "./layouts";
 import { signIn, signUp, testApp, type TestApp } from "./test-helpers";
 
@@ -278,6 +285,37 @@ describe("sync", () => {
 });
 
 describe("layout", () => {
+  it("changes from tables to projects and back only while the notebook is empty", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const paper = paperLayout("en");
+    const projects = projectsLayout(builtInTemplates("en")[0], "en");
+    expect(await laptop.json("/layout", { base: 0, layout: paper })).toEqual({ version: 1 });
+    // The rows a paper calendar starts with are not the owner's notes.
+    const rows = starterCells(paperRows("en")).map(([page, row, col, value]) => ({
+      page,
+      row,
+      col,
+      value,
+      at: now,
+    }));
+    await sync(laptop, { layoutVersion: 1, cells: rows, now });
+    expect(await laptop.json("/layout", { base: 1, layout: projects })).toEqual({ version: 2 });
+    expect(await laptop.json("/layout", { base: 2, layout: paper })).toEqual({ version: 3 });
+
+    const hours = { page: "work", row: "2027-01-05", col: "hours", value: "3", at: now };
+    await sync(laptop, { layoutVersion: 3, cells: [hours], now });
+    const refused = await laptop.call("/layout", { base: 3, layout: projects });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      errors: ["a notebook that holds notes keeps tables or projects"],
+    });
+    // Tables change as before.
+    const bigger = { ...paper, fontSize: 24 };
+    expect(await laptop.json("/layout", { base: 3, layout: bigger })).toEqual({ version: 4 });
+  });
+
   it("has none until the first one is saved, then reaches every device", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);

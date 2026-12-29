@@ -1,0 +1,158 @@
+/* The modern look: dark, one centred column. Loaded only with the screens that use it, so the
+   paper calendar's own styles stay as they are. Every text colour is at least 4.5:1 against
+   the backgrounds it is used on. */
+
+.choose {
+  --bg: #0f1215;
+  --surface: #171c20;
+  --rule: #2b343a;
+  --ink: #eef1ef;
+  --ink-2: #a8b3b8;
+  --ink-3: #8b979d;
+  --accent: #ffc247;
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  padding: 2rem clamp(1rem, 4vw, 2rem);
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.choose > * {
+  max-width: 46rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.choose h1 {
+  font-size: 1.6rem;
+  margin-top: 0;
+  margin-bottom: 1rem;
+}
+
+.choose button {
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+}
+
+.choose button:hover {
+  border-color: var(--ink-3);
+}
+
+.choose button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.choose button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.choose .choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+}
+
+.choose .choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem;
+  text-align: left;
+  font-weight: 400;
+}
+
+.choose .choice b {
+  font-size: 1.1rem;
+}
+
+.choose .choice span {
+  color: var(--ink-2);
+}
+
+/* A small picture of each choice in its own look: the calendar white, the projects dark. */
+.choose .picture {
+  display: block;
+  height: 5rem;
+  border-radius: 0.3rem;
+}
+
+.choose .picture.paper {
+  border: 2px solid #000;
+  background-color: #fff;
+  background-image:
+    linear-gradient(#fff09c 0 0), linear-gradient(#000 2px, transparent 2px),
+    linear-gradient(90deg, #000 2px, transparent 2px);
+  background-size:
+    100% 20%,
+    100% 20%,
+    25% 100%;
+  background-position:
+    0 40%,
+    0 0,
+    0 0;
+  background-repeat: no-repeat, repeat, repeat;
+}
+
+.choose .picture.project {
+  border: 1px solid var(--rule);
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--accent) 0 0), linear-gradient(var(--ink) 0 0),
+    linear-gradient(var(--rule) 0 0), linear-gradient(var(--rule) 0 0);
+  background-size:
+    35% 0.5rem,
+    75% 0.3rem,
+    60% 0.3rem,
+    80% 0.3rem;
+  background-position:
+    1rem 1rem,
+    1rem 2.2rem,
+    1rem 3rem,
+    1rem 3.8rem;
+  background-repeat: no-repeat;
+}
+
+/* One choice under another on a phone: the picture goes beside the words, so all of them fit. */
+@media (max-width: 34rem) {
+  .choose .choice {
+    display: grid;
+    grid-template-columns: 4.5rem 1fr;
+    align-items: start;
+    column-gap: 0.8rem;
+  }
+
+  .choose .choice .picture {
+    grid-row: span 2;
+    height: 3.5rem;
+  }
+
+  .choose .choice .picture.project {
+    background-position:
+      0.6rem 0.6rem,
+      0.6rem 1.5rem,
+      0.6rem 2.1rem,
+      0.6rem 2.7rem;
+  }
+}
+
+.choose .language {
+  margin-top: 1.5rem;
+}
+
+.choose .language button {
+  padding: 0.15rem 0.7rem;
+}
+
+.choose .problem {
+  color: #ffb4ab;
+}
+
+.choose .back button {
+  padding: 0.3rem 1rem;
+}
