@@ -238,6 +238,25 @@ describe("syncer", () => {
     expect(store.unsentCells()).toEqual([]);
   });
 
+  it("gives its layout back when the server was put back to an older one", async () => {
+    const store = await signedIn("syncer-layout-back");
+    const requests: { url: string; body: object }[] = [];
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push({ url, body: JSON.parse(init.body as string) });
+      if (url === "/api/layout/resend") return Response.json({ version: 1 });
+      const ahead = requests.length === 1 ? { layoutAhead: true } : {};
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1", ...ahead });
+    });
+    const states: SyncState[] = [];
+
+    await syncer(store, states).run();
+
+    expect(requests.map((r) => r.url)).toEqual(["/api/sync", "/api/layout/resend", "/api/sync"]);
+    expect(requests[1].body).toEqual({ version: 1, layout: starterLayout("pl") });
+    expect(states).toEqual([]);
+  });
+
   it("asks for a newer app when the server no longer syncs with this one", async () => {
     const store = await signedIn("syncer-update");
     store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);

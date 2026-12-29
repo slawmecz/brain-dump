@@ -14,8 +14,9 @@ export async function layoutVersion(
 }
 
 /**
- * Saves a checked layout as the version after `base` and returns its number, or null when
- * another device saved that version first. Old versions are never changed or removed.
+ * Saves a checked layout as the version after `base` (or as `version`) and returns its number,
+ * or null when another device changed the layout first. Old versions are never changed or
+ * removed, and nothing is saved unless the account is still at `base`.
  */
 export async function saveLayout(
   db: D1Database,
@@ -24,17 +25,21 @@ export async function saveLayout(
   layout: Layout,
   at: number,
   restores: number | null = null,
+  version = base + 1,
 ): Promise<number | null> {
-  const version = base + 1;
   try {
-    await db.batch([
+    const [, moved] = await db.batch([
       db
-        .prepare(`INSERT INTO layouts (user, version, body, at, restores) VALUES (?, ?, ?, ?, ?)`)
-        .bind(user, version, JSON.stringify(layout), at, restores),
+        .prepare(
+          `INSERT INTO layouts (user, version, body, at, restores)
+           SELECT ?1, ?2, ?3, ?4, ?5 FROM users WHERE id = ?1 AND layout = ?6`,
+        )
+        .bind(user, version, JSON.stringify(layout), at, restores, base),
       db
-        .prepare(`UPDATE users SET layout = ? WHERE id = ? AND layout = ?`)
-        .bind(version, user, base),
+        .prepare(`UPDATE users SET layout = ?2 WHERE id = ?1 AND layout = ?3`)
+        .bind(user, version, base),
     ]);
+    if (!moved.meta.changes) return null;
   } catch (e) {
     // Another device saved this version first. Anything else (the day's writes used up, a full
     // database) is an error that trying again won't fix.

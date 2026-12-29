@@ -96,6 +96,11 @@ const RestoreLayout = v.object({
   version: v.pipe(v.number(), v.integer(), v.minValue(1)),
 });
 
+const ResendLayout = v.object({
+  version: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000_000)),
+  layout: v.unknown(),
+});
+
 const Ask = v.object({
   chat: v.pipe(
     v.array(
@@ -358,6 +363,23 @@ export function createApp(deps: Deps) {
     const over = await overLimit(c, account);
     if (over) return over;
     const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    if (version === null) return c.json({ version: account.layout }, 409);
+    return c.json({ version });
+  });
+
+  // After the database was put back, a device that holds a newer layout gives it back under its
+  // own number, so devices that hold an older one take it, as they would have before.
+  app.post("/layout/resend", signedIn, async (c) => {
+    const body = await read(c, ResendLayout);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const account = c.get("account");
+    if (body.version <= account.layout) return c.json({ version: account.layout }, 409);
+    const checked = checkLayout(body.layout);
+    if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    const over = await overLimit(c, account);
+    if (over) return over;
+    const { id, layout: base } = account;
+    const version = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);
     if (version === null) return c.json({ version: account.layout }, 409);
     return c.json({ version });
   });

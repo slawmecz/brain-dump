@@ -29,6 +29,8 @@ export interface SyncReply {
   /** The device was ahead of the database (a restore): it gets everything again. */
   restart?: true;
   layout?: { version: number; data: unknown };
+  /** The device holds a newer layout than the database (a restore): it gives it back. */
+  layoutAhead?: true;
 }
 
 const PAGE_SIZE = 1000;
@@ -117,7 +119,15 @@ const NEWER = `
 
 const LAYOUT = `SELECT version, body FROM layouts WHERE user = ?1 AND version = ?2`;
 
-const EPOCH = `SELECT value FROM meta WHERE key = 'epoch'`;
+// The database's epoch, and the account's own part once it has one.
+const EPOCH = `
+  SELECT m.value || CASE u.epoch WHEN '' THEN '' ELSE '.' || u.epoch END AS value
+  FROM meta AS m, users AS u
+  WHERE m.key = 'epoch' AND u.id = ?1`;
+
+// A device ahead of the database: it was put back. Every device of the account starts over,
+// also one whose position is below the database's after the first one sent everything again.
+const NEW_EPOCH = `UPDATE users SET epoch = lower(hex(randomblob(8))) WHERE id = ?1`;
 
 type Row = Cell & { seq: number };
 
@@ -134,7 +144,8 @@ export async function sync(
   if (restart) cursor = 0;
   const id = account.id;
   const json = JSON.stringify(cells);
-  const statements = [db.prepare(EPOCH)];
+  const statements = restart ? [db.prepare(NEW_EPOCH).bind(id)] : [];
+  const epochAt = statements.push(db.prepare(EPOCH).bind(id)) - 1;
   let lostAt = -1;
   if (cells.length) {
     statements.push(
@@ -163,9 +174,10 @@ export async function sync(
     cursor: newer.length ? newer[newer.length - 1].seq : cursor,
     cells: [...out.values()],
     more: newer.length === PAGE_SIZE || chars >= PAGE_CHARS,
-    epoch: (results[0].results?.[0] as { value: string } | undefined)?.value ?? "",
+    epoch: (results[epochAt].results?.[0] as { value: string } | undefined)?.value ?? "",
   };
   if (restart) reply.restart = true;
+  if (layoutVersion > account.layout) reply.layoutAhead = true;
   if (withLayout) {
     const found = results[results.length - 1].results?.[0] as
       { version: number; body: string } | undefined;

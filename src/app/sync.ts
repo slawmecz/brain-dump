@@ -28,6 +28,8 @@ interface SyncReply {
   restart?: true;
   refused?: { page: string; row: string; col: string; at: number; reason: string }[];
   layout?: { version: number; data: Layout };
+  /** This device's layout is newer than the server's, which was put back. */
+  layoutAhead?: true;
 }
 
 const BATCH = 500;
@@ -204,6 +206,11 @@ export class Syncer {
           // Another device may have saved one first; the next round brings it.
           if (!(await this.startLayout())) continue;
         }
+        if (reply.layoutAhead && !triedLayout) {
+          triedLayout = true;
+          await this.resendLayout();
+          continue;
+        }
         return refused.size || waiting.some(tooLong) ? "refused" : "ok";
       }
     } catch (e) {
@@ -220,5 +227,14 @@ export class Syncer {
     const { version } = (await res.json()) as { version: number };
     await this.store.setLayout(layout, version);
     return true;
+  }
+
+  /** The server was put back to an older layout than this device's: this one goes back up. */
+  private async resendLayout(): Promise<void> {
+    const { layout, layoutVersion: version } = this.store;
+    if (!layout) return;
+    const res = await post("/api/layout/resend", { version, layout });
+    // 409: the server has as new a layout by now; the next round brings it.
+    if (!res.ok && res.status !== 409) throw new Error(`Sending the layout failed: ${res.status}`);
   }
 }

@@ -121,7 +121,10 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   says what it would send. It sends at most a day's allowance of the account; run it again the
   next day for the rest.
 - After the database is put back to an earlier state, `npm run admin -- epoch --yes` makes every
-  device send all its notes again, so nothing typed since is lost.
+  device send all its notes again, so nothing typed since is lost. A device that finds the
+  database behind it does the same for its account by itself, and gives back its layout when
+  that is newer than the database's. Versions typed since the copy stay in each device's own
+  history; a copy saved on the device and `import` bring them back.
 
 ## Security and privacy
 

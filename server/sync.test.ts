@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { starterLayout } from "../src/core/layout";
+import { saveLayout } from "./layouts";
 import { signIn, signUp, testApp, type TestApp } from "./test-helpers";
 
 interface Reply {
@@ -11,6 +12,7 @@ interface Reply {
   restart?: true;
   refused?: { page: string; row: string; col: string; at: number; reason: string }[];
   layout?: { version: number; data: unknown };
+  layoutAhead?: true;
 }
 
 const cell = (value: string, at: number, row = "2027-01-05") => ({
@@ -175,6 +177,43 @@ describe("sync", () => {
     expect(reply.restart).toBe(true);
   });
 
+  it("starts every device of the account over when one finds the database put back", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const ben = await signUp(t, "ben@example.com");
+    const syncBen = () =>
+      ben.browser.json<Reply>("/sync", {
+        app: 1,
+        user: ben.user.id,
+        cursor: 0,
+        layoutVersion: 0,
+        cells: [],
+      });
+    const now = t.clock.now;
+    const notes = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) =>
+        cell(`n${from + i}`, now - 1000, `row${from + i}`),
+      );
+    await sync(laptop, { cells: notes(0, 5), now });
+    const { cursor: phoneAt, epoch } = await sync(phone, {});
+    const { cursor: laptopAt } = await sync(laptop, { cells: notes(5, 40), now });
+    expect([phoneAt, laptopAt]).toEqual([5, 40]);
+
+    // The database is put back to a copy made at change 2, and nobody runs `admin epoch`.
+    await env.DB.prepare(`UPDATE users SET seq = 2`).run();
+    const restarted = await sync(laptop, { cursor: laptopAt, cells: notes(10, 40), now });
+    expect(restarted.restart).toBe(true);
+    expect(restarted.epoch).not.toBe(epoch);
+    // The laptop sent 30 notes again: the phone's position is below the database's, yet it
+    // starts over too.
+    expect((await sync(phone, { cursor: phoneAt })).epoch).toBe(restarted.epoch);
+    expect((await syncBen()).epoch).toBe(epoch);
+
+    await env.DB.prepare(`UPDATE meta SET value = 'restored' WHERE key = 'epoch'`).run();
+    expect((await sync(phone, { cursor: phoneAt })).epoch).toMatch(/^restored\.[0-9a-f]{16}$/);
+    expect((await syncBen()).epoch).toBe("restored");
+  });
+
   it("tells every device the epoch, which changes when the database is restored", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);
@@ -224,6 +263,48 @@ describe("layout", () => {
     expect(await laptop.json("/layout", { base: 0, layout })).toEqual({ version: 1 });
     expect((await sync(phone, { layoutVersion: 0 })).layout).toEqual({ version: 1, data: layout });
     expect((await sync(phone, { layoutVersion: 1 })).layout).toBeUndefined();
+  });
+
+  it("takes back a device's newer layout after the database was put back", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    await laptop.json("/layout", { base: 0, layout: starterLayout("en") });
+    // The phone held version 7 before the database went back to version 1.
+    const kept = { ...starterLayout("pl"), pages: starterLayout("pl").pages.slice(0, 1) };
+    expect((await sync(phone, { layoutVersion: 7 })).layoutAhead).toBe(true);
+    expect((await sync(laptop, { layoutVersion: 1 })).layoutAhead).toBeUndefined();
+
+    expect(await phone.json("/layout/resend", { version: 7, layout: kept })).toEqual({
+      version: 7,
+    });
+    expect((await sync(laptop, { layoutVersion: 1 })).layout).toEqual({ version: 7, data: kept });
+    expect((await sync(phone, { layoutVersion: 7 })).layoutAhead).toBeUndefined();
+    // A device that held an older one takes this one instead of sending its own.
+    const older = await laptop.call("/layout/resend", { version: 5, layout: starterLayout("en") });
+    expect(older.status).toBe(409);
+    expect(await laptop.json("/layout", { base: 7, layout: starterLayout("en") })).toEqual({
+      version: 8,
+    });
+    const versions = await env.DB.prepare(`SELECT version FROM layouts ORDER BY version`).all();
+    expect(versions.results.map((r) => r.version)).toEqual([1, 7, 8]);
+  });
+
+  it("saves no layout beside the newest when another device changed it first", async () => {
+    const t = testApp();
+    const { laptop, user } = await twoDevices(t);
+    await laptop.json("/layout", { base: 0, layout: starterLayout("en") });
+    // A phone gave back version 7 just after this save read version 1.
+    const body = JSON.stringify(starterLayout("pl"));
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO layouts (user, version, body, at) VALUES (?, 7, ?, 0)`).bind(
+        user.id,
+        body,
+      ),
+      env.DB.prepare(`UPDATE users SET layout = 7 WHERE id = ?`).bind(user.id),
+    ]);
+    expect(await saveLayout(env.DB, user.id, 1, starterLayout("en"), t.clock.now)).toBeNull();
+    const versions = await env.DB.prepare(`SELECT version FROM layouts ORDER BY version`).all();
+    expect(versions.results.map((r) => r.version)).toEqual([1, 7]);
   });
 
   it("refuses a change made to an older version", async () => {
