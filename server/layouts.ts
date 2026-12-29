@@ -123,25 +123,25 @@ export async function hiddenNotes(
 ): Promise<Hidden[]> {
   const parts = before ? hiddenParts(before, after) : [];
   if (!parts.length) return [];
-  const counts = await db.batch<{ n: number }>(
-    parts.map((part) => {
-      const [page, col] = part.split("/");
-      return col === undefined
-        ? db
-            .prepare(`SELECT count(*) AS n FROM cells WHERE user = ? AND page = ? AND value <> ''`)
-            .bind(user, page)
-        : db
-            .prepare(
-              `SELECT count(*) AS n FROM cells
-               WHERE user = ? AND page = ? AND col = ? AND value <> ''`,
-            )
-            .bind(user, page, col);
-    }),
+  // One count per tab and column. A ledger keeps a field's money in columns like "2027-03:in".
+  const pages = [...new Set(parts.map((part) => part.split("/")[0]))];
+  const counts = await db.batch<{ col: string; n: number }>(
+    pages.map((page) =>
+      db
+        .prepare(
+          `SELECT col, count(*) AS n FROM cells
+           WHERE user = ? AND page = ? AND value <> ''
+           GROUP BY col`,
+        )
+        .bind(user, page),
+    ),
   );
-  return parts.flatMap((part, i) => {
-    const notes = counts[i].results[0]?.n ?? 0;
-    if (!notes) return [];
+  return parts.flatMap((part) => {
     const [id, col] = part.split("/");
+    const notes = counts[pages.indexOf(id)].results
+      .filter((c) => col === undefined || c.col === col || c.col.endsWith(`:${col}`))
+      .reduce((sum, c) => sum + c.n, 0);
+    if (!notes) return [];
     const page = before!.pages.find((p) => p.id === id)!;
     if (col === undefined) return [{ page: page.title, notes }];
     const fields = [

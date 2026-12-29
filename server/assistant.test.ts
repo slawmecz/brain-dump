@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { starterLayout, type Layout } from "../src/core/layout";
 import type { Bindings } from "./app";
 import type { Claude } from "./assistant";
+import { hiddenNotes } from "./layouts";
 import { DAY, signUp, SITE, testApp } from "./test-helpers";
 
 type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -277,6 +278,54 @@ describe("assistant", () => {
     const layout = await current();
     expect(layout.version).toBe(3);
     expect(layout.data).toEqual(starterLayout("pl"));
+  });
+
+  it("counts the notes of a hidden money column, whose cells carry their month", async () => {
+    const { browser, user } = await setup([]);
+    const starter = starterLayout("pl");
+    const money = {
+      id: "bills",
+      kind: "ledger" as const,
+      title: "Rachunki",
+      fields: [
+        { id: "in", label: "Wpływy" },
+        { id: "out", label: "Wydatki" },
+      ],
+    };
+    const [log, notes] = starter.pages;
+    if (log.kind !== "days") throw new Error("The starter begins with the diary.");
+    const before: Layout = { ...starter, pages: [log, notes, money] };
+    const after: Layout = {
+      ...starter,
+      pages: [
+        { ...log, fields: log.fields.slice(0, 1) },
+        notes,
+        { ...money, fields: money.fields.slice(0, 1) },
+      ],
+    };
+    const cell = (page: string, row: string, col: string, value: string) => ({
+      page,
+      row,
+      col,
+      value,
+      at: 1,
+    });
+    await browser.json("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [
+        cell("bills", "rent", "2027-01:out", "1200"),
+        cell("bills", "rent", "2027-02:out", "1200"),
+        cell("bills", "rent", "2027-01:in", "50"),
+        cell("log", "2027-01-04", "note", "Basen"),
+      ],
+    });
+    expect(await hiddenNotes(env.DB, user.id, before, after)).toEqual([
+      { page: "Dziennik", column: "Notatka", notes: 1 },
+      { page: "Rachunki", column: "Wydatki", notes: 2 },
+    ]);
   });
 
   it("does not save over a change made meanwhile on another device", async () => {
