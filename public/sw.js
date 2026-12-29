@@ -32,9 +32,9 @@ self.addEventListener("fetch", (event) => {
   }
   if (FILES.includes(url.pathname)) {
     event.respondWith(fromCache(url.pathname, request));
-  } else if (request.mode === "navigate") {
-    // Every address in the app shows index.html. It opens from the cache at once, even on slow
-    // Wi-Fi, and the notes sync after that.
+  } else if (request.mode === "navigate" && url.pathname !== "/privacy") {
+    // Every address in the app shows index.html, except the privacy page. It opens from the
+    // cache at once, even on slow Wi-Fi, and the notes sync after that.
     event.respondWith(fromCache("/", request));
   }
 });
