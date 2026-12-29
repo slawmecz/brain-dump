@@ -88,3 +88,42 @@ export function zip(files: ZipFile[], date: Date): Uint8Array<ArrayBuffer> {
   view.setUint32(at + 16, directory, true);
   return out;
 }
+
+const decoder = new TextDecoder();
+
+/**
+ * The files of an archive this module wrote, or of any other whose files are stored. Every file
+ * is checked against its CRC, so a damaged copy is noticed. Compressed files are refused.
+ */
+export function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const damaged = (what: string) => new Error(`The ZIP file is damaged: ${what}.`);
+  // The end record is last; only a comment of at most 64 KB may follow it.
+  const last = bytes.length - 22;
+  let end = last;
+  while (end >= 0 && last - end <= 0xffff && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0 || last - end > 0xffff)
+    throw new Error("This is not a ZIP file, or its end is missing.");
+
+  const files = new Map<string, Uint8Array>();
+  let at = view.getUint32(end + 16, true);
+  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+    if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50)
+      throw damaged("its list of files");
+    const nameLength = view.getUint16(at + 28, true);
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+    if (view.getUint16(at + 10, true) !== 0) {
+      throw new Error(`${name} is compressed in the ZIP file; only stored files can be read.`);
+    }
+    const local = view.getUint32(at + 42, true);
+    if (local + 30 > end || view.getUint32(local, true) !== 0x04034b50) throw damaged(name);
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const size = view.getUint32(at + 20, true);
+    const data = bytes.subarray(start, start + size);
+    if (data.length !== size || crc32(data) !== view.getUint32(at + 16, true)) throw damaged(name);
+    if (files.has(name)) throw damaged(`${name} is in it twice`);
+    files.set(name, data);
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return files;
+}
