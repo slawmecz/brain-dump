@@ -1,3 +1,5 @@
+import { VERSION_GAP } from "../src/core/sheet";
+
 export interface Cell {
   page: string;
   row: string;
@@ -28,9 +30,6 @@ export interface SyncReply {
 }
 
 const PAGE_SIZE = 1000;
-
-/** How long someone may type on in a cell and still have one version in the history. */
-const VERSION_GAP = 10 * 60_000;
 
 // The cells arrive as one JSON array (?2), so a sync costs the same few queries however many
 // cells it carries. ?1 is the account id. Every statement starts from the JSON and finds rows

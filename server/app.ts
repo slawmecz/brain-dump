@@ -5,6 +5,7 @@ import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { checkLayout } from "../src/core/layout";
+import { NOTE_LIMIT } from "../src/core/sheet";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
@@ -63,7 +64,7 @@ const Cell = v.object({
  * book, say) never holds back the others; the device keeps it and says so.
  */
 function problem({ page, row, col, value, at }: v.InferOutput<typeof Cell>): string | null {
-  if (value.length > 100_000) return "too long";
+  if (value.length > NOTE_LIMIT) return "too long";
   const fits =
     page.length >= 1 &&
     page.length <= 40 &&

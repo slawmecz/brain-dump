@@ -27,8 +27,8 @@ export interface Edit {
   col: string;
   value: string;
   at: number;
-  /** 0 until the server has it. */
-  sent: 0 | 1;
+  /** 0 until the server has it, then 1; 2 when it is too long for the server and stays here. */
+  sent: 0 | 1 | 2;
   /**
    * A value sent again after the server was restored from a backup. Its time came from the
    * server, so the server must not correct it for this device's clock.

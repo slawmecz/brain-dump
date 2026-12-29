@@ -125,6 +125,28 @@ describe("local store", () => {
     expect(unsent(store)).toEqual(["Zadzwonić do Bena w sprawie auta"]);
   });
 
+  it("keeps typing on as one edit for ten minutes after the last key, as the server does", async () => {
+    const store = await Store.open(fresh(), jan);
+    store.set("log", "2027-01-05", "hours", "8", 1000);
+    store.set("log", "2027-01-05", "hours", "18", 1000 + 9 * 60_000);
+    store.set("log", "2027-01-06", "hours", "8", 1000);
+    store.set("log", "2027-01-06", "hours", "18", 1000 + 11 * 60_000);
+    expect(unsent(store)).toEqual(["18", "8", "18"]);
+  });
+
+  it("keeps every version of a note changed days apart before the server had it", async () => {
+    const day = 86_400_000;
+    const store = await Store.open(fresh(), jan);
+    store.set("notes", "a1", "text", "Spotkanie z Anną i Tomkiem", 1000);
+    store.set("notes", "a1", "text", "Spotkanie z Tomkiem", 1000 + day);
+    store.set("notes", "a1", "text", "Odwołane", 1000 + 4 * day);
+    expect(unsent(store)).toEqual([
+      "Spotkanie z Anną i Tomkiem",
+      "Spotkanie z Tomkiem",
+      "Odwołane",
+    ]);
+  });
+
   it("keeps one earlier version when a typo is fixed, not one per key", async () => {
     const store = await Store.open(fresh(), jan);
     const at = retype(store, "", "Dentysta o 9", 1000);

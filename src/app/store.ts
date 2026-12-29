@@ -1,5 +1,5 @@
 import type { Layout } from "../core/layout";
-import { cellYear, Sheet } from "../core/sheet";
+import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP } from "../core/sheet";
 import {
   allCells,
   allEdits,
@@ -165,7 +165,8 @@ export class Store {
    * The edit that keeps a new value. While someone types on, or deletes back over what was
    * already there, the last unsent edit grows with the text: nothing would be lost, because its
    * text is still in the new value or in the edit before it. Anything else, such as a note
-   * typed over before the server had it, starts a new edit, so the first text stays too.
+   * typed over before the server had it, or a pause of more than VERSION_GAP, starts a new
+   * edit, so the first text stays too.
    */
   private record(cell: StoredCell): Edit {
     const edits = this.mine.get(cell.k) ?? [];
@@ -173,7 +174,7 @@ export class Store {
     const before = edits.at(-2);
     const kept = (text: string) =>
       within(text, cell.value) || (!!before && within(text, before.value));
-    if (last && !last.sent && kept(last.value)) {
+    if (last && !last.sent && cell.at - last.at < VERSION_GAP && kept(last.value)) {
       last.value = cell.value;
       last.at = cell.at;
       return last;
@@ -181,8 +182,24 @@ export class Store {
     const { k, page, row, col, value, at } = cell;
     const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };
     this.mine.set(k, [...edits.slice(-1), edit]);
+    this.hold(k);
     this.outbox.set(edit.n, edit);
     return edit;
+  }
+
+  /**
+   * A note too long for the server is never sent. Once the cell holds a newer value, that note
+   * stops waiting and stays in this device's history, so the cell can sync again.
+   */
+  private hold(k: string) {
+    const held: Edit[] = [];
+    for (const edit of this.outbox.values()) {
+      if (edit.k !== k || edit.value.length <= NOTE_LIMIT) continue;
+      edit.sent = 2;
+      this.outbox.delete(edit.n);
+      held.push(edit);
+    }
+    if (held.length) putEdits(this.db, held).catch(() => this.saveFailed());
   }
 
   /**

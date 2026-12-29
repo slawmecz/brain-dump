@@ -19,8 +19,9 @@ interface Sent {
 }
 
 /**
- * A server that keeps notes up to 100,000 characters, like the real one. The first requests
- * get the given failures instead of an answer, the next ones the given replies.
+ * A server that takes requests up to 1 MiB and keeps notes up to 100,000 characters, like the
+ * real one. The first requests get the given failures instead of an answer, the next ones the
+ * given replies.
  */
 function server({
   failures = [] as (Response | Error)[],
@@ -36,6 +37,7 @@ function server({
     const failure = failures.shift();
     if (failure instanceof Error) throw failure;
     if (failure) return failure;
+    if (new Blob([init.body as string]).size > 1 << 20) return new Response(null, { status: 413 });
     const refused = cells
       .filter((c) => c.value.length > 100_000)
       .map(({ page, row, col, at }) => ({ page, row, col, at, reason: "too long" }));
@@ -66,19 +68,43 @@ describe("syncer", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sends the other notes when the server refuses one, and keeps that one here", async () => {
+  it("never sends a note longer than the server keeps, and keeps it here", async () => {
     const store = await signedIn("syncer-refused");
-    store.set("log", "2027-01-05", "note", "x".repeat(400_000), 1000);
+    store.set("log", "2027-01-05", "note", "x".repeat(1_100_000), 1000);
     store.set("log", "2027-01-06", "note", "Dentysta 9:00", 1001);
     const sent = server();
     const states: SyncState[] = [];
+    const sync = syncer(store, states);
 
-    await syncer(store, states).run();
+    await sync.run();
+    await sync.run();
 
-    expect(rows(sent)).toEqual([["2027-01-05"], ["2027-01-06"]]);
+    expect(rows(sent)).toEqual([["2027-01-06"], []]);
     expect(states).toEqual(["refused"]);
-    expect(store.unsentCells().map((c) => c.row)).toEqual(["2027-01-05"]);
-    expect(store.sheet.get("log", "2027-01-05", "note")).toHaveLength(400_000);
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
+    expect(store.sheet.get("log", "2027-01-05", "note")).toHaveLength(1_100_000);
+  });
+
+  it("keeps a note too long for the server in this device's history once it is replaced", async () => {
+    const store = await signedIn("syncer-replaced");
+    store.set("log", "2027-01-05", "note", "x".repeat(400_000), 1000);
+    const sent = server();
+    const sync = syncer(store);
+    await sync.run();
+    expect(sync.state).toBe("refused");
+
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 2000);
+    await sync.run();
+
+    expect(sync.state).toBe("ok");
+    expect(rows(sent)).toEqual([[], ["2027-01-05"]]);
+    const { log } = await store.everything();
+    expect(log.map((edit) => [edit.value.length, edit.sent])).toEqual([
+      [400_000, 2],
+      [13, 1],
+    ]);
+    const again = await Store.open("syncer-replaced", new Date(2027, 0, 5));
+    expect(again.unsentCells()).toEqual([]);
   });
 
   it("tries even when the browser says it is offline", async () => {

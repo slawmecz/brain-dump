@@ -1,4 +1,5 @@
 import type { Layout } from "../core/layout";
+import { NOTE_LIMIT } from "../core/sheet";
 import type { Edit } from "./db";
 import { cellKey, type CellValue, type Store } from "./store";
 
@@ -28,6 +29,9 @@ const BATCH_CHARS = 300_000;
 const KEEPALIVE_CHARS = 20_000;
 /** How long a slow connection gets for one request, before it is tried again with less. */
 const TIMEOUT = 30_000;
+
+/** A note the server would refuse is never sent: it could hold back every other one. */
+const tooLong = (cell: Edit) => cell.value.length > NOTE_LIMIT;
 
 const sizeOf = (cell: Edit) =>
   cell.page.length + cell.row.length + cell.col.length + cell.value.length + 60;
@@ -154,7 +158,8 @@ export class Syncer {
     const refused = new Set<string>();
     try {
       for (;;) {
-        const unsent = this.store.unsentCells().filter((cell) => !refused.has(cell.k));
+        const waiting = this.store.unsentCells();
+        const unsent = waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k));
         const sent = nextBatch(unsent, this.batch, this.chars);
         const res = await post("/api/sync", this.body(sent));
         // 409: the browser is signed in to another account than the one these notes belong to.
@@ -182,7 +187,7 @@ export class Syncer {
           // Another device may have saved one first; the next round brings it.
           if (!(await this.startLayout())) continue;
         }
-        return refused.size ? "refused" : "ok";
+        return refused.size || waiting.some(tooLong) ? "refused" : "ok";
       }
     } catch (e) {
       if ((e as Error).name === "TimeoutError") this.shrink();
