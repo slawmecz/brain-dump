@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Notatki",
-  "short_name": "Notatki",
-  "lang": "pl",
+  "name": "Brain Dump",
+  "short_name": "Brain Dump",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

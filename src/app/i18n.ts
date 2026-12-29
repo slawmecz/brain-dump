@@ -1,7 +1,7 @@
 import type { Lang } from "../core/dates";
 
 const pl = {
-  appName: "Notatki",
+  appName: "Brain Dump",
   day: "Dzień",
   year: "Rok",
   previous: "Wcześniej",
@@ -88,7 +88,7 @@ const pl = {
 };
 
 const en: typeof pl = {
-  appName: "Notes",
+  appName: "Brain Dump",
   day: "Day",
   year: "Year",
   previous: "Earlier",
