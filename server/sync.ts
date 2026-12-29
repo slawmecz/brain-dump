@@ -109,6 +109,20 @@ const EPOCH = `SELECT value FROM meta WHERE key = 'epoch'`;
 
 type Row = Cell & { seq: number };
 
+/**
+ * Saves cells as a device's edits are saved: each one a new version in the history (or the
+ * version it types on), the later edit winning, with new change numbers.
+ */
+export function saveCells(db: D1Database, user: number, cells: Cell[]): D1PreparedStatement[] {
+  const json = JSON.stringify(cells);
+  return [
+    db.prepare(GROW_VERSION).bind(user, json, VERSION_GAP),
+    db.prepare(ADD_VERSION).bind(user, json),
+    db.prepare(SAVE).bind(user, json),
+    db.prepare(COUNT).bind(user, json),
+  ];
+}
+
 /** Saves what a device sends and returns what changed since its cursor, in one batch. */
 export async function sync(
   db: D1Database,
@@ -125,12 +139,7 @@ export async function sync(
   const statements = [db.prepare(EPOCH)];
   let lostAt = -1;
   if (cells.length) {
-    statements.push(
-      db.prepare(GROW_VERSION).bind(id, json, VERSION_GAP),
-      db.prepare(ADD_VERSION).bind(id, json),
-      db.prepare(SAVE).bind(id, json),
-      db.prepare(COUNT).bind(id, json),
-    );
+    statements.push(...saveCells(db, id, cells));
     lostAt = statements.push(db.prepare(LOST).bind(id, json)) - 1;
   }
   const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE)) - 1;

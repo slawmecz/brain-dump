@@ -1,8 +1,8 @@
 import { Fragment } from "preact";
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import type { Lang } from "../core/dates";
+import { dayKey, type Lang } from "../core/dates";
 import type { Strings } from "./i18n";
-import { restoreLayout } from "./restore";
+import { restoreLayout, type Restored } from "./restore";
 import { Button } from "./ui";
 
 /** A tab, or a column of it, that a change hid while it holds notes. */
@@ -12,14 +12,27 @@ export interface Hidden {
   notes: number;
 }
 
+/** A note the assistant wrote, and what the cell held before. */
+export interface WrittenNote {
+  page: string;
+  row: string;
+  col: string;
+  value: string;
+  was: string;
+}
+
 export interface ChatLine {
   role: "user" | "assistant";
   text: string;
-  /** Takes back the change this answer made. */
+  /** Takes back the change of the layout this answer made. */
   undo?: { base: number; version: number };
   hidden?: Hidden[];
-  /** The change was taken back, or could not be because the layout changed again since. */
-  undone?: "ok" | "moved";
+  notes?: WrittenNote[];
+  /**
+   * The answer was taken back, or not all of it: the layout, or some of the notes, changed
+   * again since.
+   */
+  undone?: "ok" | "moved" | "notesMoved";
 }
 
 interface Answer {
@@ -28,6 +41,7 @@ interface Answer {
   budget?: true;
   undo?: ChatLine["undo"];
   hidden?: Hidden[];
+  notes?: WrittenNote[];
 }
 
 /** The part of the Web Speech API used here (Chrome and Edge call it webkitSpeechRecognition). */
@@ -51,11 +65,16 @@ interface Props {
   setChat: Dispatch<StateUpdater<ChatLine[]>>;
   /** Called after every answer: a change may have been saved even when the answer failed. */
   onAnswer: () => void;
+  /** Writes back what the notes held before, where they still say what the assistant wrote. */
+  takeBack: (notes: WrittenNote[]) => Promise<Restored>;
   onClose: () => void;
 }
 
-/** A chat that changes how the notebook is built. It never sees the notes themselves. */
-export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) {
+/**
+ * A chat that changes how the notebook is built, and writes the notes it is asked to write.
+ * It doesn't read the notes; the server shows it a cell only before writing over it.
+ */
+export function Assistant({ t, lang, chat, setChat, onAnswer, takeBack, onClose }: Props) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -79,12 +98,16 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) 
     setDraft("");
     setProblem("");
     setBusy(true);
+    const now = new Date();
     let failed = t.assistantFailed;
     try {
       const res = await fetch("/api/assistant", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat: asked.slice(-20).map(({ role, text }) => ({ role, text })) }),
+        body: JSON.stringify({
+          chat: asked.slice(-20).map(({ role, text }) => ({ role, text })),
+          today: dayKey(now.getFullYear(), now.getMonth() + 1, now.getDate()),
+        }),
       }).catch(() => null);
       if (!res) failed = navigator.onLine ? t.assistantFailed : t.assistantOffline;
       else if (res.status === 429) {
@@ -92,10 +115,11 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) 
         failed = error === "budget" ? t.assistantBudget : t.assistantLimit;
       } else if (res.status === 403 || res.status === 503) failed = t.assistantOff;
       else if (res.ok) {
-        const { reply, changed, budget, undo, hidden } = (await res.json()) as Answer;
+        const { reply, changed, budget, undo, hidden, notes } = (await res.json()) as Answer;
         // A change is shown even when the answer got cut off, so it can be taken back.
-        if (reply || changed) {
-          setChat([...asked, { role: "assistant", text: reply || t.changedLayout, undo, hidden }]);
+        if (reply || changed || notes) {
+          const text = reply || (changed ? t.changedLayout : t.wroteNotes);
+          setChat([...asked, { role: "assistant", text, undo, hidden, notes }]);
           if (budget) setProblem(t.assistantBudget);
           return;
         }
@@ -113,15 +137,19 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) 
 
   async function undo(i: number) {
     const line = chat[i];
-    if (!line.undo || undoing.current || busy) return;
+    if ((!line.undo && !line.notes) || undoing.current || busy) return;
     undoing.current = true;
     setProblem("");
-    const restored = await restoreLayout(line.undo);
+    const layout: Restored = line.undo ? await restoreLayout(line.undo) : "ok";
+    const notes: Restored =
+      line.notes && (layout === "ok" || layout === "moved") ? await takeBack(line.notes) : "ok";
     undoing.current = false;
-    if (restored === "ok" || restored === "moved") {
-      setChat((lines) => lines.map((l, j) => (j === i ? { ...l, undone: restored } : l)));
+    const failed = [layout, notes].find((r) => r === "offline" || r === "failed");
+    if (failed) {
+      setProblem(failed === "offline" ? t.assistantOffline : t.assistantFailed);
     } else {
-      setProblem(restored === "offline" ? t.assistantOffline : t.assistantFailed);
+      const undone = layout === "moved" ? "moved" : notes === "moved" ? "notesMoved" : "ok";
+      setChat((lines) => lines.map((l, j) => (j === i ? { ...l, undone } : l)));
     }
     onAnswer();
   }
@@ -170,10 +198,18 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) 
                   {t.hiddenNotes(h.page, h.column, h.notes)}
                 </p>
               ))}
-            {line.undo && !line.undone && (
+            {(line.undo || line.notes) && !line.undone && (
               <Button onClick={() => void undo(i)}>{t.undoChange}</Button>
             )}
-            {line.undone && <p class="notice">{line.undone === "ok" ? t.undone : t.undoMoved}</p>}
+            {line.undone && (
+              <p class="notice">
+                {line.undone === "ok"
+                  ? t.undone
+                  : line.undone === "moved"
+                    ? t.undoMoved
+                    : t.notesMoved}
+              </p>
+            )}
           </Fragment>
         ))}
         {busy && <p class="working">{t.assistantWorking}</p>}

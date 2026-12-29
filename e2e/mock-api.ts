@@ -122,11 +122,24 @@ export function mockApi(): Plugin {
           });
         }
         if (url.pathname === "/assistant" && req.method === "POST") {
-          // A stand-in that knows one request, enough to try the panel without an API key.
-          const { chat } = JSON.parse(await read(req)) as { chat: { text: string }[] };
-          if (!/większe|bigger/i.test(chat.at(-1)?.text ?? "")) {
+          // A stand-in that knows two requests, enough to try the panel without an API key.
+          const { chat, today } = JSON.parse(await read(req)) as {
+            chat: { text: string }[];
+            today: string;
+          };
+          const said = chat.at(-1)?.text ?? "";
+          if (/wpisz|write/i.test(said)) {
+            const was = account.cells.get(`log|${today}|hours`)?.value ?? "";
+            account.put({ page: "log", row: today, col: "hours", value: "7", at: Date.now() });
             return send(res, 200, {
-              reply: "W wersji pokazowej umiem tylko powiększyć litery.",
+              reply: "Wpisałem 7 godzin na dziś.",
+              changed: false,
+              notes: [{ page: "log", row: today, col: "hours", value: "7", was }],
+            });
+          }
+          if (!/większe|bigger/i.test(said)) {
+            return send(res, 200, {
+              reply: "W wersji pokazowej umiem tylko powiększyć litery i wpisać godziny na dziś.",
               changed: false,
             });
           }

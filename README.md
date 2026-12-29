@@ -15,8 +15,9 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
 - Nothing is lost: every change is a new version, the database refuses to delete or overwrite
   history, and the History panel brings back any earlier value or table layout.
 - Export of all notes to a ZIP with Excel and CSV files.
-- An assistant that changes the tables when asked, typed or spoken. It sees the layout of the
-  tables, not the notes.
+- An assistant that changes the tables, or writes a note, when asked, typed or spoken. It sees the
+  layout of the tables; of the notes, only one it would write over (it asks first) and the names
+  of the items in a yearly table it writes in. What it writes is a new version like any other.
 - English or Polish, per account.
 
 ## How it is built

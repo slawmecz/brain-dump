@@ -29,7 +29,7 @@ const pl = {
   close: "Zamknij",
   assistant: "Asystent",
   assistantIntro:
-    "Napisz albo powiedz, co zmienić w tabelach, na przykład: „dodaj kolumnę Uwagi w zakładce Sen” albo „większe litery”. Asystent nie widzi Twoich notatek.",
+    "Napisz albo powiedz, co zmienić w tabelach albo co w nich wpisać, na przykład: „dodaj kolumnę Uwagi w zakładce Sen” albo „wpisz na jutro: dentysta 9:00”. Asystent nie przegląda Twoich notatek i wpisuje tylko to, o co poprosisz.",
   you: "Ty",
   yourMessage: "Twoja wiadomość",
   send: "Wyślij",
@@ -70,12 +70,15 @@ const pl = {
   historyOffline: "Historia działa tylko z internetem. Notatki zapisują się jak zwykle.",
   historyFailed: "Nie udało się wczytać historii. Spróbuj za chwilę.",
   changedLayout: "Zmieniłem układ tabel.",
+  wroteNotes: "Wpisałem notatki.",
   hiddenNotes: (page: string, column: string | undefined, notes: number) =>
     `${column ? `Ukryto kolumnę »${column}« w zakładce »${page}«` : `Ukryto zakładkę »${page}«`} (liczba wpisów: ${notes}). Wpisy zostają zapisane i wrócą, gdy cofniesz tę zmianę.`,
   undoChange: "Cofnij tę zmianę",
   undone: "Cofnięto tę zmianę. Obie wersje są zapisane w historii.",
   undoMoved:
     "Nie cofnięto, bo układ zmienił się w międzyczasie. Wcześniejsze wersje są w Historii.",
+  notesMoved:
+    "Nie cofnięto wpisów, które zmieniły się w międzyczasie. Wcześniejsze wersje są w Historii.",
   copyIntro:
     "Możesz też zapisać na dysku kopię wszystkich notatek z całą historią. Tabele z kopii otwierają się w Excelu, bez tej aplikacji.",
   saveCopy: "Zapisz kopię na dysk",
@@ -115,7 +118,7 @@ const en: typeof pl = {
   close: "Close",
   assistant: "Assistant",
   assistantIntro:
-    "Write or say what to change in the tables, for example “add a Remarks column to Sleep” or “bigger letters”. The assistant can't see your notes.",
+    "Write or say what to change in the tables or what to write in them, for example “add a Remarks column to Sleep” or “write for tomorrow: dentist at 9”. The assistant doesn't look through your notes and writes only what you ask for.",
   you: "You",
   yourMessage: "Your message",
   send: "Send",
@@ -156,12 +159,15 @@ const en: typeof pl = {
   historyOffline: "The history needs the internet. Notes save as usual.",
   historyFailed: "Could not load the history. Try again in a moment.",
   changedLayout: "I changed the layout of the tables.",
+  wroteNotes: "I wrote the notes.",
   hiddenNotes: (page: string, column: string | undefined, notes: number) =>
     `${column ? `The column »${column}« in »${page}«` : `The tab »${page}«`} is hidden now (${notes} ${notes === 1 ? "entry" : "entries"}). Nothing was deleted: the entries come back when you undo this change.`,
   undoChange: "Undo this change",
   undone: "This change was undone. Both versions are kept in the history.",
   undoMoved:
     "Not undone: the layout changed again in the meantime. Earlier versions are in the History.",
+  notesMoved:
+    "Entries that changed in the meantime were not undone. Earlier versions are in the History.",
   copyIntro:
     "You can also save a copy of all notes with their whole history. The tables in it open in Excel, without this app.",
   saveCopy: "Save a copy to disk",

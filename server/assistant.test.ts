@@ -45,6 +45,9 @@ const tool = (name: string, input: unknown) =>
   message("tool_use", [{ type: "tool_use", id: `toolu_${++toolIds}`, name, input }]);
 const change = (...operations: unknown[]) => tool("change_layout", { operations });
 const undo = () => tool("undo_layout", {});
+const write = (replace: boolean, ...entries: unknown[]) =>
+  tool("write_notes", { entries, replace });
+const hours = (value: string, row = "2027-01-05") => ({ tab: "log", row, column: "hours", value });
 const op = (kind: string, path: string, value?: unknown) => ({
   op: kind,
   path,
@@ -142,6 +145,7 @@ describe("assistant", () => {
       tools: [
         { name: "change_layout", strict: true },
         { name: "undo_layout", strict: true },
+        { name: "write_notes", strict: true },
       ],
       messages: [{ role: "user", content: "Zmień nazwę pierwszej zakładki na Praca" }],
     });
@@ -149,6 +153,7 @@ describe("assistant", () => {
     const [heading, shown] = system[1].text.split("\n");
     expect(heading).toBe("The current layout:");
     expect(JSON.parse(shown)).toEqual(starterLayout("pl"));
+    expect(system[2].text).toBe("Today is 2027-01-05, a Tuesday.");
     // The model's own turn goes back as it came, then the result of its tool call.
     expect(second.messages[1]).toEqual({ role: "assistant", content: answer.content });
     expect(results(second)).toMatchObject([
@@ -386,6 +391,84 @@ describe("assistant", () => {
     expect(claude.requests).toHaveLength(1);
     expect((await current()).data.fontSize).toBe(24);
     expect((await month("2027-02")).held).toBe(0);
+  });
+
+  it("writes the notes it is asked for, and the app gets what to take back", async () => {
+    const { ask, claude, browser, user } = await setup([
+      write(false, hours("7")),
+      write(true, hours("7,5")),
+      text("Wpisałem 7,5 godziny na dziś."),
+    ]);
+    const res = await ask("Wpisz na dziś 7,5 godziny");
+    expect(await res.json()).toEqual({
+      reply: "Wpisałem 7,5 godziny na dziś.",
+      changed: false,
+      notes: [{ page: "log", row: "2027-01-05", col: "hours", value: "7,5", was: "" }],
+    });
+    expect(results(claude.requests[1])).toMatchObject([
+      { content: 'Written: Dziennik · 5 stycznia 2027 · Godz.: "7".', is_error: false },
+    ]);
+    const synced = await browser.json("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [],
+    });
+    expect(synced.cells).toMatchObject([{ page: "log", row: "2027-01-05", value: "7,5" }]);
+  });
+
+  it("hands back what is in a cell before writing over it, and writes nothing", async () => {
+    const { t, ask, claude, browser, user } = await setup([
+      write(false, hours("8", "2027-01-04")),
+      text("W tym dniu jest już wpisane 6. Zastąpić?"),
+    ]);
+    const cell = {
+      page: "log",
+      row: "2027-01-04",
+      col: "hours",
+      value: "6",
+      at: t.clock.now - DAY,
+    };
+    await browser.json("/sync", {
+      app: 1,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [cell],
+    });
+    expect(await (await ask("Wpisz wczoraj 8 godzin")).json()).toEqual({
+      reply: "W tym dniu jest już wpisane 6. Zastąpić?",
+      changed: false,
+    });
+    expect(results(claude.requests[1])).toMatchObject([
+      { content: expect.stringContaining('Godz.: "6"'), is_error: true },
+    ]);
+    const value = await env.DB.prepare(`SELECT value FROM cells WHERE row = '2027-01-04'`).first();
+    expect(value).toEqual({ value: "6" });
+  });
+
+  it("counts today from the device's date only when it is a day or less from the server's", async () => {
+    const { browser, claude } = await setup([text("a"), text("b"), text("c")]);
+    for (const today of ["2027-01-06", "2027-03-01", undefined]) {
+      await browser.call("/assistant", { chat: [{ role: "user", text: "Która data?" }], today });
+    }
+    const said = claude.requests.map((r) => (r.system as { text: string }[])[2].text);
+    expect(said).toEqual([
+      "Today is 2027-01-06, a Wednesday.",
+      "Today is 2027-01-05, a Tuesday.",
+      "Today is 2027-01-05, a Tuesday.",
+    ]);
+  });
+
+  it("keeps the notes it wrote when the budget runs out on the way", async () => {
+    const costly = write(false, hours("7"));
+    costly.usage = { ...costly.usage, output_tokens: 480_000 };
+    const { t, ask } = await setup([costly, text("Gotowe.")]);
+    t.clock.now = Date.UTC(2027, 1, 10, 12);
+    const res = await ask("Wpisz 10 lutego 7 godzin");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ reply: "", budget: true, notes: [{ value: "7" }] });
   });
 
   it("sends the request again when the answer broke the tools' schema", async () => {
