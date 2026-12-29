@@ -4,6 +4,7 @@ import {
   compare,
   folderName,
   fromSql,
+  inSteps,
   newestFirst,
   wentDown,
   type Cell,
@@ -165,5 +166,39 @@ describe("wentDown", () => {
     expect(wentDown(before, gone)).toEqual([
       "account 1 (a@example.com) is no longer in the database",
     ]);
+  });
+
+  it("leaves out an account that could not be copied this time", () => {
+    const before = summary([{}, { id: 2, email: "b@example.com" }]);
+    expect(wentDown(before, summary([{ id: 2, email: "b@example.com" }]), new Set([1]))).toEqual(
+      [],
+    );
+  });
+});
+
+describe("inSteps", () => {
+  const rows = Array.from({ length: 12_001 }, (_, n) => ({ n }));
+
+  it("reads in steps, and halves a step the database can't answer at once", () => {
+    const steps: number[] = [];
+    const read = (step: number, last: { n: number } | undefined) => {
+      steps.push(step);
+      // As D1 does with a result over 50 MB.
+      if (step > 3000) throw new Error("D1_ERROR: the result is too big");
+      const from = last ? last.n + 1 : 0;
+      return rows.slice(from, from + step);
+    };
+    expect(inSteps(read)).toEqual(rows);
+    expect(steps).toEqual([5000, 2500, 2500, 2500, 2500, 2500]);
+  });
+
+  it("gives up when not even one row can be read", () => {
+    let tries = 0;
+    const read = () => {
+      tries++;
+      throw new Error("no connection");
+    };
+    expect(() => inSteps(read)).toThrow("no connection");
+    expect(tries).toBe(14);
   });
 });

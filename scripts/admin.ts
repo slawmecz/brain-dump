@@ -61,6 +61,7 @@ import {
   compare,
   folderName,
   fromSql,
+  inSteps,
   newestFirst,
   wentDown,
   type Cell,
@@ -98,20 +99,6 @@ function sql(query: string): { results: Row[] } {
   return JSON.parse(out)[0];
 }
 
-const STEP = 5000;
-
-/** All rows of a query, read a step at a time, each step after the last row of the one before. */
-function inSteps(query: (last: Row | undefined) => string): Row[] {
-  const all: Row[] = [];
-  let last: Row | undefined;
-  do {
-    const { results } = sql(query(last));
-    all.push(...results);
-    last = results.length === STEP ? results.at(-1) : undefined;
-  } while (last);
-  return all;
-}
-
 // Texts are read as hex, so they arrive byte for byte whatever wrangler's output does on the
 // way. A copy is then exact, and where the SQL file differs from it, the SQL file is wrong.
 const hexed = (...columns: string[]) => columns.map((c) => `hex(${c}) AS ${c}`).join(", ");
@@ -129,21 +116,29 @@ const cellOf = (c: Row): Cell => ({
 /** Everything an account holds, read a step at a time. */
 function readNotes(id: number): Stored {
   const [user] = sql(`SELECT seq, layout FROM users WHERE id = ${id}`).results;
-  const layouts = sql(
-    `SELECT version, at, ${hexed("body")} FROM layouts WHERE user = ${id} ORDER BY version`,
-  ).results.map((l) => ({ version: Number(l.version), at: Number(l.at), body: fromHex(l.body) }));
+  const layouts = inSteps<Row>(
+    (step, last) =>
+      sql(
+        `SELECT version, at, ${hexed("body")} FROM layouts
+         WHERE user = ${id} AND version > ${last?.version ?? 0} ORDER BY version LIMIT ${step}`,
+      ).results,
+  ).map((l) => ({ version: Number(l.version), at: Number(l.at), body: fromHex(l.body) }));
   // By change number, as devices sync: a row changed in the meantime comes again later, so
   // none is missed, and the last one read is the newest.
-  const cells = inSteps(
-    (last) =>
-      `SELECT ${hexed("page", "row", "col", "value")}, at, seq FROM cells
-       WHERE user = ${id} AND seq > ${last?.seq ?? -1} ORDER BY seq LIMIT ${STEP}`,
+  const cells = inSteps<Row>(
+    (step, last) =>
+      sql(
+        `SELECT ${hexed("page", "row", "col", "value")}, at, seq FROM cells
+         WHERE user = ${id} AND seq > ${last?.seq ?? -1} ORDER BY seq LIMIT ${step}`,
+      ).results,
   ).map(cellOf);
-  const history = inSteps((last) => {
+  const history = inSteps<Row>((step, last) => {
     const seq = last?.seq ?? -1;
-    return `SELECT id, ${hexed("page", "row", "col", "value")}, at, seq FROM history
-            WHERE user = ${id} AND seq >= ${seq} AND (seq > ${seq} OR id > ${last?.id ?? 0})
-            ORDER BY seq, id LIMIT ${STEP}`;
+    return sql(
+      `SELECT id, ${hexed("page", "row", "col", "value")}, at, seq FROM history
+       WHERE user = ${id} AND seq >= ${seq} AND (seq > ${seq} OR id > ${last?.id ?? 0})
+       ORDER BY seq, id LIMIT ${step}`,
+    ).results;
   }).map((h) => ({ id: Number(h.id), ...cellOf(h) }));
   return {
     seq: Number(user.seq),
@@ -392,28 +387,37 @@ function backup(root: string, asked: string[]): void {
         warnings.push(`${address} has no account yet`);
       }
     }
+    // One account that can't be copied must not cost the copies of the others.
+    const notCopied = new Set<number>();
     for (const user of users) {
       const id = Number(user.id);
-      const notes = readNotes(id);
-      const data = exportData(user, notes);
-      const { name, bytes } = buildExport(data);
-      const file = `${id}-${name}`;
-      writeFileSync(path.join(folder, file), bytes);
-      const written = readFileSync(path.join(folder, file));
-      const wrong = copyProblem(written, data);
-      if (wrong) problems.push(`${file}: ${wrong}`);
-      copies.set(id, notes);
-      accounts.push({
-        id,
-        email: String(user.email),
-        file,
-        sha256: sha256(written),
-        seq: notes.seq,
-        layout: notes.layout,
-        cells: notes.cells.length,
-        history: notes.history.length,
-        layouts: notes.layouts.length,
-      });
+      try {
+        const notes = readNotes(id);
+        const data = exportData(user, notes);
+        const { name, bytes } = buildExport(data);
+        const file = `${id}-${name}`;
+        writeFileSync(path.join(folder, file), bytes);
+        const written = readFileSync(path.join(folder, file));
+        const wrong = copyProblem(written, data);
+        if (wrong) problems.push(`${file}: ${wrong}`);
+        copies.set(id, notes);
+        accounts.push({
+          id,
+          email: String(user.email),
+          file,
+          sha256: sha256(written),
+          seq: notes.seq,
+          layout: notes.layout,
+          cells: notes.cells.length,
+          history: notes.history.length,
+          layouts: notes.layouts.length,
+        });
+      } catch (e) {
+        notCopied.add(id);
+        problems.push(
+          `account ${id} (${user.email}) was not copied: ${e instanceof Error ? e.message : e}`,
+        );
+      }
     }
 
     // Made after the copies, so it holds at least what they hold.
@@ -455,7 +459,7 @@ function backup(root: string, asked: string[]): void {
       if (before.summary.epoch !== summary.epoch) {
         warnings.push(`the database was restored since the copy in ${before.folder}`);
       }
-      for (const p of wentDown(before.summary, summary)) {
+      for (const p of wentDown(before.summary, summary, notCopied)) {
         problems.push(`${p}, since the copy in ${before.folder}`);
       }
     }

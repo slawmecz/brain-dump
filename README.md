@@ -113,7 +113,9 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
 - `npm run admin -- backup <folder>` makes a dated folder with a copy of every account (the same
   ZIP the app exports) and the database as SQL. Every copy is read back and checked, and the
   command fails when any count went down since the copy before. With emails, only those accounts
-  are copied and the SQL file is not kept. Run it on a schedule (Task Scheduler, cron).
+  are copied and the SQL file is not kept. Run it on a schedule (Task Scheduler, cron), from a
+  checkout of its own that you update at each release, so it never runs half-finished changes.
+  One account that can't be copied is reported, and the others are still copied.
 - `npm run admin -- import <copy.zip> <email>` sends the notes of a copy back through the API,
   as a device would: nothing newer is overwritten and nothing is deleted. Without `--yes` it only
   says what it would send. It sends at most a day's allowance of the account; run it again the

@@ -181,14 +181,18 @@ const COUNTS = {
   layouts: "the layouts",
 } as const;
 
-/** What went down since an earlier copy. Nothing is ever deleted, so nothing should. */
-export function wentDown(before: Summary, now: Summary): string[] {
+/**
+ * What went down since an earlier copy. Nothing is ever deleted, so nothing should. Accounts
+ * that could not be copied this time are left out: their own problem says why.
+ */
+export function wentDown(before: Summary, now: Summary, notCopied = new Set<number>()): string[] {
   const out: string[] = [];
   const accounts = new Map(now.accounts.map((a) => [a.id, a]));
   // A copy of some accounts says nothing about the others.
   const asked = now.only && new Set(now.only);
   for (const was of before.accounts) {
     if (asked && !asked.has(was.email)) continue;
+    if (notCopied.has(was.id)) continue;
     const is = accounts.get(was.id);
     if (!is) {
       out.push(`account ${was.id} (${was.email}) is no longer in the database`);
@@ -201,4 +205,31 @@ export function wentDown(before: Summary, now: Summary): string[] {
     }
   }
   return out;
+}
+
+/** Rows read at once, at most. */
+export const STEP = 5000;
+
+/**
+ * All rows of a query, read a step at a time, each step after the last row of the one before.
+ * A step that fails is read again in halves: D1 answers at most 50 MB at once, and a step of
+ * long notes, each version whole, can be more than that.
+ */
+export function inSteps<R>(read: (step: number, last: R | undefined) => R[]): R[] {
+  const all: R[] = [];
+  let last: R | undefined;
+  let step = STEP;
+  for (;;) {
+    let rows: R[];
+    try {
+      rows = read(step, last);
+    } catch (e) {
+      if (step === 1) throw e;
+      step = Math.ceil(step / 2);
+      continue;
+    }
+    all.push(...rows);
+    if (rows.length < step) return all;
+    last = rows.at(-1);
+  }
 }
