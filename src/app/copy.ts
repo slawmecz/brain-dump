@@ -1,5 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import { buildExport, type ExportCell, type ExportData } from "../export/build";
+import { api } from "./api";
 import type { Strings } from "./i18n";
 import type { Store } from "./store";
 
@@ -23,7 +24,7 @@ const cell = ({ page, row, col, value, at }: ExportCell): ExportCell => ({
 });
 
 async function get<T>(url: string): Promise<T | null> {
-  const res = await fetch(url).catch(() => null);
+  const res = await api(url).catch(() => null);
   return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
 }
 

@@ -1,5 +1,6 @@
 import type { Layout } from "../core/layout";
 import { NOTE_LIMIT } from "../core/sheet";
+import { api } from "./api";
 import type { Edit } from "./db";
 import { cellKey, type CellValue, type Store } from "./store";
 
@@ -48,7 +49,7 @@ function nextBatch(cells: Edit[], count: number, chars: number): Edit[] {
 }
 
 const post = (url: string, body: unknown, init: RequestInit = {}) =>
-  fetch(url, {
+  api(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

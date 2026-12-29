@@ -1,5 +1,6 @@
 import type { Layout } from "../core/layout";
 import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP } from "../core/sheet";
+import { showAccount } from "./api";
 import {
   allCells,
   allEdits,
@@ -103,6 +104,7 @@ export class Store {
     store.layout = layout?.data ?? null;
     store.layoutVersion = layout?.version ?? 0;
     store.user = user ?? null;
+    if (user) showAccount(user.id);
     store.cursor = cursor ?? 0;
     store.epoch = epoch ?? null;
     for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
@@ -317,6 +319,7 @@ export class Store {
 
   async setUser(user: User): Promise<void> {
     this.user = user;
+    showAccount(user.id);
     await setMeta(this.db, "user", user);
     this.changed();
   }

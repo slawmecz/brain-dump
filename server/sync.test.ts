@@ -131,6 +131,20 @@ describe("sync", () => {
     expect(await env.DB.prepare(`SELECT count(*) AS n FROM cells`).first("n")).toBe(0);
   });
 
+  it("refuses a tab that still shows the account signed in before on the browser", async () => {
+    const t = testApp();
+    const anna = await signUp(t);
+    const ben = await signUp(t, "ben@example.com");
+    const tab = (user: { id: number }) => ({ "x-account": String(user.id) });
+    const layout = { base: 0, layout: starterLayout("en") };
+
+    expect((await ben.browser.call("/layout", layout, tab(anna.user))).status).toBe(401);
+    expect((await ben.browser.call("/changes", undefined, tab(anna.user))).status).toBe(401);
+    expect((await ben.browser.call("/layout", layout, tab(ben.user))).status).toBe(200);
+    // Older versions of the app name no account.
+    expect((await ben.browser.call("/changes")).status).toBe(200);
+  });
+
   it("starts a device over when the database was restored from a backup", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);

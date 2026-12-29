@@ -3,6 +3,7 @@ import type { Lang } from "../core/dates";
 import { checkLayout, type Layout } from "../core/layout";
 import { cellPlace, layoutChanges, momentText, sameLayout } from "../core/place";
 import { cellYear } from "../core/sheet";
+import { api } from "./api";
 import { useCopy } from "./copy";
 import type { Strings } from "./i18n";
 import { restoreLayout } from "./restore";
@@ -42,7 +43,7 @@ interface Props {
 
 /** The JSON the server sends, or null when it could not be reached or said no. */
 async function get<T>(url: string): Promise<T | null> {
-  const res = await fetch(url).catch(() => null);
+  const res = await api(url).catch(() => null);
   return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
 }
 

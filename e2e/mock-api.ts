@@ -103,6 +103,9 @@ export function mockApi(): Plugin {
             user: { id: 1, email: "demo@example.com", name: "Demo", ai: true },
           });
         }
+        // Stricter than the real server, which still answers older versions of the app: here a
+        // request that does not name the account of its tab fails, so the tests notice.
+        if (req.headers["x-account"] !== "1") return send(res, 401, { error: "other account" });
         if (url.pathname === "/sync" && req.method === "POST") {
           const body = JSON.parse(await read(req)) as {
             cursor: number;

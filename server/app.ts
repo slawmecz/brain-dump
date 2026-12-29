@@ -199,6 +199,13 @@ export function createApp(deps: Deps) {
   const signedIn = createMiddleware<AppEnv>(async (c, next) => {
     const account = await signedInAccount(c);
     if (!account) return c.json({ error: "signed out" }, 401);
+    // A tab still showing another account, after this one signed in on the same browser: for
+    // that account the browser is signed out. Older versions of the app name no account here,
+    // and /sync checks theirs in the body.
+    const shown = c.req.header("x-account");
+    if (shown !== undefined && shown !== String(account.id)) {
+      return c.json({ error: "other account" }, 401);
+    }
     c.set("account", account);
     await next();
   });

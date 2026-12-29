@@ -19,21 +19,25 @@ interface Sent {
 }
 
 /**
- * A server that takes requests up to 1 MiB and keeps notes up to 100,000 characters, like the
- * real one. The first requests get the given failures instead of an answer, the next ones the
- * given replies.
+ * A server, signed in to `account` on this browser, that takes requests up to 1 MiB and keeps
+ * notes up to 100,000 characters, like the real one. The first requests get the given failures
+ * instead of an answer, the next ones the given replies.
  */
 function server({
   failures = [] as (Response | Error)[],
   replies = [] as object[],
   epoch = "e1",
   onLine = true,
+  account = 1,
 } = {}) {
   const sent: Sent[] = [];
   vi.stubGlobal("navigator", { onLine });
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const { cells } = JSON.parse(init.body as string) as { cells: SentCell[] };
     sent.push({ cells, keepalive: !!init.keepalive });
+    if (new Headers(init.headers).get("x-account") !== String(account)) {
+      return new Response(null, { status: 401 });
+    }
     const failure = failures.shift();
     if (failure instanceof Error) throw failure;
     if (failure) return failure;
@@ -138,6 +142,18 @@ describe("syncer", () => {
     expect(sync.state).toBe("ok");
     expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("keeps the notes here when another account signed in on this browser", async () => {
+    const store = await signedIn("syncer-other-account");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    server({ account: 2 });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe("signedOut");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
   });
 
   it("lets a second call wait until a note typed during a sync has gone out too", async () => {

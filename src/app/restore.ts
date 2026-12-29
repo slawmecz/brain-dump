@@ -1,3 +1,5 @@
+import { api } from "./api";
+
 /** What came of asking the server to bring back an earlier layout. */
 export type Restored = "ok" | "moved" | "offline" | "failed";
 
@@ -7,7 +9,7 @@ export type Restored = "ok" | "moved" | "offline" | "failed";
  * changed again in the meantime.
  */
 export async function restoreLayout(undo: { base: number; version: number }): Promise<Restored> {
-  const res = await fetch("/api/layout/restore", {
+  const res = await api("/api/layout/restore", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(undo),

@@ -1,6 +1,7 @@
 import { Fragment } from "preact";
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import type { Lang } from "../core/dates";
+import { api } from "./api";
 import type { Strings } from "./i18n";
 import { restoreLayout } from "./restore";
 import { Button } from "./ui";
@@ -81,7 +82,7 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, onClose }: Props) 
     setBusy(true);
     let failed = t.assistantFailed;
     try {
-      const res = await fetch("/api/assistant", {
+      const res = await api("/api/assistant", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ chat: asked.slice(-20).map(({ role, text }) => ({ role, text })) }),
