@@ -8,12 +8,12 @@
     {
       "binding": "DB",
       "database_name": "brain-dump",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3e59c49d-e8fe-4c56-b488-1aaa927df64a",
       "migrations_dir": "migrations",
     },
   ],
   "vars": {
-    "GOOGLE_CLIENT_ID": "",
+    "GOOGLE_CLIENT_ID": "1067561302600-mhrllir8odvsq50pd0tb5itqp17sps9f.apps.googleusercontent.com",
     // Dollars the assistant may cost per month, all accounts together (the API bills in
     // dollars; this keeps it within as many euros while a euro is worth at least a dollar).
     "AI_BUDGET": "5, 2027-01: 20",
