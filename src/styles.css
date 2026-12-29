@@ -365,6 +365,8 @@ col.mon {
   color: #000;
   background: transparent;
   text-align: center;
+  /* "900, 1…" rather than "900, 1", which reads as another number */
+  text-overflow: ellipsis;
 }
 
 .cell.text,
@@ -374,6 +376,12 @@ col.mon {
 
 .cell.mark {
   font-weight: 700;
+}
+
+/* Digits that no total can read, such as "900 1600" */
+.cell.uncounted {
+  color: #b00000;
+  text-decoration: underline wavy #b00000;
 }
 
 textarea.cell {

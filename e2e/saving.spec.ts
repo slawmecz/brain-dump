@@ -46,6 +46,27 @@ for (const { tab, kind, cell, typed, shows = typed } of cases) {
   });
 }
 
+test("amounts after a comma add up, and digits the app cannot read show in red", async ({
+  page,
+  isMobile,
+}) => {
+  await openApp(page);
+  await openTab(page, "Budżet");
+  const roman = isMobile ? "XI" : "V";
+  const field = page.getByRole("textbox", { name: `Zakupy ${roman} Wyd.`, exact: true });
+  const column = await field.evaluate((el) => el.closest("td")!.cellIndex);
+  const total = page.locator("tfoot tr.summary > *").nth(column);
+
+  await field.fill("700 1500");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(field).toHaveCSS("color", "rgb(176, 0, 0)");
+  await expect(total).toHaveText("");
+
+  await field.fill("700, 1 500");
+  await expect(field).not.toHaveAttribute("aria-invalid");
+  await expect(total).toHaveText("2 200");
+});
+
 test("passing through a cell without typing changes nothing", async ({ page }) => {
   await openApp(page);
   const field = page.getByRole("textbox", { name: `Start 4.${month}.${year}`, exact: true });

@@ -77,6 +77,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
               value={row.values[i]}
               type={f.type}
               label={`${f.label} ${n}`}
+              lang={lang}
               multiline={isLong(f)}
               onFocus={() => pin(row.id, group)}
               onChange={(value) => store.set(page.id, row.id, f.id, value)}
@@ -115,6 +116,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
               value=""
               type={f.type}
               label={`${f.label} ${t.newRow}`}
+              lang={lang}
               multiline={isLong(f)}
               onFocus={() => pin(newId, null)}
               onChange={(value) => store.set(page.id, newId, f.id, value)}
@@ -218,6 +220,7 @@ function MonthFields({
                   value={values[i]}
                   type={f.type}
                   label={f.label}
+                  lang={lang}
                   onChange={(value) => store.set(page.id, month, f.id, value)}
                 />
               </td>

@@ -179,6 +179,7 @@ function LedgerGroup({
           <CellInput
             value={item.name}
             label={item.name}
+            lang={lang}
             multiline
             onChange={(value) => store.set(page.id, item.id, "name", value)}
           />
@@ -192,6 +193,7 @@ function LedgerGroup({
                   value={store.sheet.get(page.id, item.id, col)}
                   type="number"
                   label={`${item.name} ${roman} ${f.label}`}
+                  lang={lang}
                   onChange={(value) => store.set(page.id, item.id, col, value)}
                 />
               </td>
@@ -212,6 +214,7 @@ function LedgerGroup({
         <CellInput
           value=""
           label={group.label ? `${t.newItem}: ${group.label}` : t.newItem}
+          lang={lang}
           multiline
           onChange={(name) => {
             store.set(page.id, nextId, "name", name);

@@ -61,6 +61,7 @@ export function MonthsView({ page, store, lang, today, t }: ViewProps<PageOf<"mo
                           value={row.values[i]}
                           type={f.type}
                           label={`${f.label} ${MONTH_NAMES[lang][row.month - 1]} ${year}`}
+                          lang={lang}
                           onChange={(value) => store.set(page.id, row.key, f.id, value)}
                         />
                       </td>

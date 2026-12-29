@@ -191,6 +191,7 @@ function GroupRows(props: GroupProps) {
           <CellInput
             value={item.name}
             label={item.name}
+            lang={lang}
             multiline
             onChange={(value) => store.set(page.id, item.id, "name", value)}
           />
@@ -209,6 +210,7 @@ function GroupRows(props: GroupProps) {
                 value={cells.get(col) ?? ""}
                 type="mark"
                 label={`${item.name} ${d}.${month}`}
+                lang={lang}
                 onChange={(value) => store.set(page.id, item.id, col, value)}
               />
             </td>
@@ -224,6 +226,7 @@ function GroupRows(props: GroupProps) {
         <CellInput
           value=""
           label={group.label ? `${t.newItem}: ${group.label}` : t.newItem}
+          lang={lang}
           multiline
           onChange={addItem}
         />

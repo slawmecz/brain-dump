@@ -8,6 +8,7 @@ import {
   parseNumber,
   parseTime,
   roundTo,
+  uncounted,
 } from "./values";
 
 describe("parseNumber", () => {
@@ -42,6 +43,36 @@ describe("parseNumber", () => {
     expect(parseNumber("5,800", "en")).toBe(5800);
     expect(parseNumber("2.5", "en")).toBe(2.5);
     expect(parseNumber("5,800")).toBe(5.8);
+  });
+
+  it("adds up amounts after a comma and a space, or a semicolon", () => {
+    expect(parseNumber("700, 1 500")).toBe(2200);
+    expect(parseNumber("700; 1500")).toBe(2200);
+    expect(parseNumber("700 zł, 1 500 zł, -200")).toBe(2000);
+    expect(parseNumber("1:30; 2:15")).toBe(3.75);
+    expect(parseNumber("700, 1,500", "en")).toBe(2200);
+    expect(parseNumber("700;")).toBe(700);
+  });
+
+  it("joins digits across spaces only in groups of thousands", () => {
+    expect(parseNumber("700 1500")).toBeNull();
+    expect(parseNumber("700 1 500")).toBeNull();
+    expect(parseNumber("4 5")).toBeNull();
+    expect(parseNumber("12 345 678")).toBe(12345678);
+  });
+});
+
+describe("uncounted", () => {
+  it("marks digits that a number or time column cannot read", () => {
+    expect(uncounted("number", "700 1500", "pl")).toBe(true);
+    expect(uncounted("number", "ok. 5", "pl")).toBe(true);
+    expect(uncounted("number", "700, 1 500", "pl")).toBe(false);
+    expect(uncounted("number", "urlop", "pl")).toBe(false);
+    expect(uncounted("number", "", "pl")).toBe(false);
+    expect(uncounted("time", "25:00", "pl")).toBe(true);
+    expect(uncounted("time", "13:30", "pl")).toBe(false);
+    expect(uncounted("text", "700 1500", "pl")).toBe(false);
+    expect(uncounted("mark", "2 3", "pl")).toBe(false);
   });
 });
 

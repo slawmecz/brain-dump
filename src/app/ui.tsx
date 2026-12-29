@@ -1,7 +1,8 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Lang } from "../core/dates";
 import type { Field, Summary } from "../core/layout";
-import { normalizeTime } from "../core/values";
+import { normalizeTime, uncounted } from "../core/values";
 
 /** Rough length of a total, as in "12,5", "6,5 h", "120 (-35)" against a plan, or "310/25,8". */
 function totalChars(s: Summary): number {
@@ -110,12 +111,15 @@ interface CellProps {
   onChange: (value: string) => void;
   type?: Field["type"];
   label: string;
+  lang: Lang;
   multiline?: boolean;
   onFocus?: () => void;
 }
 
-export function CellInput({ value, onChange, type, label, multiline, onFocus }: CellProps) {
+export function CellInput({ value, onChange, type, label, lang, multiline, onFocus }: CellProps) {
   const numeric = type === "number" || type === "time";
+  // Shown in red, so that a typo is not quietly left out of a total.
+  const wrong = numeric && uncounted(type, value, lang);
   // Only what was typed here is tidied up: just passing through a cell must not save its value
   // again, as that would make an old copy newer than a change made on another device.
   const typed = useRef(false);
@@ -124,9 +128,10 @@ export function CellInput({ value, onChange, type, label, multiline, onFocus }: 
     onChange(text);
   };
   const common = {
-    class: `cell ${type ?? "text"}`,
+    class: `cell ${type ?? "text"}${wrong ? " uncounted" : ""}`,
     value,
     "aria-label": label,
+    "aria-invalid": wrong || undefined,
     spellcheck: false,
     onFocus: () => {
       typed.current = false;

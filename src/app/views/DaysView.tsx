@@ -106,6 +106,7 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
                             value={row.values[i]}
                             type={field.type}
                             label={`${field.label} ${row.day}.${tb.month}.${tb.year}`}
+                            lang={lang}
                             onChange={(value) => store.set(page.id, row.key, field.id, value)}
                           />
                         </td>
