@@ -340,6 +340,9 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       <p>{t.signInText}</p>
       <div class="google" ref={button} />
       {message && <p class="message">{message}</p>}
+      <p class="privacy">
+        <a href="/privacy">{t.privacy}</a>
+      </p>
     </main>
   );
 }

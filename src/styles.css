@@ -609,6 +609,10 @@ th.name textarea.cell {
   font-weight: 700;
 }
 
+.signin .privacy {
+  margin-top: 2rem;
+}
+
 @media (max-width: 700px) {
   .panel {
     position: fixed;

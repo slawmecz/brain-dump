@@ -7,7 +7,7 @@ import * as v from "valibot";
 import { checkLayout } from "../src/core/layout";
 import { NOTE_LIMIT } from "../src/core/sheet";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
-import { Budget, monthBudget } from "./budget";
+import { Budget, dailyLimit, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
 import { layoutsBefore, layoutVersion, saveLayout } from "./layouts";
@@ -20,7 +20,7 @@ export interface Bindings {
   /** Accounts that may use the assistant, comma separated. */
   AI_EMAILS?: string;
   ANTHROPIC_API_KEY?: string;
-  /** Assistant requests per account per day, 40 when not set. */
+  /** Assistant requests per account per day, 40 when not set; 0 turns the assistant off. */
   AI_DAILY_LIMIT?: string;
   /**
    * Dollars all accounts together may spend on the assistant per month (UTC), with exceptions
@@ -150,6 +150,9 @@ export function createApp(deps: Deps) {
     await next();
     c.res.headers.set("Cache-Control", "no-store");
     c.res.headers.set("X-Robots-Tag", "noindex");
+    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    c.res.headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    c.res.headers.set("Referrer-Policy", "no-referrer");
   });
 
   // Anything that changes data must come from the app's own pages, as JSON. A form on another
@@ -372,14 +375,17 @@ export function createApp(deps: Deps) {
     // Counted before the model is called, in one statement, so parallel requests can't go over.
     const db = c.env.DB;
     const day = new Date(now()).toISOString().slice(0, 10);
-    const counted = await db
-      .prepare(
-        `INSERT INTO ai_usage (user, day, requests) VALUES (?1, ?2, 1)
-         ON CONFLICT (user, day) DO UPDATE SET requests = requests + 1 WHERE requests < ?3
-         RETURNING requests`,
-      )
-      .bind(account.id, day, Number(c.env.AI_DAILY_LIMIT) || 40)
-      .first();
+    const limit = dailyLimit(c.env.AI_DAILY_LIMIT);
+    const counted =
+      limit > 0 &&
+      (await db
+        .prepare(
+          `INSERT INTO ai_usage (user, day, requests) VALUES (?1, ?2, 1)
+           ON CONFLICT (user, day) DO UPDATE SET requests = requests + 1 WHERE requests < ?3
+           RETURNING requests`,
+        )
+        .bind(account.id, day, limit)
+        .first());
     if (!counted) return c.json({ error: "limit" }, 429);
 
     const month = day.slice(0, 7);

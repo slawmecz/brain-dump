@@ -200,6 +200,23 @@ describe("layout", () => {
     expect(await res.json()).toEqual({ version: 1 });
   });
 
+  it("answers with an error, not a conflict, when the database can't save it", async () => {
+    const t = testApp();
+    const { laptop } = await twoDevices(t);
+    const db = env.DB;
+    t.bindings.DB = new Proxy(db, {
+      get(target, key) {
+        if (key === "batch") {
+          return () => Promise.reject(new Error("D1_ERROR: database or disk is full: SQLITE_FULL"));
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const res = await laptop.call("/layout", { base: 0, layout: starterLayout("en") });
+    expect(res.status).toBe(500);
+  });
+
   it("refuses a layout with mistakes", async () => {
     const t = testApp();
     const { laptop } = await twoDevices(t);

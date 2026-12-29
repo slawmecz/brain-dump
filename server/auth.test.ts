@@ -10,6 +10,15 @@ describe("sign-in", () => {
     expect(await res.json()).toEqual({ clientId: "test-client" });
   });
 
+  it("answers with headers that keep the API from being framed or sniffed", async () => {
+    const res = await new Browser(testApp()).call("/me");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+
   it("needs an invite for a new account", async () => {
     const res = await new Browser(testApp()).call("/login", {
       credential: "google:anna@example.com",

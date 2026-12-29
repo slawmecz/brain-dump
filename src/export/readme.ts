@@ -133,6 +133,8 @@ function polish(f: ReadmeFacts, n: Names): string[] {
     "mają wartości takie jak w aplikacji. Wszystko inne jest tekstem dokładnie",
     "takim, jak go wpisano. W plikach CSV liczby mają kropkę (4.5), a daty zapis",
     "RRRR-MM-DD (2027-01-04). Dokładny zapis każdej komórki jest w notes.json.",
+    "Tekst, który zaczyna się od = + - albo @, ma w plikach CSV z przodu apostrof,",
+    "żeby Excel nie uruchomił go jak formuły.",
     ...(f.shortened
       ? [
           "Excel mieści w komórce najwyżej 32 767 znaków, więc dłuższe notatki są",
@@ -292,6 +294,8 @@ function english(f: ReadmeFacts, n: Names): string[] {
     "values the app shows. Everything else is text exactly as it was typed. In",
     "the CSV files numbers have a decimal point (4.5) and dates are written",
     "YYYY-MM-DD (2027-01-04). What was typed in each cell is in notes.json.",
+    "In the CSV files, text that starts with = + - or @ has an apostrophe in",
+    "front, so that Excel does not run it as a formula.",
     ...(f.shortened
       ? [
           "An Excel cell holds at most 32,767 characters, so longer notes are cut",

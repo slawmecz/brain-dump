@@ -25,6 +25,12 @@ describe("csv", () => {
     expect(parseCsv(text.slice(1))).toEqual(rows);
   });
 
+  it("marks text that Excel would run as a formula, and leaves numbers alone", () => {
+    expect(csv([["=1+1", "-kupić mleko", "@a", "+48 600", "-20", "+4.5"]])).toBe(
+      "\uFEFF'=1+1,'-kupić mleko,'@a,'+48 600,-20,+4.5\r\n",
+    );
+  });
+
   it("keeps a row of one empty field", () => {
     expect(parseCsv(csv([["a"], [""], ["b"]]).slice(1))).toEqual([["a"], [""], ["b"]]);
   });

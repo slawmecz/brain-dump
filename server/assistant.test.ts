@@ -306,6 +306,12 @@ describe("assistant", () => {
     expect((await ask()).status).toBe(200);
   });
 
+  it("asks nothing when the daily limit is 0", async () => {
+    const { ask, claude } = await setup([text("1")], { AI_DAILY_LIMIT: "0" });
+    expect((await ask()).status).toBe(429);
+    expect(claude.requests).toHaveLength(0);
+  });
+
   it("counts the tokens and the cost of every call", async () => {
     const { ask } = await setup([change(op("replace", "/fontSize", 24)), text("Gotowe.")]);
     await ask();

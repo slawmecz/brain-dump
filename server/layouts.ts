@@ -35,8 +35,11 @@ export async function saveLayout(
         .prepare(`UPDATE users SET layout = ? WHERE id = ? AND layout = ?`)
         .bind(version, user, base),
     ]);
-  } catch {
-    return null;
+  } catch (e) {
+    // Another device saved this version first. Anything else (the day's writes used up, a full
+    // database) is an error that trying again won't fix.
+    if (/a saved layout never changes|UNIQUE constraint/.test(String(e))) return null;
+    throw e;
   }
   return version;
 }
