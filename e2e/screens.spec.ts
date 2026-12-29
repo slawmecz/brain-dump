@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { demoLayout } from "./demo.ts";
+import { demoNotebook } from "./demo.ts";
 import {
   assistantButton,
   assistantPanel,
@@ -13,7 +13,8 @@ import {
   type ShownText,
 } from "./helpers.ts";
 
-const tabs = demoLayout.pages.map((page) => page.title);
+const { pages } = demoNotebook().layout;
+const tabs = pages.map((page) => page.title);
 
 const smallestFont = 16;
 /** Red, green and blue of black text may each be up to this much above zero. */
@@ -54,7 +55,7 @@ async function expectClickable(targets: Locator[]) {
   }
 }
 
-for (const tab of demoLayout.pages) {
+for (const tab of pages) {
   test.describe(tab.title, () => {
     test.beforeEach(async ({ page }) => {
       await openApp(page, tab);

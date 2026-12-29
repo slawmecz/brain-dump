@@ -3,7 +3,16 @@ import { addMonths, compareMonths, MONTH_NAMES, WEEKDAYS, type YearMonth } from 
 import { monthTable, type Day } from "../../core/days";
 import type { PageOf } from "../../core/layout";
 import type { ViewProps } from "./props";
-import { Button, CellInput, fieldEm, remPx, scrollToToday, Toolbar, useWidth } from "../ui";
+import {
+  Button,
+  CellInput,
+  fieldEm,
+  fitColumns,
+  remPx,
+  scrollToToday,
+  Toolbar,
+  useWidth,
+} from "../ui";
 
 /** How many months fit, and where to start: the half year like a paper planner, or ending today. */
 export function monthsWindow(today: Day, count: number): YearMonth {
@@ -18,8 +27,14 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
   const width = useWidth(ref);
   const [start, setStart] = useState<YearMonth | null>(null);
 
-  const monthEm = 1.8 + page.fields.reduce((sum, f) => sum + fieldEm(f), 0);
-  const count = Math.min(12, Math.max(1, Math.floor((width - 3 * remPx()) / (monthEm * remPx()))));
+  const dataEm = page.fields.reduce((sum, f) => sum + fieldEm(f), 0);
+  const fit = (months: number) => fitColumns(width, 3 + 1.8 * months, months * dataEm);
+  let count = Math.floor((width - 3 * remPx()) / ((1.8 + dataEm) * remPx()));
+  count = Math.min(12, Math.max(1, count));
+  // The months that fit the page may not fit its box once a scrollbar takes its share.
+  if (count > 1 && !fit(count)) count -= 1;
+  // A month far wider than the screen (on a phone) keeps its widths and scrolls.
+  const colWidth = fit(count) ?? ((em: number) => `${em}em`);
   const first = start ?? monthsWindow(today, count);
   const months = Array.from({ length: count }, (_, i) => addMonths(first, i));
   const years = [...new Set(months.map((m) => String(m.year)))];
@@ -28,9 +43,11 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
     void store.loadYears(years);
   }, [years.join()]);
 
+  // Again when the width changes (the assistant opens, say): a sideways scrollbar may come or go
+  // and move the sums at the bottom over today's row.
   useLayoutEffect(() => {
     scrollToToday(scroller.current, "center");
-  }, [first.year, first.month, count]);
+  }, [first.year, first.month, count, width]);
 
   const tables = months.map((m) => monthTable(page, store.sheet, m.year, m.month, today, lang));
   const showsToday = months.some((m) => compareMonths(m, today) === 0);
@@ -47,11 +64,18 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
       <div class="scroll" ref={scroller}>
         <table class="grid days">
           <colgroup>
-            <col class="daynum" />
+            <col class="daynum" style={{ width: colWidth(3, true) }} />
             {tables.map((tb) => [
-              <col class="wd" key={`${tb.year}-${tb.month}`} />,
+              <col
+                class="wd"
+                key={`${tb.year}-${tb.month}`}
+                style={{ width: colWidth(1.8, true) }}
+              />,
               ...fields.map((f) => (
-                <col key={`${tb.year}-${tb.month}-${f.id}`} style={{ width: `${fieldEm(f)}em` }} />
+                <col
+                  key={`${tb.year}-${tb.month}-${f.id}`}
+                  style={{ width: colWidth(fieldEm(f)) }}
+                />
               )),
             ])}
           </colgroup>

@@ -73,6 +73,22 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
 
 export const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 20;
 
+/**
+ * Column widths for a table that fills its box. The widths in em are estimates, and the box is a
+ * scrollbar narrower than the page once the table scrolls down: a table a little too wide gets
+ * narrower data columns, by a tenth at most, rather than a sliver to scroll sideways. Fixed
+ * columns (the day and its weekday) keep their width, as their labels just fit. Null when the
+ * table is too wide for that.
+ */
+export function fitColumns(width: number, fixedEm: number, dataEm: number) {
+  const rem = remPx();
+  const room = width - rem;
+  const shrink = (room - fixedEm * rem) / (dataEm * rem);
+  if (!dataEm || shrink >= 1) return (em: number) => `${em}em`;
+  if (shrink < 0.9) return null;
+  return (em: number, fixed?: boolean) => `${(100 * em * rem * (fixed ? 1 : shrink)) / room}%`;
+}
+
 /** Enter and the up and down arrows move between rows, like on paper going down a column. */
 function moveFocus(event: KeyboardEvent) {
   const down = event.key === "Enter" || event.key === "ArrowDown";

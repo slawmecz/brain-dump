@@ -66,6 +66,9 @@ npm test            # unit tests: the app on Node, the server in workerd
 npm run test:e2e    # browser tests against the demo
 ```
 
+`DEMO_NOTEBOOK=notebook.json` opens another notebook in the demo and in the screen tests: a JSON
+file with its `layout` and its `cells` as `[page, row, column, value]`.
+
 ## Deploying
 
 On a free Cloudflare account:

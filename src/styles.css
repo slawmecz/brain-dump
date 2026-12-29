@@ -304,8 +304,8 @@ a:focus-visible {
   margin-bottom: 1.6rem;
 }
 
+/* Auto layout, so that no column is narrower than the longest word of its label */
 .grid.monthfields {
-  table-layout: fixed;
   margin-bottom: 0.6rem;
 }
 

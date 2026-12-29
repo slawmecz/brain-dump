@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import type { Layout } from "../src/core/layout";
-import { demoCells, demoLayout } from "./demo.ts";
+import { demoNotebook } from "./demo.ts";
 
 interface Cell {
   page: string;
@@ -20,12 +20,13 @@ interface Version extends Cell {
 class Account {
   cells = new Map<string, Cell & { seq: number }>();
   history: Version[] = [];
-  layouts = [{ version: 1, at: Date.now() - 86_400_000, layout: demoLayout }];
+  layouts: { version: number; at: number; layout: Layout }[];
   seq = 0;
 
   constructor() {
-    const now = new Date();
-    for (const [page, row, col, value] of demoCells(now.getFullYear(), now.getMonth() + 1)) {
+    const { layout, cells } = demoNotebook();
+    this.layouts = [{ version: 1, at: Date.now() - 86_400_000, layout }];
+    for (const [page, row, col, value] of cells) {
       this.put({ page, row, col, value, at: this.layouts[0].at });
     }
   }

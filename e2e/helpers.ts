@@ -233,8 +233,11 @@ function inspect(): PageFacts {
         halfHidden.push(`${cellName(cell)}: ${px(head.bottom - rect.top)} under the header`);
       }
       if (frozen.some((f) => f.cell === cell)) continue;
+      // Only the frozen first cell of the same row: rows going under the sticky sums at the
+      // bottom while scrolling is how the table scrolls, not a half hidden column.
       const over = frozen.find(
         (f) =>
+          f.cell.parentElement === cell.parentElement &&
           f.rect.top < rect.bottom - 1 &&
           f.rect.bottom > rect.top + 1 &&
           rect.left < f.rect.right - 1 &&

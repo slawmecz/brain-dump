@@ -11,7 +11,7 @@ import {
   type ListRow,
 } from "../../core/list";
 import { newRowId } from "../../core/sheet";
-import { Button, CellInput, fieldEm, Toolbar } from "../ui";
+import { Button, CellInput, fieldEm, fitColumns, Toolbar, useWidth } from "../ui";
 import type { ViewProps } from "./props";
 
 type ListPage = PageOf<"list">;
@@ -23,6 +23,8 @@ const isLong = (f: Field) => (f.type ?? "text") === "text" && (f.width ?? 10) >=
  * optionally grouped by a category column, and for monthly lists one page per month.
  */
 export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useWidth(ref);
   const [month, setMonth] = useState<YearMonth>(today);
   // Rows being edited keep their place until the cursor leaves the table.
   // null marks a row that was just added at the bottom.
@@ -128,9 +130,11 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
   );
 
   const isNow = compareMonths(month, today) === 0;
+  const dataEm = fields.reduce((sum, f) => sum + fieldEm(f), 0);
+  const colWidth = fitColumns(width, 0, dataEm) ?? ((em: number) => `${em}em`);
 
   return (
-    <div class="page">
+    <div class="page" ref={ref}>
       {page.monthly && (
         <Toolbar>
           <Button onClick={() => setMonth(addMonths(month, -1))}>◀ {t.previous}</Button>
@@ -153,7 +157,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
         >
           <colgroup>
             {fields.map((f) => (
-              <col key={f.id} style={{ width: `${fieldEm(f)}em` }} />
+              <col key={f.id} style={{ width: colWidth(fieldEm(f)) }} />
             ))}
           </colgroup>
           <thead>

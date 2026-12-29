@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Layout } from "../src/core/layout";
 
 /** A made-up notebook with every kind of page, for trying the app and for the browser tests. */
@@ -182,4 +183,19 @@ export function demoCells(year: number, month: number): [string, string, string,
     ["bills", `${year}-${m}/0000000001`, "amount", "180"],
     ...eventCells,
   ];
+}
+
+export interface Notebook {
+  layout: Layout;
+  cells: [string, string, string, string][];
+}
+
+/**
+ * The notebook the demo opens. DEMO_NOTEBOOK may name a JSON file ({ layout, cells }) to open
+ * instead, to see how other tables look and run the screen tests on them.
+ */
+export function demoNotebook(now = new Date()): Notebook {
+  const file = process.env.DEMO_NOTEBOOK;
+  if (file) return JSON.parse(readFileSync(file, "utf8")) as Notebook;
+  return { layout: demoLayout, cells: demoCells(now.getFullYear(), now.getMonth() + 1) };
 }

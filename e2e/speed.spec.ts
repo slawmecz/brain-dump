@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { demoLayout } from "./demo.ts";
+import { demoNotebook } from "./demo.ts";
 import { openApp } from "./helpers.ts";
 
 /** An old laptop: Chrome runs the page this many times slower than the test computer. */
@@ -39,7 +39,7 @@ function clickTab(title: string): Promise<number> {
 }
 
 test(`tabs are ready within ${limit} ms on a ${slowdown}x slower computer`, async ({ page }) => {
-  const tabs = demoLayout.pages;
+  const tabs = demoNotebook().layout.pages;
   // Opened on the last tab, so that clicking the others draws each of them for the first time.
   await openApp(page, tabs.at(-1));
   const cdp = await page.context().newCDPSession(page);
