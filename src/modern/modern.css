@@ -302,7 +302,8 @@ html.modern .assistant textarea {
   white-space: nowrap;
 }
 
-.journal .box {
+/* A box to type a journal's value in, its unit inside it: on a project's page and on the desk. */
+.modern-page .box {
   display: flex;
   align-items: baseline;
   min-width: 0;
@@ -311,20 +312,20 @@ html.modern .assistant textarea {
   background: var(--surface);
 }
 
-.journal .box:focus-within {
+.modern-page .box:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-.journal .box .cell:focus {
+.modern-page .box .cell:focus {
   outline: none;
 }
 
-.journal .box.number .cell {
+.modern-page .box.number .cell {
   text-align: right;
 }
 
-.journal .unit {
+.modern-page .unit {
   padding-right: 0.5rem;
   color: var(--ink-3);
 }
@@ -408,6 +409,204 @@ html.modern .assistant textarea {
   cursor: text;
 }
 
+/* The desk: the time and the week across the top, then the tasks and today's lines, side by
+   side when there is room. Nothing on it moves but the clock. */
+.modern-page .column.desk {
+  max-width: 72rem;
+}
+
+.desk-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem 2rem;
+}
+
+.desk-head .clock {
+  margin: 0;
+  font-size: 3rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-head h1 {
+  margin-top: 0.4rem;
+  font-size: 1.25rem;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.desk-head h1 span {
+  white-space: nowrap;
+}
+
+.week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.8rem 1.4rem;
+}
+
+.week ol {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A day: its hours, the bar, the weekday, from the top. */
+.week li {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  min-width: 2.2rem;
+}
+
+.week .hours-bar {
+  display: flex;
+  align-items: flex-end;
+  width: 1.2rem;
+  height: 3.5rem;
+  margin: 0.2rem 0;
+  border-radius: 0.25rem;
+  background: var(--surface);
+}
+
+.week .hours-bar::after {
+  content: "";
+  width: 100%;
+  height: var(--height);
+  border-radius: inherit;
+  background: var(--ink-3);
+}
+
+.week .today .hours-bar::after {
+  background: var(--accent);
+}
+
+.week .weekday {
+  color: var(--ink-3);
+}
+
+.week .today .weekday {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.week .hours {
+  min-height: 1.35em;
+  font-size: max(16px, 0.8rem);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.week-total {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.week-total b {
+  display: block;
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.desk-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  column-gap: 2.5rem;
+  align-items: start;
+}
+
+.tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.task .cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.task.new {
+  border-bottom-style: dashed;
+}
+
+/* The circle that ticks a task off, filled once it is done. */
+.modern-page .tick {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.2rem;
+  padding: 0;
+  border: 2px solid var(--ink-3);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.modern-page .tick[aria-pressed="true"] {
+  border-color: var(--ink-3);
+  background: var(--ink-3);
+}
+
+.task .lift {
+  flex: none;
+  padding: 0.1rem 0.6rem;
+  color: var(--ink-2);
+}
+
+/* NOW, large enough to read from across the room. */
+.tasks .now .cell {
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tasks .now .tick {
+  margin-top: 0.5rem;
+}
+
+.tasks .done-text {
+  padding: 0.25rem 0;
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* Today in a project: its name, then its journal's boxes, each text box on a line of its own. */
+.today-line {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.today-line .boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.today-line .box.number {
+  flex: 0 1 9rem;
+}
+
+.today-line .box.text {
+  flex: 1 1 100%;
+}
+
 /* The desk's line that adds a project. */
 .new-project input.cell {
   margin-top: 0.8rem;
@@ -463,6 +662,42 @@ html.modern .assistant textarea {
 
   .journal .labels {
     display: none;
+  }
+
+  .week,
+  .week ol {
+    flex: 1 1 100%;
+  }
+
+  .week ol {
+    gap: 0;
+  }
+
+  .week li {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .week-total b {
+    display: inline;
+  }
+
+  /* NOW still large, with "later" under it, so the words get the whole width. */
+  .tasks .now .task {
+    flex-wrap: wrap;
+  }
+
+  .tasks .now .cell {
+    flex-basis: calc(100% - 2rem);
+    font-size: 1.35rem;
+  }
+
+  .tasks .now .tick {
+    margin-top: 0.35rem;
+  }
+
+  .tasks .now .lift {
+    margin-left: 2rem;
   }
 }
 

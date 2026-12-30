@@ -218,20 +218,15 @@ function DayLine({ page, section, store, lang, day, first, made }: DayProps) {
       <span class="date">
         {WEEKDAYS[lang][new Date(year, month - 1, date).getDay()]} {date}
       </span>
-      {(section.fields ?? []).map((field) => (
-        <span key={field.id} class={`box ${field.type}`}>
-          <CellInput
-            value={store.sheet.get(page.id, day, field.id)}
-            onChange={(value) => store.set(page.id, day, field.id, value)}
-            type={field.type === "number" ? "number" : undefined}
-            label={`${field.label} ${date}.${month}.${year}`}
-            lang={lang}
-            multiline={field.type === "text"}
-            placeholder={first && !field.unit ? field.label : undefined}
-          />
-          {field.unit && <span class="unit">{field.unit}</span>}
-        </span>
-      ))}
+      <Boxes
+        page={page}
+        fields={section.fields ?? []}
+        day={day}
+        store={store}
+        lang={lang}
+        label={(field) => `${field.label} ${date}.${month}.${year}`}
+        hints={first}
+      />
       {made && (
         <p class="made">
           {made.map(({ section: where, title, row }) => (
@@ -242,6 +237,40 @@ function DayLine({ page, section, store, lang, day, first, made }: DayProps) {
         </p>
       )}
     </div>
+  );
+}
+
+interface BoxesProps {
+  page: Project;
+  fields: JournalField[];
+  day: string;
+  store: Store;
+  lang: Lang;
+  /** What a box is called for a screen reader. */
+  label: (field: JournalField) => string;
+  /** Whether an empty box without a unit says what it is for. */
+  hints: boolean;
+}
+
+/** A journal's boxes for one day, as on the project's page and on the desk. */
+export function Boxes({ page, fields, day, store, lang, label, hints }: BoxesProps) {
+  return (
+    <>
+      {fields.map((field) => (
+        <span key={field.id} class={`box ${field.type}`}>
+          <CellInput
+            value={store.sheet.get(page.id, day, field.id)}
+            onChange={(value) => store.set(page.id, day, field.id, value)}
+            type={field.type === "number" ? "number" : undefined}
+            label={label(field)}
+            lang={lang}
+            multiline={field.type === "text"}
+            placeholder={hints && !field.unit ? field.label : undefined}
+          />
+          {field.unit && <span class="unit">{field.unit}</span>}
+        </span>
+      ))}
+    </>
   );
 }
 

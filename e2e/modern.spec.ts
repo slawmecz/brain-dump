@@ -83,6 +83,38 @@ test("the desk and a project read well and fit the screen", async ({ page, baseU
   await saveScreen(page, "modern-history");
 });
 
+test("a desk with tasks, NOW, the week's hours and today's lines reads well and fits", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
+  await tabLink(page, "Biurko").click();
+  const box = (name: string) => page.getByRole("textbox", { name, exact: true });
+  for (const task of [
+    "Read the paper on anti-aliased splatting",
+    "Ask about GPU hours",
+    "Run the ablation on the outdoor scenes",
+    "Fix the scene loader",
+  ]) {
+    await box("Nowe zadanie").fill(task);
+    await box("Nowe zadanie").press("Enter");
+  }
+  await page.getByRole("button", { name: "Teraz: Run the ablation on the outdoor scenes" }).click();
+  await page.getByRole("button", { name: "Zrobione: Fix the scene loader" }).click();
+  await box("Badania: Godziny").fill("3,5");
+  await box("Badania: Notatka").fill("Ablation is running. Loader bug: coordinate convention.");
+  await box("Sport: Trening").fill("back and biceps");
+  await box("Sport: Bieg").fill("5K slow pace");
+  await box("Sport: Waga").fill("81,4");
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(page.locator(".week-total b")).toHaveText("3,5 h");
+  await settled(page);
+  expect.soft(await problems(page), "a full desk").toEqual([]);
+  await saveScreen(page, "modern-desk-full");
+});
+
 test("a project with notes, numbers and links in it reads well and fits the screen", async ({
   page,
   baseURL,

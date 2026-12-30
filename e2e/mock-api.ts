@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import type { Layout } from "../src/core/layout";
-import { demoNotebook } from "./demo.ts";
+import { demoNotebook, demoProjects } from "./demo.ts";
 
 interface Cell {
   page: string;
@@ -18,7 +18,8 @@ interface Version extends Cell {
 
 /**
  * A demo account: the demo notebook, every version of every cell and every layout. A new one
- * has no layout yet, so its first screen asks what it starts with.
+ * has no layout yet, so its first screen asks what it starts with; a "projects" one holds a
+ * notebook of projects used for a year.
  */
 class Account {
   cells = new Map<string, Cell & { seq: number }>();
@@ -26,9 +27,9 @@ class Account {
   layouts: { version: number; at: number; layout: Layout }[] = [];
   seq = 0;
 
-  constructor(isNew: boolean) {
-    if (isNew) return;
-    const { layout, cells } = demoNotebook();
+  constructor(kind: "tables" | "projects" | "new") {
+    if (kind === "new") return;
+    const { layout, cells } = kind === "projects" ? demoProjects() : demoNotebook();
     this.layouts = [{ version: 1, at: Date.now() - 86_400_000, layout }];
     for (const [page, row, col, value] of cells) {
       this.put({ page, row, col, value, at: this.layouts[0].at });
@@ -71,14 +72,20 @@ class Account {
  * Stands in for the real API in `npm run demo` and the browser tests: one signed-in user with
  * the demo notebook, kept in memory. A test that needs an account of its own sets the cookie
  * "demo" to a name of its own; the others share one. A name that starts with "new-" makes an
- * account with nothing in it yet.
+ * account with nothing in it yet, and one that starts with "projects-" an account with a
+ * notebook of projects.
  */
 export function mockApi(): Plugin {
   const accounts = new Map<string, Account>();
   const accountOf = (req: IncomingMessage) => {
     const name = /(?:^|;\s*)demo=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
     let account = accounts.get(name);
-    if (!account) accounts.set(name, (account = new Account(name.startsWith("new-"))));
+    const kind = name.startsWith("new-")
+      ? "new"
+      : name.startsWith("projects-")
+        ? "projects"
+        : "tables";
+    if (!account) accounts.set(name, (account = new Account(kind)));
     return account;
   };
 
