@@ -106,7 +106,7 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   await expect(view.locator(".journal h3")).toHaveText([`${month} · 3 h`]);
   await expect(view.locator(".day .values")).toHaveText(["3 h · Loader fixed"]);
   await expect(view.locator(".outline")).toHaveText(
-    "Dziennik · Wyniki 1 · Literatura · Zrozumienie · Pomysły",
+    "Dziennik · Wyniki · Literatura · Zrozumienie · Pomysły",
   );
 
   // The finding is text: nothing in it runs, and only the web address is a link.
@@ -151,7 +151,7 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
 
   // A section alone, back to the project and forward again, then a reload: the page and its
   // sections come from one answer, and a reload asks again.
-  await view.locator(".outline").getByRole("link", { name: "Wyniki 1" }).click();
+  await view.locator(".outline").getByRole("link", { name: "Wyniki" }).click();
   await expect(view).toHaveURL(`${address}/wyniki`);
   await expect(view.getByRole("heading", { level: 1 })).toHaveText("Wyniki");
   await expect(view.locator(".entry h3")).toHaveText([`Loader bug${today}`]);

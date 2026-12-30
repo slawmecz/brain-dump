@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectsNotebook, sentToServer, tabLink } from "./helpers.ts";
+import { openNewProject, projectsNotebook, sentToServer, tabLink } from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
 const addLine = (page: Page) => box(page, "Nowe zadanie");
@@ -136,6 +136,7 @@ test("today's line of a project is its journal's own, and the week adds up its h
 }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 29, 14, 32));
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   await tabLink(page, "Biurko").click();

@@ -217,7 +217,7 @@ html.modern .assistant textarea {
   text-decoration: underline;
 }
 
-/* The month's totals or the number of entries, at the end of a section's heading. */
+/* The month's totals, at the end of a journal's heading. */
 .modern-page h2 span {
   font-family:
     "Segoe UI",
@@ -714,7 +714,11 @@ html.modern .assistant textarea {
   flex: 1 1 100%;
 }
 
-/* The desk's line that adds a project. */
+/* The desk's line that adds a project: one button there, as far down as a heading. */
+.new-project > button[aria-expanded] {
+  margin-top: 1.6rem;
+}
+
 .new-project input.cell {
   margin-top: 0.8rem;
   border: 1px solid var(--rule);

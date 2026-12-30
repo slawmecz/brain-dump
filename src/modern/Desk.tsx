@@ -38,7 +38,7 @@ export function DeskPage(props: DeskProps) {
           <Tasks {...props} />
           <TodayLines {...props} />
         </div>
-        <NewProject {...props} />
+        <NewProject {...props} folded />
       </article>
     </div>
   );
@@ -297,17 +297,23 @@ function TodayLines({ store, numbers, today, t }: Parts) {
   );
 }
 
+interface NewProjectProps extends Omit<DeskProps, "page" | "today" | "numbers"> {
+  /** One button until it is clicked: the desk stays open for months, and is not for this. */
+  folded?: boolean;
+}
+
 /** A name, then the template to start from. Enter alone starts a plain project. */
-export function NewProject({
-  store,
-  lang,
-  t,
-  saveLayout,
-}: Omit<DeskProps, "page" | "today" | "numbers">) {
+export function NewProject({ store, lang, t, saveLayout, folded = false }: NewProjectProps) {
+  const [open, setOpen] = useState(!folded);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const nameBox = useRef<HTMLInputElement>(null);
   const templates = [...builtInTemplates(lang), ...(store.layout!.templates ?? [])];
+
+  useEffect(() => {
+    if (folded && open) nameBox.current?.focus();
+  }, [open]);
 
   const add = async (template: Template) => {
     const title = name.trim() || template.title;
@@ -330,31 +336,42 @@ export function NewProject({
 
   return (
     <section class="new-project">
-      <h2>{t.newProject}</h2>
-      <input
-        class="cell"
-        value={name}
-        maxLength={40}
-        aria-label={t.projectName}
-        placeholder={t.projectName}
-        autoComplete="off"
-        onInput={(e) => setName(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !busy) void add(templates.find((x) => x.id === "blank")!);
-        }}
-      />
-      <p class="templates">
-        {t.fromTemplate}
-        {templates.map((template, i) => (
-          <button key={i} disabled={busy} onClick={() => void add(template)}>
-            {template.title}
-          </button>
-        ))}
-      </p>
-      {failed && (
-        <p class="problem" role="alert">
-          {t.addProjectFailed}
-        </p>
+      {folded ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {t.newProject}
+        </button>
+      ) : (
+        <h2>{t.newProject}</h2>
+      )}
+      {open && (
+        <>
+          <input
+            ref={nameBox}
+            class="cell"
+            value={name}
+            maxLength={40}
+            aria-label={t.projectName}
+            placeholder={t.projectName}
+            autoComplete="off"
+            onInput={(e) => setName(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !busy) void add(templates.find((x) => x.id === "blank")!);
+            }}
+          />
+          <p class="templates">
+            {t.fromTemplate}
+            {templates.map((template, i) => (
+              <button key={i} disabled={busy} onClick={() => void add(template)}>
+                {template.title}
+              </button>
+            ))}
+          </p>
+          {failed && (
+            <p class="problem" role="alert">
+              {t.addProjectFailed}
+            </p>
+          )}
+        </>
       )}
     </section>
   );

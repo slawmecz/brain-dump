@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
   openApp,
+  openNewProject,
   projectsNotebook,
   readPage,
   saveScreen,
@@ -130,6 +131,7 @@ test("a desk with tasks, NOW, the week's hours and today's lines reads well and 
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   await tabLink(page, "Biurko").click();
@@ -238,6 +240,7 @@ test("changing the structure of a project and of the desk reads well and fits", 
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   await menuButton(page).click();
@@ -253,6 +256,8 @@ test("changing the structure of a project and of the desk reads well and fits", 
 
   await tabLink(page, "Biurko").click();
   await expect(page.getByRole("heading", { level: 2, name: "Projekty" })).toBeVisible();
+  // While the desk is being changed, its form for a new project is open at once.
+  await expect(page.getByRole("textbox", { name: "Nazwa nowego projektu" })).toBeVisible();
   await settled(page);
   expect.soft(await problems(page), "the desk's structure").toEqual([]);
   await saveScreen(page, "modern-build-desk");

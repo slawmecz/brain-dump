@@ -18,6 +18,13 @@ export async function ownAccount(page: Page, baseURL: string) {
 }
 
 /** A notebook of projects of this test alone, made the way a new account makes it. */
+/** Opens the desk's form for a new project: one button until then. */
+export async function openNewProject(page: Page) {
+  const button = page.getByRole("button", { name: "Nowy projekt", exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
+
 export async function projectsNotebook(page: Page, baseURL: string, template = "Badania") {
   await page.context().addCookies([{ name: "demo", value: `new-${randomUUID()}`, url: baseURL }]);
   await page.goto("/");

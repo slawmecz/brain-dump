@@ -81,16 +81,12 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
         )}
         {!alone && sections.length > 1 && (
           <p class="outline">
-            {sections.map((s, i) => {
-              const count =
-                s.kind === "notes" ? entriesOf(rest.store.sheet, page.id, s.id).length : 0;
-              return (
-                <Fragment key={s.id}>
-                  {i > 0 && " · "}
-                  <a href={address(page, s)}>{count ? `${s.title} ${count}` : s.title}</a>
-                </Fragment>
-              );
-            })}
+            {sections.map((s, i) => (
+              <Fragment key={s.id}>
+                {i > 0 && " · "}
+                <a href={address(page, s)}>{s.title}</a>
+              </Fragment>
+            ))}
           </p>
         )}
         {(alone ? [alone] : sections).map((section) => {
@@ -512,8 +508,7 @@ function Notes(props: SectionProps) {
     <section class="notes">
       {!all && (
         <h2>
-          <a href={address(page, section)}>{section.title}</a>{" "}
-          {entries.length > 0 && <span>{entries.length}</span>}
+          <a href={address(page, section)}>{section.title}</a>
         </h2>
       )}
       <EntryEditor

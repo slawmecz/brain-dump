@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { dayKey } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
-import { projectsNotebook, saveCopy, sentToServer, tabLink } from "./helpers.ts";
+import { openNewProject, projectsNotebook, saveCopy, sentToServer, tabLink } from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
 
@@ -246,7 +246,7 @@ test("a new entry keeps the cursor, then goes to the top with its links and unde
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   await expect(findings.locator(".body a")).toHaveCount(1);
-  await expect(page.getByRole("heading", { level: 2, name: /^Wyniki/ })).toHaveText("Wyniki 1");
+  await expect(page.getByRole("heading", { level: 2, name: /^Wyniki/ })).toHaveText("Wyniki");
   await expect(page.locator(".made").getByRole("link", { name: "Loader bug" })).toHaveAttribute(
     "href",
     /^#badania_[a-z0-9]{4}\/wyniki$/,
@@ -314,7 +314,7 @@ test("a section opens alone with all its entries, and leads back to its project"
   await openProject(page, "Badania");
   for (const n of [1, 2, 3, 4, 5, 6]) await addEntry(page, "Literatura", `Paper ${n}`);
   await expect(page.getByRole("heading", { level: 2, name: /^Literatura/ })).toHaveText(
-    "Literatura 6",
+    "Literatura",
   );
   expect(await titles(page, "Literatura")).toEqual([
     "Paper 6",
@@ -338,12 +338,23 @@ test("a section opens alone with all its entries, and leads back to its project"
   await expect(page.getByRole("button", { name: /^Wcześniej/ })).toBeVisible();
 });
 
-test("the desk makes a project from a template, or a plain one with Enter", async ({
+test("the desk makes a project from a template, or a plain one with Enter, behind one button", async ({
   page,
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
   const name = box(page, "Nazwa nowego projektu");
+  const button = page.getByRole("button", { name: "Nowy projekt", exact: true });
+
+  // The desk stays open for months: the name and the templates wait behind one button.
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(name).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sport", exact: true })).toHaveCount(0);
+  await button.click();
+  await expect(name).toBeFocused();
+  await button.click();
+  await expect(name).toHaveCount(0);
+  await openNewProject(page);
 
   // Without the server the project is not made, and the desk says so.
   await page.route("**/api/layout", (route) => route.abort("internetdisconnected"));
@@ -360,6 +371,8 @@ test("the desk makes a project from a template, or a plain one with Enter", asyn
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Rekordy/]);
 
   await tabLink(page, "Biurko").click();
+  await expect(name).toHaveCount(0);
+  await openNewProject(page);
   await name.fill("Viewer app");
   await name.press("Enter");
   await expect(tabLink(page, "Viewer app")).toHaveAttribute("aria-current", "page");
@@ -508,6 +521,7 @@ test("a project kept as a template starts new projects with its shown sections",
   await page.getByRole("button", { name: "Gotowe" }).click();
 
   await tabLink(page, "Biurko").click();
+  await openNewProject(page);
   await box(page, "Nazwa nowego projektu").fill("Sport 2027");
   await page.getByRole("button", { name: "Sport 2", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport 2027" })).toBeVisible();
@@ -602,6 +616,7 @@ test("switching to English leaves every number of a notebook of projects as it w
 }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await box(page, "Nazwa nowego projektu").fill("Sport");
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();

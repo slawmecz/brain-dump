@@ -121,15 +121,12 @@ function Project({ project, link, only }: { project: SharedProject; link: string
       )}
       {!alone && project.sections.length > 1 && (
         <p class="outline">
-          {project.sections.map((s, i) => {
-            const count = s.kind === "notes" ? entriesOf(sheet, PAGE, s.id).length : 0;
-            return (
-              <Fragment key={s.id}>
-                {i > 0 && "\u00a0· "}
-                <a href={`#${link}/${s.id}`}>{count ? `${s.title} ${count}` : s.title}</a>
-              </Fragment>
-            );
-          })}
+          {project.sections.map((s, i) => (
+            <Fragment key={s.id}>
+              {i > 0 && "\u00a0· "}
+              <a href={`#${link}/${s.id}`}>{s.title}</a>
+            </Fragment>
+          ))}
         </p>
       )}
       {(alone ? [alone] : project.sections).map((section) =>
@@ -233,8 +230,7 @@ function Notes({ project, sheet, link, words, thisYear, all, section }: SectionP
     <section class="notes">
       {!all && (
         <h2>
-          <a href={`#${link}/${section.id}`}>{section.title}</a>{" "}
-          {entries.length > 0 && <span>{entries.length}</span>}
+          <a href={`#${link}/${section.id}`}>{section.title}</a>
         </h2>
       )}
       {!entries.length && <p class="quiet">{words.nothingYet}</p>}

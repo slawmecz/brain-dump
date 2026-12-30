@@ -43,17 +43,12 @@ h2 a {
   text-decoration: none;
 }
 
-h2 span,
 .note,
 .quiet,
 .day .date,
 .entry .date,
 footer {
   color: #a8b3b8;
-}
-
-h2 span {
-  font-weight: normal;
 }
 
 .journal h3 {
@@ -124,7 +119,6 @@ footer {
     border-bottom-color: #000;
   }
 
-  h2 span,
   .note,
   .quiet,
   .day .date,
