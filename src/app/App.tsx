@@ -53,8 +53,11 @@ function Notebook({ store }: { store: Store }) {
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
   const t = STRINGS[lang];
+  // "#thesis/findings": a project's tab, and the section of it that is shown alone.
+  const slash = hash.indexOf("/");
+  const pageId = slash < 0 ? hash : hash.slice(0, slash);
   const page =
-    layout?.pages.find((p) => p.id === hash && !(p.kind === "project" && p.hidden)) ??
+    layout?.pages.find((p) => p.id === pageId && !(p.kind === "project" && p.hidden)) ??
     layout?.pages[0];
   const choosing = again || (!layout && syncState === "choose");
   // A notebook of projects: its look and its screens come with the modern code.
@@ -136,7 +139,7 @@ function Notebook({ store }: { store: Store }) {
         setLang={setChooseLang}
         again={again}
         onChoose={async (chosen, rows) => {
-          await syncer.choose(chosen, rows);
+          await syncer.saveLayout(chosen, rows);
           setAgain(false);
         }}
         onBack={() => setAgain(false)}
@@ -213,7 +216,15 @@ function Notebook({ store }: { store: Store }) {
           page &&
           (Modern ? (
             <Safe key={page.id} page={page} t={t}>
-              <Modern.ModernPage page={page} />
+              <Modern.ModernPage
+                page={page}
+                only={slash < 0 ? undefined : hash.slice(slash + 1)}
+                store={store}
+                lang={lang}
+                today={today}
+                t={t}
+                saveLayout={(next) => syncer.saveLayout(next)}
+              />
             </Safe>
           ) : (
             <SafePage key={page.id} page={page} store={store} lang={lang} today={today} t={t} />

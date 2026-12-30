@@ -172,6 +172,10 @@ html.modern .assistant textarea {
 }
 
 .modern-page h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
   margin: 1.6rem 0 0;
   padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--rule);
@@ -185,6 +189,281 @@ html.modern .assistant textarea {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
+}
+
+/* Links keep the colour of their text, with a yellow line under it. */
+.modern-page a {
+  color: inherit;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+.modern-page a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.modern-page h2 a {
+  text-decoration: none;
+}
+
+.modern-page h2 a:hover {
+  text-decoration: underline;
+}
+
+/* The month's totals or the number of entries, at the end of a section's heading. */
+.modern-page h2 span {
+  font-family:
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.modern-page .up {
+  display: inline-block;
+  margin-bottom: 0.4rem;
+  color: var(--ink-2);
+}
+
+.modern-page .outline {
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.modern-page .hint {
+  margin: 0.5rem 0 0;
+  font-size: max(16px, 0.8rem);
+  color: var(--ink-3);
+}
+
+.modern-page .all {
+  display: inline-block;
+  margin-top: 0.6rem;
+  color: var(--ink-2);
+}
+
+.modern-page .problem {
+  color: #ffb4ab;
+}
+
+/* Boxes to type in. */
+.modern-page .cell {
+  height: auto;
+  padding: 0.25rem 0.5rem;
+  line-height: 1.35;
+  color: var(--ink);
+  text-align: left;
+}
+
+.modern-page .cell:focus {
+  background: var(--surface);
+}
+
+.modern-page .cell::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+/* Digits no total can read, as on paper but in a red that reads on the dark. */
+.modern-page .cell.uncounted {
+  color: #ffb4ab;
+  text-decoration-color: #ffb4ab;
+}
+
+/* The journal: a line a day, the date and then the columns. */
+.journal .day {
+  display: grid;
+  grid-template-columns: var(--columns);
+  column-gap: 0.8rem;
+  align-items: start;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.journal .labels {
+  padding: 0.5rem 0 0;
+  border: 0;
+  font-size: max(16px, 0.8rem);
+  color: var(--ink-3);
+}
+
+.journal .date {
+  padding-top: 0.3rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.journal .box {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.journal .box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.journal .box .cell:focus {
+  outline: none;
+}
+
+.journal .box.number .cell {
+  text-align: right;
+}
+
+.journal .unit {
+  padding-right: 0.5rem;
+  color: var(--ink-3);
+}
+
+.journal .month {
+  margin: 1rem 0 0;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: max(16px, 0.8rem);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+/* Under a day, the entries made that day. */
+.journal .made {
+  grid-column: 2 / -1;
+  margin: 0.2rem 0 0;
+}
+
+.journal .made a {
+  display: block;
+  width: fit-content;
+  color: var(--ink-2);
+}
+
+.journal .made a::before {
+  content: "›";
+  display: inline-block;
+  margin-right: 0.4em;
+  color: var(--accent);
+}
+
+.journal .earlier {
+  margin-top: 0.8rem;
+  padding: 0.3rem 0.9rem;
+}
+
+/* An entry: its title and date, the text under them. */
+.entry {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.entry.new {
+  border-bottom-style: dashed;
+}
+
+.entry-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.entry .cell {
+  margin: 0 -0.5rem;
+  width: calc(100% + 1rem);
+}
+
+.entry-head .cell {
+  flex: 1;
+  margin-right: 0;
+  font-weight: 600;
+}
+
+.entry-head .cell::placeholder {
+  font-weight: 400;
+}
+
+.entry .date {
+  padding-top: 0.25rem;
+  line-height: 1.35;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.entry .body {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  cursor: text;
+}
+
+/* The desk's line that adds a project. */
+.new-project input.cell {
+  margin-top: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.new-project .templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.new-project button {
+  padding: 0.3rem 0.9rem;
+}
+
+/* On a phone the numbers share the date's line and each text column takes a line of its own. */
+@media (max-width: 34rem) {
+  .journal .day {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.6rem;
+  }
+
+  .journal .date {
+    margin-right: auto;
+  }
+
+  .journal .box.number {
+    flex: 1 1 6rem;
+    max-width: 10rem;
+  }
+
+  .journal .box.number .cell {
+    padding-right: 0.35rem;
+  }
+
+  .journal .box.text {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .journal .made {
+    flex: 1 1 100%;
+    order: 2;
+  }
+
+  .journal .labels {
+    display: none;
+  }
 }
 
 /* The first screen of a new notebook. */

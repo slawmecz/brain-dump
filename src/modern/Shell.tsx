@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Page } from "../core/layout";
+import { DeskPage, type DeskProps } from "./Desk";
+import { ProjectPage, type ProjectProps } from "./Project";
+
+type PageProps = Omit<DeskProps & ProjectProps, "page"> & { page: Page };
 
 export interface MenuItem {
   label: string;
@@ -74,16 +78,9 @@ export function Rail({ pages, current, t, menu }: RailProps) {
   );
 }
 
-/** A tab of a notebook of projects: its title, the line under it and its sections. */
-export function ModernPage({ page }: { page: Page }) {
-  return (
-    <div class="modern-page">
-      <article class="column">
-        <h1>{page.title}</h1>
-        {page.note && <p class="note">{page.note}</p>}
-        {page.kind === "project" &&
-          page.sections.filter((s) => !s.hidden).map((s) => <h2 key={s.id}>{s.title}</h2>)}
-      </article>
-    </div>
-  );
+/** A tab of a notebook of projects: the desk, or a project with its sections. */
+export function ModernPage({ page, only, saveLayout, ...rest }: PageProps) {
+  if (page.kind === "desk") return <DeskPage page={page} saveLayout={saveLayout} {...rest} />;
+  if (page.kind === "project") return <ProjectPage page={page} only={only} {...rest} />;
+  return null;
 }

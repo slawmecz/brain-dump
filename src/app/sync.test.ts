@@ -261,7 +261,7 @@ describe("syncer", () => {
     const starter = starterCells(paperRows("pl"));
     const sync = syncer(store);
 
-    expect(await sync.choose(layout, starter)).toBe(true);
+    expect(await sync.saveLayout(layout, starter)).toBe(true);
     await sync.run();
 
     expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout } });
@@ -287,7 +287,7 @@ describe("syncer", () => {
     });
     const sync = syncer(store);
 
-    expect(await sync.choose(paperLayout("pl"), starterCells(paperRows("pl")))).toBe(false);
+    expect(await sync.saveLayout(paperLayout("pl"), starterCells(paperRows("pl")))).toBe(false);
     await sync.run();
 
     expect(store.layout).toEqual(theirs);

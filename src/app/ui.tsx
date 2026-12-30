@@ -130,9 +130,12 @@ interface CellProps {
   lang: Lang;
   multiline?: boolean;
   onFocus?: () => void;
+  /** Shown while the cell is empty, such as what to write in it. */
+  placeholder?: string;
 }
 
-export function CellInput({ value, onChange, type, label, lang, multiline, onFocus }: CellProps) {
+export function CellInput(props: CellProps) {
+  const { value, onChange, type, label, lang, multiline, onFocus, placeholder } = props;
   const numeric = type === "number" || type === "time";
   // Shown in red, so that a typo is not quietly left out of a total.
   const wrong = numeric && uncounted(type, value, lang);
@@ -148,6 +151,7 @@ export function CellInput({ value, onChange, type, label, lang, multiline, onFoc
     value,
     "aria-label": label,
     "aria-invalid": wrong || undefined,
+    placeholder,
     spellcheck: false,
     onFocus: () => {
       typed.current = false;

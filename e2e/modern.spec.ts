@@ -1,19 +1,17 @@
-import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, readPage, saveScreen, settled, tabLink, type ShownText } from "./helpers.ts";
+import {
+  openApp,
+  projectsNotebook,
+  readPage,
+  saveScreen,
+  settled,
+  tabLink,
+  type ShownText,
+} from "./helpers.ts";
 
 const smallestFont = 16;
 /** WCAG's least contrast for text of an ordinary size. */
 const leastContrast = 4.5;
-
-/** A notebook of projects of this test alone, made the way a new account makes it. */
-async function projectsNotebook(page: Page, baseURL: string) {
-  await page.context().addCookies([{ name: "demo", value: `new-${randomUUID()}`, url: baseURL }]);
-  await page.goto("/");
-  await page.getByRole("button", { name: /^Badania/ }).click();
-  await expect(tabLink(page, "Biurko")).toHaveAttribute("aria-current", "page");
-  await settled(page);
-}
 
 const menuButton = (page: Page) => page.getByRole("button", { name: "Więcej", exact: true });
 
@@ -46,6 +44,11 @@ async function problems(page: Page) {
     return says.length ? [`${text.element}: ${says.join(", ")}`] : [];
   });
   if (pageWidth > viewWidth + 1) found.push(`the page is ${pageWidth}px wide in ${viewWidth}px`);
+  // A page of projects scrolls in a box of its own, under the tabs.
+  const inner = await page
+    .locator(".modern-page")
+    .evaluateAll((boxes) => boxes.map((box) => box.scrollWidth - box.clientWidth));
+  if (inner.some((more) => more > 1)) found.push(`the page scrolls sideways by ${inner}px`);
   return found;
 }
 
@@ -57,7 +60,7 @@ test("the desk and a project read well and fit the screen", async ({ page, baseU
   await tabLink(page, "Badania").click();
   await expect(page.getByRole("heading", { name: "Badania", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
-    "Dziennik",
+    /^Dziennik/,
     "Wyniki",
     "Literatura",
     "Zrozumienie",
@@ -78,6 +81,45 @@ test("the desk and a project read well and fit the screen", async ({ page, baseU
   await settled(page);
   expect.soft(await problems(page), "History").toEqual([]);
   await saveScreen(page, "modern-history");
+});
+
+test("a project with notes, numbers and links in it reads well and fits the screen", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!, "Sport");
+  await tabLink(page, "Sport").click();
+  const day = new Date();
+  const box = (field: string) =>
+    page.getByRole("textbox", {
+      name: `${field} ${day.getDate()}.${day.getMonth() + 1}.${day.getFullYear()}`,
+      exact: true,
+    });
+  await box("Trening").fill("back and biceps, then a long stretch for the shoulders");
+  await box("Bieg").fill("5K slow pace");
+  await box("Waga").fill("81,4");
+  day.setDate(day.getDate() - 1);
+  await box("Bieg").fill("run 5K");
+  const add = page.getByRole("textbox", { name: "Nowy wpis: Rekordy" });
+  await add.fill("Bench press 80 kg");
+  await add.press("Enter");
+  await page
+    .getByRole("textbox", { name: "Treść" })
+    .fill("Three sets of five. Video: https://example.org/videos/bench-press-80-kg");
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(page.getByRole("link", { name: "Bench press 80 kg" })).toBeVisible();
+  await settled(page);
+  expect.soft(await problems(page), "a project with notes").toEqual([]);
+  await saveScreen(page, "modern-sport");
+
+  await page
+    .getByRole("link", { name: /^Rekordy/ })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { level: 1, name: "Rekordy" })).toBeVisible();
+  await settled(page);
+  expect.soft(await problems(page), "a section alone").toEqual([]);
+  await saveScreen(page, "modern-section");
 });
 
 test("the menu holds History, the assistant and, while nothing is written, Start again", async ({

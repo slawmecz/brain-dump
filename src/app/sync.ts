@@ -219,10 +219,14 @@ export class Syncer {
   }
 
   /**
-   * Saves what the owner chose to start with, and the rows it starts with. False when another
-   * device changed the layout first: then the sync that follows brings that one.
+   * Saves a new layout, such as what a new notebook starts with or one more project, and the
+   * rows it starts with. False when another device changed the layout first: then the sync that
+   * follows brings that one.
    */
-  async choose(layout: Layout, rows: [string, string, string, string][]): Promise<boolean> {
+  async saveLayout(
+    layout: Layout,
+    rows: [string, string, string, string][] = [],
+  ): Promise<boolean> {
     const res = await post("/api/layout", { base: this.store.layoutVersion, layout });
     if (res.status === 409) {
       void this.run();

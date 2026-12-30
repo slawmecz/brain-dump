@@ -1,0 +1,230 @@
+import { expect, test, type Page } from "@playwright/test";
+import { projectsNotebook, sentToServer, tabLink } from "./helpers.ts";
+
+const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
+
+/** A journal's box, named as the app names it: "Godziny 29.12.2026". */
+const dayBox = (page: Page, field: string, date = new Date()) =>
+  box(page, `${field} ${date.getDate()}.${date.getMonth() + 1}.${date.getFullYear()}`);
+
+const section = (page: Page, title: string) =>
+  page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) }),
+  });
+
+/** The titles of a section's entries, as they stand on the page. */
+const titles = (page: Page, title: string) =>
+  section(page, title)
+    .locator(".entry:not(.new) .entry-head textarea")
+    .evaluateAll((boxes) => boxes.map((box) => (box as HTMLTextAreaElement).value));
+
+async function openProject(page: Page, title: string) {
+  await tabLink(page, title).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+}
+
+/** Adds an entry from the add line and leaves it, as when one clicks elsewhere. */
+async function addEntry(page: Page, sectionTitle: string, title: string) {
+  const add = box(page, `Nowy wpis: ${sectionTitle}`);
+  await add.fill(title);
+  await add.blur();
+  await expect(add).toHaveValue("");
+}
+
+test("a journal adds up the month, reads words after a number and marks what it can't read", async ({
+  page,
+  baseURL,
+}) => {
+  // A Friday in November first, so the run of that day is an older day under its own month.
+  await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const sent = sentToServer(page, "7 km easy");
+  await box(page, "Bieg 20.11.2026").fill("7 km easy");
+  await sent;
+
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await page.reload();
+  await box(page, "Bieg 29.12.2026").fill("5K slow pace");
+  await box(page, "Bieg 28.12.2026").fill("10");
+  await box(page, "Bieg 27.12.2026").fill("run 5K");
+  await box(page, "Waga 29.12.2026").fill("81,4");
+  await box(page, "Waga 28.12.2026").fill("82");
+
+  await expect(page.getByRole("heading", { level: 2, name: /^Dziennik/ })).toHaveText(
+    "Dziennik Grudzień · 15 km · śr. 81,7 kg",
+  );
+  await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Listopad · 7 km"]);
+  await expect(box(page, "Bieg 20.11.2026")).toHaveValue("7 km easy");
+  await expect(box(page, "Bieg 27.12.2026")).toHaveAttribute("aria-invalid", "true");
+  await expect(box(page, "Bieg 29.12.2026")).not.toHaveAttribute("aria-invalid");
+  await expect(page.getByText(/^Na czerwono: nie dodane do miesiąca/)).toBeVisible();
+});
+
+test("a new entry keeps the cursor, then goes to the top with its links and under today", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const findings = section(page, "Wyniki");
+  const add = box(page, "Nowy wpis: Wyniki");
+  await add.click();
+  await page.keyboard.type("Loader bug");
+  await expect(add).toBeFocused();
+  await expect(add).toHaveValue("Loader bug");
+
+  // Enter goes on to the text, and the cursor stays there too.
+  await page.keyboard.press("Enter");
+  const text = findings.getByRole("textbox", { name: "Treść" });
+  await expect(text).toBeFocused();
+  await page.keyboard.type("Coordinates, see https://example.org/runs/41. Not javascript:alert(1)");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(
+    "Coordinates, see https://example.org/runs/41. Not javascript:alert(1)",
+  );
+
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(add).toHaveValue("");
+  expect(await titles(page, "Wyniki")).toEqual(["Loader bug"]);
+  const link = findings.getByRole("link", { name: "https://example.org/runs/41" });
+  await expect(link).toHaveAttribute("href", "https://example.org/runs/41");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(findings.locator(".body a")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 2, name: /^Wyniki/ })).toHaveText("Wyniki 1");
+  await expect(page.locator(".made").getByRole("link", { name: "Loader bug" })).toHaveAttribute(
+    "href",
+    /^#badania_[a-z0-9]{4}\/wyniki$/,
+  );
+
+  // A click on the text opens it for typing again; a click on the link would open the link.
+  await findings.locator(".body").click({ position: { x: 5, y: 5 } });
+  await expect(text).toBeFocused();
+});
+
+test("an entry keeps its place while it is cleared and typed again, and goes when left empty", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  await addEntry(page, "Pomysły", "First");
+  await addEntry(page, "Pomysły", "Second");
+  await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second", "First"]);
+
+  const first = section(page, "Pomysły").getByRole("textbox", { name: "Tytuł" }).nth(1);
+  await first.click();
+  await first.press("Control+a");
+  await first.press("Backspace");
+  await expect(first).toBeFocused();
+  await page.keyboard.type("Renamed");
+  await expect(first).toBeFocused();
+  await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second", "Renamed"]);
+
+  await first.press("Control+a");
+  await first.press("Backspace");
+  await first.blur();
+  await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second"]);
+});
+
+test("days and entries typed while the server can't be reached stay after a reload and go out later", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  await page.route("**/api/sync", (route) => route.abort("internetdisconnected"));
+  await dayBox(page, "Godziny").fill("3,5");
+  await addEntry(page, "Pomysły", "Prune by opacity");
+  await expect(page.getByRole("status")).toContainText("Niewysłane zmiany: 2");
+
+  await page.reload();
+  await expect(dayBox(page, "Godziny")).toHaveValue("3,5");
+  expect(await titles(page, "Pomysły")).toEqual(["Prune by opacity"]);
+
+  const sent = sentToServer(page, "Prune by opacity");
+  await page.unroute("**/api/sync");
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await sent;
+  await expect(page.getByRole("status")).toBeHidden();
+});
+
+test("a section opens alone with all its entries, and leads back to its project", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  for (const n of [1, 2, 3, 4, 5, 6]) await addEntry(page, "Literatura", `Paper ${n}`);
+  await expect(page.getByRole("heading", { level: 2, name: /^Literatura/ })).toHaveText(
+    "Literatura 6",
+  );
+  expect(await titles(page, "Literatura")).toEqual([
+    "Paper 6",
+    "Paper 5",
+    "Paper 4",
+    "Paper 3",
+    "Paper 2",
+  ]);
+
+  await page.getByRole("link", { name: "Wszystkie wpisy (6)" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Literatura" })).toBeVisible();
+  await expect(page).toHaveURL(/#badania_[a-z0-9]{4}\/literatura$/);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await expect(page.locator(".entry:not(.new)")).toHaveCount(6);
+  await expect(tabLink(page, "Badania")).toHaveAttribute("aria-current", "page");
+
+  await page.locator(".up").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Badania" })).toBeVisible();
+  await page.getByRole("link", { name: "Dziennik", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Dziennik" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Wcześniej/ })).toBeVisible();
+});
+
+test("the desk makes a project from a template, or a plain one with Enter", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  const name = box(page, "Nazwa nowego projektu");
+
+  // Without the server the project is not made, and the desk says so.
+  await page.route("**/api/layout", (route) => route.abort("internetdisconnected"));
+  await name.fill("Bieganie");
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Nie udało się dodać projektu. Sprawdź internet i spróbuj jeszcze raz.",
+  );
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Biurko", "Badania"]);
+
+  await page.unroute("**/api/layout");
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(tabLink(page, "Bieganie")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Rekordy/]);
+
+  await tabLink(page, "Biurko").click();
+  await name.fill("Viewer app");
+  await name.press("Enter");
+  await expect(tabLink(page, "Viewer app")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Notatki/]);
+
+  await page.reload();
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText([
+    "Biurko",
+    "Badania",
+    "Bieganie",
+    "Viewer app",
+  ]);
+});
+
+test("Start again leaves the menu once a journal holds a note", async ({ page, baseURL }) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  await dayBox(page, "Godziny").fill("2");
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await expect(page.getByRole("navigation").getByRole("listitem")).toHaveText([
+    "Historia",
+    "Asystent",
+  ]);
+});

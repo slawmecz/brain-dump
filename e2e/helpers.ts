@@ -15,6 +15,15 @@ export async function ownAccount(page: Page, baseURL: string) {
   await page.context().addCookies([{ name: "demo", value: randomUUID(), url: baseURL }]);
 }
 
+/** A notebook of projects of this test alone, made the way a new account makes it. */
+export async function projectsNotebook(page: Page, baseURL: string, template = "Badania") {
+  await page.context().addCookies([{ name: "demo", value: `new-${randomUUID()}`, url: baseURL }]);
+  await page.goto("/");
+  await page.getByRole("button", { name: new RegExp(`^${template}`) }).click();
+  await expect(tabLink(page, "Biurko")).toHaveAttribute("aria-current", "page");
+  await settled(page);
+}
+
 /** Waits until the app has sent the value to the server and the server has stored it. */
 export function sentToServer(page: Page, value: string) {
   return page.waitForResponse((response) => {
