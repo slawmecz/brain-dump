@@ -332,6 +332,12 @@ html.modern .assistant textarea {
   text-align: right;
 }
 
+/* Hours that come from Clockify: shown, not typed, so the box has no fill. */
+.modern-page .box:has(.from-clockify) {
+  background: transparent;
+  border-style: dashed;
+}
+
 .modern-page .unit {
   padding-right: 0.5rem;
   color: var(--ink-3);
@@ -959,15 +965,18 @@ html.modern .assistant textarea {
   margin: 0.8rem 0 0;
 }
 
-/* Share links: making one, the link just made, and the list of them. */
-.share-links label {
+/* Share links and Clockify: making a link or connecting, the link just made, the list. */
+.share-links label,
+.clockify label {
   display: block;
   margin: 0.8rem 0 0;
   color: var(--ink-2);
 }
 
 .share-links input,
-.share-links select {
+.share-links select,
+.clockify input,
+.hours-from select {
   display: block;
   width: 100%;
   margin: 0.3rem 0 0;
@@ -980,6 +989,8 @@ html.modern .assistant textarea {
 }
 
 .share-links form button,
+.clockify form button,
+.clockify .panel-log > button,
 .made-link button {
   margin: 0.8rem 0 0.4rem;
 }

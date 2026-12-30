@@ -39,7 +39,7 @@ export function App({ store }: { store: Store | null }) {
 }
 
 /** What opens beside the notes: in a notebook of projects, its share links too. */
-type Panel = "assistant" | "history" | "share";
+type Panel = "assistant" | "history" | "share" | "clockify";
 
 function Notebook({ store }: { store: Store }) {
   const [, redraw] = useState(0);
@@ -173,6 +173,7 @@ function Notebook({ store }: { store: Store }) {
                 ]
               : []),
             { label: t.shareLinks, pressed: panel === "share", onClick: () => toggle("share") },
+            { label: t.clockify, pressed: panel === "clockify", onClick: () => toggle("clockify") },
             { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
             ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
           ]}
@@ -282,6 +283,9 @@ function Notebook({ store }: { store: Store }) {
             lang={lang}
             onClose={() => setPanel(null)}
           />
+        )}
+        {panel === "clockify" && Modern && (
+          <Modern.ClockifyPanel t={t} lang={lang} onClose={() => setPanel(null)} />
         )}
         {panel === "history" && (
           <History

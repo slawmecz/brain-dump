@@ -48,6 +48,8 @@ const WORDS = {
     moveColumns: (p: string) => `Zmieniono kolejność kolumn w zakładce ${p}`,
     changePage: (p: string) => `Zmieniono ustawienia zakładki ${p}`,
     showPage: (p: string) => `Pokazano znowu zakładkę ${p}`,
+    clockifyOn: (p: string) => `Godziny w projekcie ${p} biorą się teraz z Clockify`,
+    clockifyOff: (p: string) => `Godziny w projekcie ${p} znowu wpisuje się ręcznie`,
     addSection: (s: string, p: string) => `Dodano sekcję ${s} w projekcie ${p}`,
     hideSection: (s: string, p: string) => `Ukryto sekcję ${s} w projekcie ${p}`,
     showSection: (s: string, p: string) => `Pokazano znowu sekcję ${s} w projekcie ${p}`,
@@ -75,6 +77,8 @@ const WORDS = {
     moveColumns: (p: string) => `Changed the order of the columns in ${p}`,
     changePage: (p: string) => `Changed the settings of ${p}`,
     showPage: (p: string) => `Showed the tab ${p} again`,
+    clockifyOn: (p: string) => `The hours of ${p} come from Clockify now`,
+    clockifyOff: (p: string) => `The hours of ${p} are typed by hand again`,
     addSection: (s: string, p: string) => `Added the section ${s} to ${p}`,
     hideSection: (s: string, p: string) => `Hid the section ${s} in ${p}`,
     showSection: (s: string, p: string) => `Showed the section ${s} in ${p} again`,
@@ -325,6 +329,9 @@ export function layoutChanges(before: Layout | null, after: Layout, lang: Lang):
     if (next.title !== page.title) out.push(w.renamePage(quoted(page.title), where));
     if (page.kind === "project" && next.kind === "project") {
       if (page.hidden && !next.hidden) out.push(w.showPage(where));
+      if ((page.clockify ?? "") !== (next.clockify ?? "")) {
+        out.push(next.clockify ? w.clockifyOn(where) : w.clockifyOff(where));
+      }
       out.push(...sectionChanges(page, next, where, w));
       continue;
     }

@@ -14,6 +14,10 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
 - Notebooks of projects: a desk with the week's hours, one to-do list and today's line of every
   project, and a tab per project with a journal and sections such as findings, literature and
   ideas. A project starts from a template (research, sport, blank) or one saved from a project.
+- Hours from Clockify: with the account's own API key, a project can take its journal's hours
+  from a Clockify project. The server reads them at most every five minutes while the app is
+  open (a free Clockify workspace allows 30 requests an hour) and writes only the days that
+  changed, with their history. Nothing is written to Clockify.
 - Sport: a line a day (what was trained, the run, the weight) and a summary of this and last
   week and month, with the parts trained and the newest record of each exercise.
 - Read-only share links: one project for someone without an account, such as a supervisor. The
@@ -150,6 +154,8 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   edits and says why.
 - Only the accounts in `AI_EMAILS` can use the assistant, within the daily limit and the monthly
   cap. The API key never leaves the server.
+- A Clockify key stays on the server: it is never sent back to a browser, a copy or a share
+  link, and disconnecting removes it.
 - A share link's key is random and only its hash is kept. The page asks for the project with
   the key in a header, and the server answers with that one project, read-only, at most 300
   times a day per link ([server/share.ts](server/share.ts)). An account has at most ten live

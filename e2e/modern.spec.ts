@@ -257,7 +257,7 @@ test("changing the structure of a project and of the desk reads well and fits", 
   await saveScreen(page, "modern-build-desk");
 });
 
-test("the menu holds History, the assistant, share links, the structure and, while nothing is written, Start again", async ({
+test("the menu holds History, the assistant, share links, Clockify, the structure and, while nothing is written, Start again", async ({
   page,
   baseURL,
 }) => {
@@ -268,6 +268,7 @@ test("the menu holds History, the assistant, share links, the structure and, whi
     "Historia",
     "Asystent",
     "Linki do czytania",
+    "Clockify",
     "Zmień układ",
     "Zacznij od nowa",
   ]);

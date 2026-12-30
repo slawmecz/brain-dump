@@ -123,6 +123,8 @@ const Page = v.variant("kind", [
     kind: v.literal("project"),
     hidden: v.optional(v.literal(true)),
     sections: v.pipe(list(Section, 12), v.minLength(1)),
+    /** The Clockify project whose hours fill the journal's "hours" column. */
+    clockify: v.optional(v.pipe(v.string(), v.regex(/^[A-Za-z0-9]{1,40}$/))),
   }),
 ]);
 
@@ -160,9 +162,12 @@ export const hasDesk = (layout: Layout) => layout.pages[0].kind === "desk";
 
 /**
  * The oldest app that can show the layout: the desk and projects came with the second, numbers
- * kept in the language they were typed in with the third.
+ * kept in the language they were typed in with the third, hours from Clockify with the fourth.
  */
-export const appFor = (layout: Layout) => (layout.numbers ? 3 : hasDesk(layout) ? 2 : 1);
+export function appFor(layout: Layout): number {
+  if (layout.pages.some((p) => p.kind === "project" && p.clockify)) return 4;
+  return layout.numbers ? 3 : hasDesk(layout) ? 2 : 1;
+}
 
 /** How the notebook reads and writes numbers: "6.200" is 6200 in Polish and 6.2 in English. */
 export const numbersOf = (layout: Layout): Lang => layout.numbers ?? layout.lang;

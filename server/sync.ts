@@ -131,6 +131,21 @@ const NEW_EPOCH = `UPDATE users SET epoch = lower(hex(randomblob(8))) WHERE id =
 
 type Row = Cell & { seq: number };
 
+/** Saving cells, `json` being their array: the history first, then the cells, then the count. */
+function saving(db: D1Database, user: number, json: string) {
+  return [
+    db.prepare(GROW_VERSION).bind(user, json, VERSION_GAP),
+    db.prepare(ADD_VERSION).bind(user, json),
+    db.prepare(SAVE).bind(user, json),
+    db.prepare(COUNT).bind(user, json),
+  ];
+}
+
+/** Saves cells that the server writes itself, as a device's would be saved. */
+export async function save(db: D1Database, user: number, cells: Cell[]): Promise<void> {
+  if (cells.length) await db.batch(saving(db, user, JSON.stringify(cells)));
+}
+
 /** Saves what a device sends and returns what changed since its cursor, in one batch. */
 export async function sync(
   db: D1Database,
@@ -148,12 +163,7 @@ export async function sync(
   const epochAt = statements.push(db.prepare(EPOCH).bind(id)) - 1;
   let lostAt = -1;
   if (cells.length) {
-    statements.push(
-      db.prepare(GROW_VERSION).bind(id, json, VERSION_GAP),
-      db.prepare(ADD_VERSION).bind(id, json),
-      db.prepare(SAVE).bind(id, json),
-      db.prepare(COUNT).bind(id, json),
-    );
+    statements.push(...saving(db, id, json));
     lostAt = statements.push(db.prepare(LOST).bind(id, json)) - 1;
   }
   const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE, PAGE_CHARS)) - 1;

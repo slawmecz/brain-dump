@@ -5,6 +5,7 @@ import type { Store } from "../app/store";
 import { CellInput, Linked } from "../app/ui";
 import { addMonths, dayKey, monthName, shortDate, WEEKDAYS, type Lang } from "../core/dates";
 import type { Day } from "../core/days";
+import { HOURS } from "../core/desk";
 import type { JournalField, PageOf, Section } from "../core/layout";
 import {
   addDays,
@@ -325,21 +326,36 @@ interface BoxesProps {
   hints: boolean;
 }
 
-/** A journal's boxes for one day, as on the project's page and on the desk. */
+/**
+ * A journal's boxes for one day, as on the project's page and on the desk. Hours that come
+ * from Clockify are shown, not typed: the next reading would write over them.
+ */
 export function Boxes({ page, fields, day, store, numbers, label, hints }: BoxesProps) {
   return (
     <>
       {fields.map((field) => (
         <span key={field.id} class={`box ${field.type}`}>
-          <CellInput
-            value={store.sheet.get(page.id, day, field.id)}
-            onChange={(value) => store.set(page.id, day, field.id, value)}
-            type={field.type === "number" ? "number" : undefined}
-            label={label(field)}
-            numbers={numbers}
-            multiline={field.type === "text"}
-            placeholder={hints && !field.unit ? field.label : undefined}
-          />
+          {page.clockify && field.id === HOURS ? (
+            <input
+              class="cell number from-clockify"
+              value={store.sheet.get(page.id, day, field.id)}
+              aria-label={`${label(field)}, Clockify`}
+              placeholder={hints ? "Clockify" : undefined}
+              title="Clockify"
+              size={1}
+              readOnly
+            />
+          ) : (
+            <CellInput
+              value={store.sheet.get(page.id, day, field.id)}
+              onChange={(value) => store.set(page.id, day, field.id, value)}
+              type={field.type === "number" ? "number" : undefined}
+              label={label(field)}
+              numbers={numbers}
+              multiline={field.type === "text"}
+              placeholder={hints && !field.unit ? field.label : undefined}
+            />
+          )}
           {field.unit && <span class="unit">{field.unit}</span>}
         </span>
       ))}

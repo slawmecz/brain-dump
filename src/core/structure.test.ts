@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { checkLayout, type Layout, type PageOf } from "./layout";
+import { appFor, checkLayout, type Layout, type PageOf } from "./layout";
 import { newRowId, Sheet } from "./sheet";
 import { builtInTemplates, projectsLayout } from "./starters";
 import {
   addSection,
   hidePage,
   hideSection,
+  linkClockify,
   MOST_SECTIONS,
   MOST_TEMPLATES,
   movePage,
@@ -143,6 +144,22 @@ describe("changing a notebook's structure by hand", () => {
     expect(saveTemplate(full, sport.id, "pl")).toBeNull();
     const none = sport.sections.reduce((l, s) => hideSection(l, sport.id, s.id, true), layout);
     expect(saveTemplate(none, sport.id, "pl")).toBeNull();
+  });
+
+  it("links a project's hours to a Clockify project and back, for the newest app only", () => {
+    const layout = notebook();
+    const research = layout.pages[1].id;
+    const linked = valid(linkClockify(layout, research, "64a687e29ae1f428e7ebe303"));
+    expect(project(linked, 1).clockify).toBe("64a687e29ae1f428e7ebe303");
+    expect(appFor(layout)).toBe(2);
+    expect(appFor(linked)).toBe(4);
+    expect(linkClockify(linked, research, "64a687e29ae1f428e7ebe303")).toBe(linked);
+    const typed = valid(linkClockify(linked, research, ""));
+    expect("clockify" in project(typed, 1)).toBe(false);
+    expect(typed).toEqual(layout);
+    // The desk can't take hours from Clockify, and an id is letters and digits only.
+    expect(linkClockify(layout, layout.pages[0].id, "abc")).toBe(layout);
+    expect(checkLayout(linkClockify(layout, research, "a/b")).ok).toBe(false);
   });
 
   it("counts what a section holds, so hiding can say it", () => {

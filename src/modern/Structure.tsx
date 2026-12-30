@@ -1,13 +1,15 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
 import { NameBox } from "../app/ui";
 import type { Lang } from "../core/dates";
+import { HOURS } from "../core/desk";
 import type { Layout, Page, PageOf, Section } from "../core/layout";
 import {
   addSection,
   hidePage,
   hideSection,
+  linkClockify,
   MOST_SECTIONS,
   MOST_TEMPLATES,
   movePage,
@@ -17,6 +19,7 @@ import {
   saveTemplate,
   sectionCount,
 } from "../core/structure";
+import { clockifyProjects, clockifyState, type ClockifyProject } from "./Clockify";
 import { NewProject } from "./Desk";
 
 export interface StructureProps {
@@ -160,6 +163,7 @@ function Sections(props: PartProps & { project: PageOf<"project"> }) {
           ))}
         </ul>
       </section>
+      <HoursFrom {...props} />
       {sections.length < MOST_SECTIONS && (
         <section class="new-section">
           <h2>{t.newSection}</h2>
@@ -208,6 +212,56 @@ function Sections(props: PartProps & { project: PageOf<"project"> }) {
         )}
       </section>
     </>
+  );
+}
+
+/**
+ * Where a journal's hours come from: typed, or a project in the connected Clockify. Shown only
+ * with Clockify connected, or to undo a link made before.
+ */
+function HoursFrom({ project, t, busy, change }: PartProps & { project: PageOf<"project"> }) {
+  const journal = project.sections.find((s) => s.kind === "journal" && !s.hidden);
+  const takesHours = !!journal?.fields?.some((f) => f.id === HOURS);
+  /** Clockify's projects; null without Clockify or a connection, undefined while asking. */
+  const [list, setList] = useState<ClockifyProject[] | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!takesHours) return;
+    let live = true;
+    void clockifyState().then(async (state) => {
+      const found = state?.connected ? await clockifyProjects() : null;
+      if (live) setList(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [takesHours]);
+
+  if (!takesHours || (!list && !project.clockify)) return null;
+  const known = list?.some((p) => p.id === project.clockify);
+  return (
+    <section class="hours-from">
+      <h2>{t.clockifyProject}</h2>
+      <select
+        value={project.clockify ?? ""}
+        disabled={busy}
+        aria-label={t.clockifyProject}
+        onChange={(e) => {
+          const id = e.currentTarget.value;
+          void change((l) => linkClockify(l, project.id, id));
+        }}
+      >
+        <option value="">{t.clockifyNone}</option>
+        {project.clockify && !known && (
+          <option value={project.clockify}>{list ? t.clockifyGone : t.clockify}</option>
+        )}
+        {list?.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </section>
   );
 }
 

@@ -244,7 +244,14 @@ export function NameBox(props: {
 }) {
   const { value, label, big, max = 40, onSave } = props;
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  // Follows a name changed elsewhere, such as on another device. Not when the box first shows:
+  // the effect runs a frame later and would undo what was typed in that frame.
+  const shown = useRef(value);
+  useEffect(() => {
+    if (value === shown.current) return;
+    shown.current = value;
+    setText(value);
+  }, [value]);
   return (
     <input
       class={big ? "cell name-box big" : "cell name-box"}

@@ -438,6 +438,7 @@ test("Start again leaves the menu once a journal holds a note", async ({ page, b
     "Historia",
     "Asystent",
     "Linki do czytania",
+    "Clockify",
     "Zmień układ",
   ]);
 });

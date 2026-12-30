@@ -38,6 +38,15 @@ export function renamePage(layout: Layout, id: string, title: string): Layout {
   return { ...layout, pages: layout.pages.map((p) => (p.id === id ? { ...p, title: name } : p)) };
 }
 
+/** A project that takes its hours from a Clockify project, or ("") types them again. */
+export function linkClockify(layout: Layout, id: string, clockify: string): Layout {
+  const page = layout.pages.find((p) => p.id === id);
+  if (page?.kind !== "project" || (page.clockify ?? "") === clockify) return layout;
+  const { clockify: _, ...rest } = page;
+  const next = clockify ? { ...rest, clockify } : rest;
+  return { ...layout, pages: layout.pages.map((p) => (p === page ? next : p)) };
+}
+
 /** A project's tab one place to the left (-1) or right (1). The desk stays first. */
 export function movePage(layout: Layout, id: string, by: -1 | 1): Layout {
   const pages = [...layout.pages];

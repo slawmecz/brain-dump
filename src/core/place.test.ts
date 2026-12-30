@@ -322,6 +322,16 @@ describe("layoutChanges", () => {
     expect(layoutChanges(notebook, pounds, "en")).toEqual(["Changed the settings of »Sport«"]);
   });
 
+  it("says when a project's hours start or stop coming from Clockify", () => {
+    const linked = withGym((gym) => (gym.clockify = "64a687e29ae1f428e7ebe303"));
+    expect(layoutChanges(notebook, linked, "pl")).toEqual([
+      "Godziny w projekcie »Sport« biorą się teraz z Clockify",
+    ]);
+    expect(layoutChanges(linked, notebook, "en")).toEqual([
+      "The hours of »Sport« are typed by hand again",
+    ]);
+  });
+
   it("describes hidden and shown projects, and changed templates", () => {
     const after = withGym((gym) => (gym.hidden = true));
     after.templates = [

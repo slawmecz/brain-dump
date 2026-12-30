@@ -2,5 +2,6 @@
 import "./modern.css";
 
 export { Choose } from "./Choose";
+export { ClockifyPanel } from "./Clockify";
 export { ShareLinks } from "./ShareLinks";
 export { ModernPage, Rail } from "./Shell";

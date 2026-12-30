@@ -9,6 +9,8 @@ import { NOTE_LIMIT } from "../src/core/sheet";
 import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
+import { clockifyGet, connect, connection, disconnect, projects, readHours } from "./clockify";
+import type { ClockifyGet } from "./clockify";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
 import { holdsNotes, layoutsBefore, layoutVersion, saveLayout } from "./layouts";
@@ -34,6 +36,7 @@ export interface Bindings {
 export interface Deps {
   verifyGoogle: (token: string, clientId: string) => Promise<GoogleProfile>;
   claude?: (apiKey: string) => Claude;
+  clockify?: ClockifyGet;
   now?: () => number;
 }
 
@@ -109,6 +112,9 @@ const MakeLink = v.object({
 
 const LinkOff = v.object({ id: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)) });
 
+// Printable characters only: the key goes to Clockify in a header.
+const ClockifyKey = v.object({ key: v.pipe(v.string(), v.trim(), v.regex(/^[!-~]{8,200}$/)) });
+
 const Ask = v.object({
   chat: v.pipe(
     v.array(
@@ -167,6 +173,7 @@ const ACCOUNT = `SELECT id, email, name, seq, layout FROM users`;
 
 export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
+  const clockify = deps.clockify ?? clockifyGet;
   const app = new Hono<AppEnv>().basePath("/api");
 
   app.use(async (c, next) => {
@@ -350,6 +357,9 @@ export function createApp(deps: Deps) {
         return c.json({ error: "allowance" }, 429);
       }
     }
+    // Hours from Clockify, at most every five minutes, come in before the reply, which then
+    // brings them along. Clockify failing or slow never fails a sync.
+    await readHours(c.env.DB, account, clockify, time).catch((e) => console.error(e));
     const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
     return c.json(refused.length ? { ...reply, refused } : reply);
   });
@@ -541,6 +551,30 @@ export function createApp(deps: Deps) {
     if (!body) return c.json({ error: "bad request" }, 400);
     const done = await switchOff(c.env.DB, c.get("account").id, body.id, now());
     return done ? c.json({ ok: true }) : c.json({ error: "not found" }, 404);
+  });
+
+  // Clockify: the key goes in once and never comes back out; the app sees the name only.
+  app.get("/clockify", signedIn, async (c) => {
+    const found = await connection(c.env.DB, c.get("account").id);
+    return c.json(found ? { connected: true, ...found } : { connected: false });
+  });
+
+  app.post("/clockify", signedIn, async (c) => {
+    const body = await read(c, ClockifyKey);
+    if (!body) return c.json({ error: "refused" }, 400);
+    const done = await connect(c.env.DB, c.get("account").id, body.key, clockify);
+    return "name" in done ? c.json(done) : c.json({ error: done.problem }, 502);
+  });
+
+  app.post("/clockify/off", signedIn, async (c) => {
+    await disconnect(c.env.DB, c.get("account").id);
+    return c.json({ ok: true });
+  });
+
+  app.get("/clockify/projects", signedIn, async (c) => {
+    const list = await projects(c.env.DB, c.get("account").id, clockify, now());
+    if (!list) return c.json({ error: "not connected" }, 404);
+    return "problem" in list ? c.json({ error: list.problem }, 502) : c.json({ projects: list });
   });
 
   // The reader's page sends the key in a header, so it is in no address and in no log.

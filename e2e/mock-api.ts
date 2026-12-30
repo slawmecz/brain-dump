@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { dayKey } from "../src/core/dates.ts";
 import { keepNumbers, numbersOf, type Layout } from "../src/core/layout.ts";
 import { sharedView } from "../src/core/share.ts";
 import { isStarterCell } from "../src/core/starters.ts";
@@ -28,6 +29,14 @@ interface Link {
   opened: string;
 }
 
+/** The key a stand-in Clockify takes, its projects, and their minutes of work today, yesterday... */
+export const CLOCKIFY_KEY = "demo-clockify-key";
+const CLOCKIFY_PROJECTS = [
+  { id: "c0ffee01", name: "Doktorat" },
+  { id: "c0ffee02", name: "Seminarium" },
+];
+const CLOCKIFY_MINUTES: Record<string, number[]> = { c0ffee01: [90, 150], c0ffee02: [45] };
+
 /**
  * A demo account: the demo notebook, every version of every cell and every layout. A new one
  * has no layout yet, so its first screen asks what it starts with; a "projects" one holds a
@@ -38,6 +47,7 @@ class Account {
   history: Version[] = [];
   layouts: { version: number; at: number; layout: Layout }[] = [];
   seq = 0;
+  clockify: { name: string; checked: number; problem: string } | null = null;
 
   constructor(kind: "tables" | "projects" | "new") {
     if (kind === "new") return;
@@ -58,6 +68,29 @@ class Account {
     this.history.push({ ...cell, id: this.history.length + 1, seq: ++this.seq });
     if (old && old.at > cell.at) return;
     this.cells.set(key, { ...cell, seq: this.seq });
+  }
+
+  /** As the real server: the hours of the last 35 days in each journal linked to Clockify. */
+  readHours() {
+    const layout = this.layout?.layout;
+    if (!this.clockify || !layout) return;
+    this.clockify.checked = Date.now();
+    const today = new Date();
+    for (const page of layout.pages) {
+      if (page.kind !== "project" || page.hidden || !page.clockify) continue;
+      const journal = page.sections.find((s) => s.kind === "journal" && !s.hidden);
+      if (!journal?.fields?.some((f) => f.id === "hours")) continue;
+      for (let ago = 0; ago < 35; ago++) {
+        const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago);
+        const day = dayKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
+        const minutes = CLOCKIFY_MINUTES[page.clockify]?.[ago] ?? 0;
+        const clock = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+        const value = minutes ? clock : "";
+        if ((this.cells.get(`${page.id}|${day}|hours`)?.value ?? "") !== value) {
+          this.put({ page: page.id, row: day, col: "hours", value, at: Date.now() });
+        }
+      }
+    }
   }
 
   /** What a link to `page` shows, as the real server builds it; null for no shown project. */
@@ -168,6 +201,7 @@ export function mockApi(): Plugin {
             cells: Cell[];
           };
           for (const cell of body.cells) account.put(cell);
+          account.readHours();
           const newer = [...account.cells.values()]
             .filter((c) => c.seq > body.cursor)
             .map(({ seq: _, ...cell }) => cell);
@@ -270,6 +304,24 @@ export function mockApi(): Plugin {
           if (!found) return send(res, 404, { error: "not found" });
           found.link.revoked = Date.now();
           return send(res, 200, { ok: true });
+        }
+        if (url.pathname === "/clockify" && req.method === "POST") {
+          const { key } = JSON.parse(await read(req)) as { key: string };
+          if (key.trim() !== CLOCKIFY_KEY) return send(res, 502, { error: "refused" });
+          account.clockify = { name: "Demo", checked: 0, problem: "" };
+          return send(res, 200, { name: "Demo" });
+        }
+        if (url.pathname === "/clockify") {
+          const { clockify } = account;
+          return send(res, 200, clockify ? { connected: true, ...clockify } : { connected: false });
+        }
+        if (url.pathname === "/clockify/off" && req.method === "POST") {
+          account.clockify = null;
+          return send(res, 200, { ok: true });
+        }
+        if (url.pathname === "/clockify/projects") {
+          if (!account.clockify) return send(res, 404, { error: "not connected" });
+          return send(res, 200, { projects: CLOCKIFY_PROJECTS });
         }
         if (url.pathname === "/layout/restore" && req.method === "POST") {
           const { base, version } = JSON.parse(await read(req)) as {
