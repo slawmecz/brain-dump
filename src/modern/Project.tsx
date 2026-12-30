@@ -1,20 +1,23 @@
-import { Fragment } from "preact";
+import { Fragment, type ComponentChild } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
 import { CellInput } from "../app/ui";
-import { dayKey, MONTH_NAMES, WEEKDAYS, type Lang } from "../core/dates";
+import { addMonths, dayKey, MONTH_NAMES, WEEKDAYS, type Lang, type YearMonth } from "../core/dates";
 import type { Day } from "../core/days";
 import type { JournalField, PageOf, Section } from "../core/layout";
 import {
+  addDays,
   columnTotal,
   entriesOf,
   journalDays,
   monthDays,
   rowTime,
+  weekOf,
   withLinks,
 } from "../core/project";
 import { newRowId } from "../core/sheet";
+import { newestRecords, periodOf, recordsOf, TRAINING } from "../core/training";
 import { formatNumber, uncounted } from "../core/values";
 
 type Project = PageOf<"project">;
@@ -83,7 +86,10 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
         {(alone ? [alone] : sections).map((section) => {
           const props = { ...rest, page, section, all: !!alone };
           return section.kind === "journal" ? (
-            <Journal key={section.id} {...props} />
+            <Fragment key={section.id}>
+              <Journal {...props} />
+              {!alone && section.fields?.some((f) => f.id === TRAINING) && <Training {...props} />}
+            </Fragment>
           ) : (
             <Notes key={section.id} {...props} />
           );
@@ -110,6 +116,18 @@ function Linked({ text }: { text: string }) {
   );
 }
 
+/** "42 km", "avg 81.6 kg" or "Hours 12": a column's sum or average as a line shows it. */
+function totalText(field: JournalField, total: number, lang: Lang, t: Strings): string {
+  const value = formatNumber(total, lang, { decimals: field.total === "avg" ? 1 : 2 });
+  const text = field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
+  return field.total === "avg" ? `${t.average} ${text}` : text;
+}
+
+/** "December", with the year when it is not this year's. */
+function monthName({ year, month }: YearMonth, lang: Lang, today: Day): string {
+  return MONTH_NAMES[lang][month - 1] + (year === today.year ? "" : ` ${year}`);
+}
+
 /**
  * "December · 42 km · avg 81.6 kg": a month, with the sums and averages its columns ask for.
  * Without any of them, only the month's name, or nothing when `bare` is set.
@@ -120,14 +138,94 @@ function monthLine(props: SectionProps, month: string, bare = false): string {
   const days = monthDays(year, number);
   const totals = (section.fields ?? []).flatMap((field: JournalField) => {
     const total = columnTotal(store.sheet, page.id, field, days, lang);
-    if (total === null) return [];
-    const value = formatNumber(total, lang, { decimals: field.total === "avg" ? 1 : 2 });
-    const text = field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
-    return [field.total === "avg" ? `${t.average} ${text}` : text];
+    return total === null ? [] : [totalText(field, total, lang, t)];
   });
   if (bare && !totals.length) return "";
-  const name = MONTH_NAMES[lang][number - 1] + (year === today.year ? "" : ` ${year}`);
-  return [name, ...totals].join(" · ");
+  return [monthName({ year, month: number }, lang, today), ...totals].join(" · ");
+}
+
+/**
+ * Under the Sport template's journal: this week, last week, this month and last month, each
+ * with its days of training, its totals and the parts trained, then the newest record of each
+ * exercise. A period with nothing written is left out.
+ */
+function Training(props: SectionProps) {
+  const { page, section, store, lang, today, t } = props;
+  const weeks = [0, -7, -14].map((n) => weekOf(addDays(today, n)));
+  const months = [0, -1, -2].map((n) => {
+    const month = addMonths(today, n);
+    return { name: monthName(month, lang, today), days: monthDays(month.year, month.month) };
+  });
+  const periods = [
+    { name: t.currentWeek, days: weeks[0], before: weeks[1] },
+    { name: t.lastWeek, days: weeks[1], before: weeks[2] },
+    { name: months[0].name, days: months[0].days, before: months[1].days },
+    { name: months[1].name, days: months[1].days, before: months[2].days },
+  ].flatMap(({ name, days, before }) => {
+    const period = periodOf(store.sheet, page.id, section, days, before, lang);
+    return period.days || period.totals.length ? [{ name, ...period }] : [];
+  });
+  const records = recordsOf(page);
+  const newest = records ? newestRecords(store.sheet, page.id, records.id) : [];
+  if (!periods.length && !newest.length) return null;
+  return (
+    <section class="training">
+      <h2>{t.summary}</h2>
+      {periods.map(({ name, days, totals, parts }) => (
+        <div class="line" key={name}>
+          <p>
+            <Pieces
+              items={[
+                <b>{name}</b>,
+                t.trainingDays(days),
+                ...totals.map(({ field, value, change }) => {
+                  const text = totalText(field, value, lang, t);
+                  if (change === null || Math.abs(change) < 0.05) return text;
+                  return `${text} (${formatNumber(change, lang, { sign: true, decimals: 1 })})`;
+                }),
+              ]}
+            />
+          </p>
+          {parts.length > 0 && (
+            <p class="parts">
+              <Pieces items={parts.map(([part, count]) => `${part} ${count}`)} />
+            </p>
+          )}
+        </div>
+      ))}
+      {records && newest.length > 0 && (
+        <div class="line">
+          <p>
+            <Pieces
+              items={[
+                <b>{records.title}</b>,
+                ...newest.map(({ title, at }) =>
+                  at ? `${title} (${shortDate(at, lang, today.year)})` : title,
+                ),
+              ]}
+            />
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Short pieces with dots between them; a piece goes to the next line whole when it can. */
+function Pieces({ items }: { items: ComponentChild[] }) {
+  return (
+    <>
+      {items.map((item, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span class="piece">
+            {item}
+            {i < items.length - 1 && "\u00a0·"}
+          </span>
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 /** A line a day: every day of the last two weeks, and older days with something written. */

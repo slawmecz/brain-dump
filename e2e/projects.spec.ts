@@ -63,6 +63,69 @@ test("a journal adds up the month, reads words after a number and marks what it 
   await expect(page.getByText(/^Na czerwono: nie dodane do miesiąca/)).toBeVisible();
 });
 
+test("a Sport project sums up the weeks and months, the parts trained and the newest records", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  // Nothing written yet: no summary.
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Rekordy/]);
+  const sent = sentToServer(page, "83");
+  await box(page, "Waga 20.11.2026").fill("83");
+  await sent;
+
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await page.reload();
+  for (const [day, training, run, weight] of [
+    ["21", "plecy i biceps", "", "82"],
+    ["23", "Nogi, pośladki", "5K slow pace", ""],
+    ["26", "", "10 km", ""],
+    ["28", "plecy, biceps", "", "81,6"],
+    ["29", "back and biceps, then a long stretch for the shoulders", "run 5K", "81,4"],
+  ]) {
+    if (training) await box(page, `Trening ${day}.12.2026`).fill(training);
+    if (run) await box(page, `Bieg ${day}.12.2026`).fill(run);
+    if (weight) await box(page, `Waga ${day}.12.2026`).fill(weight);
+  }
+  // Entries made in the same millisecond could come in any order.
+  for (const [minute, title] of [
+    "Wyciskanie 75 kg",
+    "Biceps 37 cm",
+    "wyciskanie 80 kg",
+  ].entries()) {
+    await page.clock.setFixedTime(new Date(2026, 11, 29, 12, minute));
+    await addEntry(page, "Rekordy", title);
+  }
+
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+    /^Dziennik/,
+    "Podsumowanie",
+    /^Rekordy/,
+  ]);
+  const summary = section(page, "Podsumowanie");
+  // Each week and month against the one before it; November has a weight but no training.
+  // Then the newest record of each exercise.
+  await expect(summary.locator(".line > p:first-child")).toHaveText([
+    "Ten tydzień · 2 dni treningu · śr. 81,5 kg (-0,5)",
+    "Zeszły tydzień · 3 dni treningu · 15 km · śr. 82 kg",
+    "Grudzień · 5 dni treningu · 15 km · śr. 81,7 kg (-1,3)",
+    "Listopad · 0 dni treningu · śr. 83 kg",
+    "Rekordy · wyciskanie 80 kg (29 gru) · Biceps 37 cm (29 gru)",
+  ]);
+  await expect(summary.locator(".parts")).toHaveText([
+    "biceps 2 · back 1 · plecy 1",
+    "biceps 1 · nogi 1 · plecy 1 · pośladki 1",
+    "biceps 3 · plecy 2 · back 1 · nogi 1 · pośladki 1",
+  ]);
+
+  // The journal's own page is for writing: no summary there.
+  await page.getByRole("link", { name: "Dziennik", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Dziennik" })).toBeVisible();
+  await expect(page.getByText("Podsumowanie")).toHaveCount(0);
+});
+
 test("a new entry keeps the cursor, then goes to the top with its links and under today", async ({
   page,
   baseURL,
@@ -144,6 +207,8 @@ test("days and entries typed while the server can't be reached stay after a relo
   await page.reload();
   await expect(dayBox(page, "Godziny")).toHaveValue("3,5");
   expect(await titles(page, "Pomysły")).toEqual(["Prune by opacity"]);
+  // Only the Sport template's journal has a summary of training.
+  await expect(page.getByRole("heading", { name: "Podsumowanie" })).toHaveCount(0);
 
   const sent = sentToServer(page, "Prune by opacity");
   await page.unroute("**/api/sync");

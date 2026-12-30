@@ -35,7 +35,8 @@ export function entriesOf(sheet: Sheet, page: string, section: string): Entry[] 
   return found.sort((a, b) => (a.row < b.row ? 1 : a.row > b.row ? -1 : 0));
 }
 
-const shift = ({ year, month, day }: Day, days: number): Day => {
+/** The day that many days later, or earlier for a negative number. */
+export const addDays = ({ year, month, day }: Day, days: number): Day => {
   const date = new Date(year, month - 1, day + days);
   return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
 };
@@ -45,7 +46,7 @@ const keyOf = (day: Day) => dayKey(day.year, day.month, day.day);
 /** The days of the week of `day`, Monday first. */
 export function weekOf(day: Day): string[] {
   const back = (new Date(day.year, day.month - 1, day.day).getDay() + 6) % 7;
-  return Array.from({ length: 7 }, (_, i) => keyOf(shift(day, i - back)));
+  return Array.from({ length: 7 }, (_, i) => keyOf(addDays(day, i - back)));
 }
 
 export function monthDays(year: number, month: number): string[] {
@@ -57,9 +58,9 @@ export function monthDays(year: number, month: number): string[] {
  * of them can be filled in, and the older days that hold something in the given columns.
  */
 export function journalDays(sheet: Sheet, page: string, fields: string[], today: Day) {
-  const first = weekOf(shift(today, -7))[0];
+  const first = weekOf(addDays(today, -7))[0];
   const recent: string[] = [];
-  for (let day = today; keyOf(day) >= first; day = shift(day, -1)) recent.push(keyOf(day));
+  for (let day = today; keyOf(day) >= first; day = addDays(day, -1)) recent.push(keyOf(day));
   const older: string[] = [];
   for (const [row, cells] of sheet.rows(page)) {
     if (DAY_ROW.test(row) && row < first && fields.some((f) => cells.get(f))) older.push(row);

@@ -409,6 +409,31 @@ html.modern .assistant textarea {
   cursor: text;
 }
 
+/* The Sport template's summary: a line a week or month with the parts trained under it, then
+   the newest record of each exercise. A piece of a line wraps whole when it fits a line. */
+.training .line {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.training p {
+  margin: 0;
+}
+
+.training .piece {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+.training b {
+  font-weight: 600;
+}
+
+.training .parts {
+  font-size: max(16px, 0.8rem);
+  color: var(--ink-2);
+}
+
 /* The desk: the time and the week across the top, then the tasks and today's lines, side by
    side when there is room. Nothing on it moves but the clock. */
 .modern-page .column.desk {

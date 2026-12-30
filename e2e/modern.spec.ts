@@ -154,6 +154,42 @@ test("a project with notes, numbers and links in it reads well and fits the scre
   await saveScreen(page, "modern-section");
 });
 
+test("a Sport project's summary of weeks, months and records reads well and fits", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await tabLink(page, "Sport").click();
+  const box = (name: string) => page.getByRole("textbox", { name, exact: true });
+  for (const [day, training, run, weight] of [
+    ["21", "plecy i biceps", "", "82"],
+    ["23", "Nogi, pośladki; przedramiona + klatka/triceps & łydki", "5K slow pace", ""],
+    ["26", "", "10 km", ""],
+    ["28", "plecy, biceps", "", "81,6"],
+    ["29", "back and biceps, then a long stretch for the shoulders", "run 5K", "81,4"],
+  ]) {
+    if (training) await box(`Trening ${day}.12.2026`).fill(training);
+    if (run) await box(`Bieg ${day}.12.2026`).fill(run);
+    if (weight) await box(`Waga ${day}.12.2026`).fill(weight);
+  }
+  for (const [minute, title] of [
+    "Wyciskanie 80 kg",
+    "Martwy ciąg: 120 kg",
+    "Obwód bicepsa 38 cm",
+  ].entries()) {
+    await page.clock.setFixedTime(new Date(2026, 11, 29, 12, minute));
+    await box("Nowy wpis: Rekordy").fill(title);
+    await box("Nowy wpis: Rekordy").blur();
+  }
+  const summary = page.locator("section.training");
+  await expect(summary.locator(".line")).toHaveCount(4);
+  await summary.scrollIntoViewIfNeeded();
+  await settled(page);
+  expect.soft(await problems(page), "a summary of training").toEqual([]);
+  await saveScreen(page, "modern-sport-summary");
+});
+
 test("the menu holds History, the assistant and, while nothing is written, Start again", async ({
   page,
   baseURL,
