@@ -138,6 +138,27 @@ describe("a summary of training", () => {
     expect(empty).toEqual({ days: 0, totals: [], parts: [] });
   });
 
+  it("counts a day off as no training, and its rest as no part", () => {
+    expect(partsOf("REST")).toEqual([]);
+    expect(partsOf("Dzień wolny")).toEqual([]);
+    expect(partsOf("legs, rest.")).toEqual(["legs"]);
+    // A rest of more words is something else that day.
+    expect(partsOf("active rest")).toEqual(["active rest"]);
+
+    const sheet = new Sheet();
+    sheet.set("sport", "2026-12-14", "training", "REST");
+    sheet.set("sport", "2026-12-15", "training", "odpoczynek");
+    sheet.set("sport", "2026-12-16", "training", "legs, rest");
+    // A run on a day off is still a run.
+    sheet.set("sport", "2026-12-17", "training", "rest");
+    sheet.set("sport", "2026-12-17", "run", "5 slow");
+    const [december, november] = [12, 11].map((m) => monthDays(2026, m));
+    const month = periodOf(sheet, "sport", journal, december, november, "pl");
+    expect(month.days).toBe(2);
+    expect(month.parts).toEqual([["legs", 1]]);
+    expect(summed(month)).toEqual([["run", 5, null]]);
+  });
+
   it("keeps the newest record of each exercise, whatever its letters' case", () => {
     const sheet = new Sheet();
     const add = (title: string, month: number, day: number) => {

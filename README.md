@@ -20,7 +20,8 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
   open (a free Clockify workspace allows 30 requests an hour) and writes only the days that
   changed, with their history. Nothing is written to Clockify.
 - Sport: a line a day (what was trained, the run, the weight) and a summary of this and last
-  week and month, with the parts trained and the newest record of each exercise.
+  week and month, with the parts trained and the newest record of each exercise. A day written
+  as a rest ("REST", "odpoczynek") is not counted as a day of training.
 - Read-only share links: one project for someone without an account, such as a supervisor. The
   server sends that project only, never the to-do list, and a link can be switched off.
 - Offline first: notes are saved in the browser and sent to the server when there is a
