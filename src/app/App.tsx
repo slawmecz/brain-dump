@@ -58,6 +58,7 @@ function Notebook({ store }: { store: Store }) {
   const [chooseLang, setChooseLang] = useState<Lang>(browserLang);
   const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
   const today = useToday();
+  const month = useMonthShown(today);
   const hash = useHash();
   const others = useOthersWaiting(store);
   const installable = useCanInstall();
@@ -285,7 +286,7 @@ function Notebook({ store }: { store: Store }) {
             />
           ) : (
             <SafePage
-              key={page.id}
+              key={`${page.id}:${month}`}
               page={page}
               store={store}
               lang={lang}
@@ -593,6 +594,33 @@ function useToday(): Day {
     () => ({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }),
     [now],
   );
+}
+
+/**
+ * The month a table opens on. A new month opens it again, so that one left open overnight
+ * shows the new month and year; not under someone typing, though: a minute after the last key.
+ */
+function useMonthShown(today: Day): string {
+  const month = `${today.year}-${today.month}`;
+  const [shown, setShown] = useState(month);
+  const typed = useRef(0);
+  useEffect(() => {
+    const note = () => (typed.current = Date.now());
+    document.addEventListener("input", note);
+    return () => document.removeEventListener("input", note);
+  }, []);
+  useEffect(() => {
+    if (shown === month) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const moveOn = () => {
+      const wait = typed.current + 60_000 - Date.now();
+      if (wait <= 0) setShown(month);
+      else timer = setTimeout(moveOn, wait);
+    };
+    moveOn();
+    return () => clearTimeout(timer);
+  }, [month, shown]);
+  return shown;
 }
 
 function browserLang(): Lang {
