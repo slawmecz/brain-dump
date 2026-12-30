@@ -1,5 +1,5 @@
 import { dayKey } from "../core/dates.ts";
-import { checkLayout, type Layout } from "../core/layout.ts";
+import { checkLayout, hasDesk, type Layout } from "../core/layout.ts";
 import { Sheet } from "../core/sheet.ts";
 import { csv } from "./csv.ts";
 import { langOf, NAMES } from "./names.ts";
@@ -128,6 +128,7 @@ export function buildExport(data: ExportData): { name: string; bytes: Uint8Array
     historyComplete: data.historyComplete,
     layout: checked && !checked.ok ? "broken" : tables.length ? "ok" : "none",
     tables: tables.map((t) => ({ file: t.file, title: t.name + t.suffix })),
+    projects: !!layout && hasDesk(layout),
     hidden: hidden.length,
     shortened: sheets.some((s) =>
       s.rows.some((row) => row.some((v) => typeof v === "string" && v.length > MAX_TEXT)),

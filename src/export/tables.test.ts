@@ -272,6 +272,75 @@ describe("tables", () => {
     expect(pageTables(english, sheetWith("hidden", {}), today)[0].file).toBe("hidden-tab");
   });
 
+  it("gives a project a table for its journal and one for each section of entries", () => {
+    const thesis: PageOf<"project"> = {
+      id: "thesis",
+      kind: "project",
+      title: "Teza",
+      sections: [
+        {
+          id: "journal",
+          title: "Dziennik",
+          kind: "journal",
+          fields: [
+            { id: "hours", label: "Godziny", type: "number", unit: "h", total: "sum" },
+            { id: "text", label: "Notatka", type: "text" },
+            { id: "run", label: "Bieg", type: "number", unit: "km", total: "sum" },
+          ],
+        },
+        { id: "found", title: "Wyniki", kind: "notes" },
+        { id: "old", title: "Stare", kind: "notes", hidden: true },
+        { id: "ideas", title: "Pomysły", kind: "notes" },
+      ],
+    };
+    const monday = newRowId(Date.UTC(2027, 0, 4, 9));
+    const tuesday = newRowId(Date.UTC(2027, 0, 5, 9));
+    const sheet = sheetWith("thesis", {
+      "2027-01-05": { hours: "3,5", text: "Ablation", run: "10 km" },
+      "2027-01-04": { hours: "6 h", run: "5K slow pace", gone: "kolumna, której już nie ma" },
+      "2027-01-03": { run: "run 5K" },
+      "2027-01-06": { gone: "tylko usunięta kolumna" },
+      [`found/${tuesday}`]: { title: "Loader bug", text: "https://example.org/runs/41" },
+      [`found/${monday}`]: { title: "Opacity reset" },
+      "found/a1": { title: "Bez daty" },
+      [`old/${monday}`]: { title: "Ukryty wpis" },
+      [`ideas/${monday}`]: { text: "Bez tytułu" },
+      [`ideas/${tuesday}`]: { other: "nie tytuł i nie treść" },
+    });
+    const desk = { id: "desk", kind: "desk", title: "Biurko" } as const;
+    const tables = pageTables(layoutOf([desk, thesis]), sheet, today);
+    expect(tables.map((t) => [t.file, t.name + t.suffix, t.fallback])).toEqual([
+      ["thesis-journal", "Teza (Dziennik)", "thesis"],
+      ["thesis-found", "Teza (Wyniki)", "thesis"],
+      ["thesis-ideas", "Teza (Pomysły)", "thesis"],
+    ]);
+    // Words after a number keep a column of their own; "run 5K" can't be read, so it is text.
+    expect(tables[0].header).toEqual([
+      "Data",
+      "Godziny (h)",
+      "Notatka",
+      "Bieg (km)",
+      "Bieg (jak wpisano)",
+    ]);
+    expect(tables[0].rows).toEqual([
+      [{ year: 2027, month: 1, day: 3 }, "", "", "run 5K", "run 5K"],
+      [{ year: 2027, month: 1, day: 4 }, 6, "", 5, "5K slow pace"],
+      [{ year: 2027, month: 1, day: 5 }, 3.5, "Ablation", 10, "10 km"],
+    ]);
+    expect(tables[1].header).toEqual(["Data", "Tytuł", "Treść"]);
+    expect(tables[1].rows).toEqual([
+      [{ year: 2027, month: 1, day: 4 }, "Opacity reset", ""],
+      [{ year: 2027, month: 1, day: 5 }, "Loader bug", "https://example.org/runs/41"],
+      ["", "Bez daty", ""],
+    ]);
+    expect(tables[2].rows).toEqual([[{ year: 2027, month: 1, day: 4 }, "", "Bez tytułu"]]);
+
+    const hidden = layoutOf([desk, { ...thesis, hidden: true }], "en");
+    expect(pageTables(hidden, sheet, today)).toEqual([]);
+    const english = pageTables(layoutOf([desk, thesis], "en"), sheet, today);
+    expect(english[1].header).toEqual(["Date", "Title", "Text"]);
+  });
+
   it("tells which stored cells the tables show", () => {
     const layout = layoutOf([
       {
@@ -340,6 +409,52 @@ describe("tables", () => {
     ];
     for (const [page, row, col, value, expected] of cases) {
       expect(shown({ page, row, col, value }), `${page} ${row} ${col}`).toBe(expected);
+    }
+  });
+
+  it("shows a project's journal columns and its entries, and nothing hidden", () => {
+    const layout = layoutOf([
+      { id: "desk", kind: "desk", title: "Biurko" },
+      {
+        id: "thesis",
+        kind: "project",
+        title: "Teza",
+        sections: [
+          {
+            id: "journal",
+            title: "Dziennik",
+            kind: "journal",
+            fields: [{ id: "hours", label: "Godziny", type: "number" }],
+          },
+          { id: "found", title: "Wyniki", kind: "notes" },
+          { id: "old", title: "Stare", kind: "notes", hidden: true },
+        ],
+      },
+      {
+        id: "past",
+        kind: "project",
+        title: "Dawny",
+        hidden: true,
+        sections: [{ id: "notes", title: "Notatki", kind: "notes" }],
+      },
+    ]);
+    const shown = shownBy(layout, new Sheet());
+    const cases: [string, string, string, boolean][] = [
+      ["thesis", "2027-01-04", "hours", true],
+      ["thesis", "2027-01-04", "text", false],
+      ["thesis", "2027-02-30", "hours", false],
+      ["thesis", "found/0abc", "title", true],
+      ["thesis", "found/0abc", "text", true],
+      ["thesis", "found/0abc", "other", false],
+      ["thesis", "found", "title", false],
+      ["thesis", "old/0abc", "title", false],
+      ["thesis", "journal/0abc", "title", false],
+      ["past", "notes/0abc", "title", false],
+      ["past", "2027-01-04", "hours", false],
+      ["desk", "0abc", "task", false],
+    ];
+    for (const [page, row, col, expected] of cases) {
+      expect(shown({ page, row, col, value: "x" }), `${page} ${row} ${col}`).toBe(expected);
     }
   });
 });

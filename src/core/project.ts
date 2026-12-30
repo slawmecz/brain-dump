@@ -1,8 +1,8 @@
-import { dayKey, daysInMonth, type Lang } from "./dates";
-import type { Day } from "./days";
-import type { JournalField } from "./layout";
-import type { Sheet } from "./sheet";
-import { parseNumber } from "./values";
+import { dayKey, daysInMonth, type Lang } from "./dates.ts";
+import type { Day } from "./days.ts";
+import type { JournalField } from "./layout.ts";
+import type { Sheet } from "./sheet.ts";
+import { parseNumber } from "./values.ts";
 
 /** A journal's line for a day: its row is the date. */
 const DAY_ROW = /^\d{4}-\d{2}-\d{2}$/;

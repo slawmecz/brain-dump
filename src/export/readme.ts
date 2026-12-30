@@ -14,6 +14,8 @@ export interface ReadmeFacts {
   /** "none" when there is no layout or it has no tabs, "broken" when it could not be read. */
   layout: "ok" | "none" | "broken";
   tables: { file: string; title: string }[];
+  /** A notebook of projects: its tables are journals and sections of entries. */
+  projects: boolean;
   hidden: number;
   /** Some text was longer than an Excel cell holds. */
   shortened: boolean;
@@ -102,11 +104,21 @@ function polish(f: ReadmeFacts, n: Names): string[] {
             f.tables.map((t) => [`${n.folder}/${t.file}.csv`, t.title]),
             "      ",
           ),
-          "    Kolumny mają te same nazwy co w aplikacji; przed nimi bywa jeszcze dzień,",
-          "    miesiąc albo rok. W tabeli z pozycjami (na przykład zajęć) wiersz to",
-          "    jedna pozycja w jednym roku, z miesiącami I–XII i sumą za rok, a plik",
-          `    z „-${n.days}” w nazwie ma jej wpisy z poszczególnych dni. W liście na każdy`,
-          "    miesiąc najpierw jest wiersz z polami miesiąca, potem wiersze listy.",
+          ...(f.projects
+            ? [
+                "    Kolumny mają te same nazwy co w aplikacji, z jednostką w nawiasie.",
+                "    Dziennik projektu ma wiersz na dzień, a każda inna jego część wiersz",
+                "    na wpis, od najstarszego: dzień, w którym go zaczęto, tytuł i treść.",
+                "    Gdy w polu z liczbą są też słowa (5K wolno), obok liczby jest kolumna",
+                "    z tym, co wpisano.",
+              ]
+            : [
+                "    Kolumny mają te same nazwy co w aplikacji; przed nimi bywa jeszcze dzień,",
+                "    miesiąc albo rok. W tabeli z pozycjami (na przykład zajęć) wiersz to",
+                "    jedna pozycja w jednym roku, z miesiącami I–XII i sumą za rok, a plik",
+                `    z „-${n.days}” w nazwie ma jej wpisy z poszczególnych dni. W liście na każdy`,
+                "    miesiąc najpierw jest wiersz z polami miesiąca, potem wiersze listy.",
+              ]),
         ]
       : []),
     "",
@@ -263,11 +275,21 @@ function english(f: ReadmeFacts, n: Names): string[] {
             f.tables.map((t) => [`${n.folder}/${t.file}.csv`, t.title]),
             "      ",
           ),
-          "    The columns have the names they have in the app, some after a day, month",
-          "    or year. In a table of items (activities, say) a row is one item in",
-          "    one year, with the months I-XII and the year's total; the file with",
-          `    "-${n.days}" in its name has its entries of single days. A list kept per`,
-          "    month has a row with the month's fields first, then the list's rows.",
+          ...(f.projects
+            ? [
+                "    The columns have the names they have in the app, with the unit in",
+                "    brackets. A project's journal has a row a day, and each of its other",
+                "    sections a row an entry, oldest first: the day it was begun, its title",
+                "    and its text. Where a number box also holds words (5K slow pace), a",
+                "    column next to the number has what was typed.",
+              ]
+            : [
+                "    The columns have the names they have in the app, some after a day, month",
+                "    or year. In a table of items (activities, say) a row is one item in",
+                "    one year, with the months I-XII and the year's total; the file with",
+                `    "-${n.days}" in its name has its entries of single days. A list kept per`,
+                "    month has a row with the month's fields first, then the list's rows.",
+              ]),
         ]
       : []),
     "",

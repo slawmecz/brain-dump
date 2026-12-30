@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectsNotebook, sentToServer, tabLink } from "./helpers.ts";
+import { dayKey } from "../src/core/dates";
+import { parseCsv } from "../src/export/test-helpers";
+import { projectsNotebook, saveCopy, sentToServer, tabLink } from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
 
@@ -216,6 +218,41 @@ test("the desk makes a project from a template, or a plain one with Enter", asyn
     "Bieganie",
     "Viewer app",
   ]);
+});
+
+test("a copy on disk has the journal and each section as a table, words and all", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  await dayBox(page, "Trening").fill("Plecy i biceps");
+  await dayBox(page, "Bieg").fill("5K slow pace");
+  const sent = sentToServer(page, "Wyciskanie 80 kg");
+  await addEntry(page, "Rekordy", "Wyciskanie 80 kg");
+  await sent;
+
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Historia" });
+  const copy = await saveCopy(page, panel.getByRole("button", { name: "Zapisz kopię na dysk" }));
+
+  const table = (section: string) => {
+    const name = [...copy.files.keys()].find((n) => n.endsWith(`-${section}.csv`));
+    expect(name).toMatch(/^tabele\/sport_[a-z0-9]+-/);
+    return parseCsv(copy.text(name!));
+  };
+  const now = new Date();
+  const today = dayKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  expect(table("dziennik")).toEqual([
+    ["Data", "Trening", "Bieg (km)", "Bieg (jak wpisano)", "Waga (kg)"],
+    [today, "Plecy i biceps", "5", "5K slow pace", ""],
+  ]);
+  expect(table("rekordy")).toEqual([
+    ["Data", "Tytuł", "Treść"],
+    [today, "Wyciskanie 80 kg", ""],
+  ]);
+  expect(parseCsv(copy.text("tabele/ukryte.csv"))).toHaveLength(1);
 });
 
 test("Start again leaves the menu once a journal holds a note", async ({ page, baseURL }) => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Layout } from "../core/layout";
+import type { Layout, PageOf } from "../core/layout";
+import { newRowId } from "../core/sheet";
+import { builtInTemplates, projectFrom } from "../core/starters";
 import { buildExport, type ExportCell, type ExportData } from "./build";
 import { parseCsv, unpack, xmlProblems, type Unpacked } from "./test-helpers";
 
@@ -301,5 +303,101 @@ describe("buildExport", () => {
       expect.arrayContaining(filledRows(cells)),
     );
     expect(text(copy, "CZYTAJ.txt")).toMatch(/układu zakładek nie udało się odczytać/);
+  });
+});
+
+describe("an export of a notebook of projects", () => {
+  // A project of every built-in template, and a marker in every place one can type in it.
+  const projects = builtInTemplates("pl").map((template, i) => projectFrom(template, `p${i}`));
+  const desk = { id: "desk", kind: "desk", title: "Biurko" } as const;
+  const notebook: Layout = { v: 1, lang: "pl", fontSize: 20, pages: [desk, ...projects] };
+  const marked: ExportCell[] = [];
+  for (const project of projects) {
+    for (const section of project.sections) {
+      for (const field of section.fields ?? []) {
+        const n = marked.length + 1;
+        // Words after a number too: the table must keep them as well as the number.
+        const value = field.type === "number" ? `${n}K MARK-${n}` : `MARK-${n}`;
+        marked.push(cell(project.id, "2027-01-04", field.id, value, at(4)));
+      }
+      if (section.kind === "notes") {
+        const row = `${section.id}/${newRowId(at(4))}`;
+        marked.push(cell(project.id, row, "title", `MARK-${marked.length + 1}`, at(4)));
+        marked.push(cell(project.id, row, "text", `MARK-${marked.length + 1}`, at(4)));
+      }
+    }
+  }
+  const exported = (layout: Layout) =>
+    unpack(
+      buildExport({
+        ...data,
+        layout,
+        layouts: [{ version: 1, layout }],
+        cells: marked,
+        history: [],
+        log: [],
+      }).bytes,
+    );
+  const tablesOf = (copy: Unpacked) =>
+    new Set(
+      copy.names
+        .filter((name) => name.startsWith("tabele/") && name !== "tabele/ukryte.csv")
+        .flatMap((name) => csvOf(copy, name).flat()),
+    );
+
+  it("puts every note in a table and none in ukryte.csv", () => {
+    const copy = exported(notebook);
+    const inTables = tablesOf(copy);
+    for (const c of marked) expect(inTables.has(c.value), `${c.page} ${c.row} ${c.col}`).toBe(true);
+    expect(csvOf(copy, "tabele/ukryte.csv")).toEqual([CELL_COLUMNS]);
+
+    const book = unpack(copy.files.get("notatki.xlsx")!);
+    const workbook = text(book, "xl/workbook.xml");
+    expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual([
+      "Badania (Dziennik)",
+      "Badania (Wyniki)",
+      "Badania (Literatura)",
+      "Badania (Zrozumienie)",
+      "Badania (Pomysły)",
+      "Sport (Dziennik)",
+      "Sport (Rekordy)",
+      "Projekt (Dziennik)",
+      "Projekt (Notatki)",
+    ]);
+    expect(text(copy, "CZYTAJ.txt")).toContain("Dziennik projektu ma wiersz na dzień");
+    expect(text(copy, "CZYTAJ.txt")).not.toContain("W tabeli z pozycjami");
+  });
+
+  it("keeps the notes of a hidden section, project or column in ukryte.csv", () => {
+    const [research, sport, blank] = projects;
+    const hide = (page: PageOf<"project">, id: string) => ({
+      ...page,
+      sections: page.sections.map((s) => (s.id === id ? { ...s, hidden: true as const } : s)),
+    });
+    const fewer = {
+      ...sport,
+      sections: sport.sections.map((s) =>
+        s.kind === "journal" ? { ...s, fields: s.fields!.filter((f) => f.id !== "weight") } : s,
+      ),
+    };
+    const copy = exported({
+      ...notebook,
+      pages: [desk, hide(research, "literatura"), fewer, { ...blank, hidden: true }],
+    });
+    const away = marked.filter(
+      (c) =>
+        c.page === blank.id ||
+        (c.page === research.id && c.row.startsWith("literatura/")) ||
+        (c.page === sport.id && c.col === "weight"),
+    );
+    expect(away).toHaveLength(2 + 1 + 4);
+    expect(csvOf(copy, "tabele/ukryte.csv").slice(1)).toEqual(
+      expect.arrayContaining(filledRows(away)),
+    );
+    expect(csvOf(copy, "tabele/ukryte.csv")).toHaveLength(1 + away.length);
+    const inTables = tablesOf(copy);
+    for (const c of marked) {
+      expect(inTables.has(c.value), `${c.page} ${c.row} ${c.col}`).toBe(!away.includes(c));
+    }
   });
 });
