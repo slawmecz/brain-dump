@@ -16,6 +16,7 @@ import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
+import { install, useCanInstall } from "./install";
 import { inviteCode, withoutInvite } from "./invite";
 import { setLook } from "./look";
 import type { Restored } from "./restore";
@@ -59,6 +60,7 @@ function Notebook({ store }: { store: Store }) {
   const today = useToday();
   const hash = useHash();
   const others = useOthersWaiting(store);
+  const installable = useCanInstall();
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
@@ -201,6 +203,7 @@ function Notebook({ store }: { store: Store }) {
             { label: t.clockify, pressed: panel === "clockify", onClick: () => toggle("clockify") },
             { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
             ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
+            ...(installable ? [{ label: t.installApp, onClick: () => void install() }] : []),
           ]}
         />
       )}
@@ -235,6 +238,7 @@ function Notebook({ store }: { store: Store }) {
                 {t.editTablesShort}
               </Button>
             )}
+            {installable && <Button onClick={() => void install()}>{t.installApp}</Button>}
           </span>
         </nav>
       )}
