@@ -52,6 +52,7 @@ interface Recognition {
   interimResults: boolean;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
+  onaudiostart: (() => void) | null;
   onend: (() => void) | null;
   start(): void;
   stop(): void;
@@ -95,7 +96,7 @@ export function Assistant({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [listening, setListening] = useState(false);
-  const stopListening = useRef(() => {});
+  const stopListening = useRef<(drop?: boolean) => void>(() => {});
   const undoing = useRef(false);
   const log = useRef<HTMLDivElement>(null);
 
@@ -103,12 +104,12 @@ export function Assistant({
     log.current?.scrollTo(0, log.current.scrollHeight);
   }, [chat.length, busy, problem]);
 
-  useEffect(() => () => stopListening.current(), []);
+  useEffect(() => () => stopListening.current(true), []);
 
   async function send() {
     const text = draft.trim();
     if (!text || busy) return;
-    stopListening.current();
+    stopListening.current(true);
     const asked = [...chat, { role: "user" as const, text }];
     setChat(asked);
     setDraft("");
@@ -175,12 +176,16 @@ export function Assistant({
     const Speech = SpeechRecognition;
     if (!Speech) return;
     let on = true;
+    let begun = false;
     let text = draft.trim();
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let current: Recognition | undefined;
-    const stop = () => {
+    const stop = (drop?: boolean) => {
       on = false;
       clearTimeout(quiet);
+      // Chrome still sends the last words after a stop: once a message is sent, they must not
+      // come back into the box.
+      if (drop && current) current.onresult = null;
       current?.stop();
     };
     const wait = () => {
@@ -193,8 +198,14 @@ export function Assistant({
       r.lang = lang === "pl" ? "pl-PL" : "en-GB";
       r.interimResults = true;
       const before = text;
-      r.onresult = (event) => {
+      // The pause counts from when the microphone is on, not while Chrome asks to use it.
+      r.onaudiostart = () => {
+        if (begun || !on) return;
+        begun = true;
         wait();
+      };
+      r.onresult = (event) => {
+        if (on) wait();
         const said = Array.from(event.results, (result) => result[0].transcript)
           .join("")
           .trim();
@@ -218,7 +229,6 @@ export function Assistant({
     stopListening.current = stop;
     setProblem("");
     setListening(true);
-    wait();
     start();
   }
 

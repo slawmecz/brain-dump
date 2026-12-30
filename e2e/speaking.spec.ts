@@ -5,6 +5,8 @@ interface Speech {
   rounds(): number;
   say(text: string): void;
   pause(): void;
+  ask(): void;
+  allow(): void;
 }
 
 /** Stands in for Chrome's speech recognition: the test says what is heard, and when. */
@@ -12,24 +14,46 @@ async function fakeSpeech(page: Page) {
   await page.addInitScript(() => {
     type Handler = ((event: unknown) => void) | null;
     const rounds: Recognition[] = [];
+    let allowed = true;
+    const heard = (text: string) => ({ results: [[{ transcript: text }]] });
     class Recognition {
       lang = "";
       interimResults = false;
       onresult: Handler = null;
       onerror: Handler = null;
+      onaudiostart: Handler = null;
       onend: Handler = null;
+      said = "";
       start() {
         rounds.push(this);
+        if (allowed) setTimeout(() => this.onaudiostart?.(null), 0);
       }
+      // Like Chrome, the last words come once more after a stop, and then the end.
       stop() {
-        setTimeout(() => this.onend?.(null), 0);
+        setTimeout(() => {
+          if (this.said) this.onresult?.(heard(this.said));
+          this.onend?.(null);
+        }, 0);
       }
     }
     const speech: Speech = {
       rounds: () => rounds.length,
-      say: (text) => rounds.at(-1)?.onresult?.({ results: [[{ transcript: text }]] }),
+      say: (text) => {
+        const round = rounds.at(-1);
+        if (!round) return;
+        round.said = text;
+        round.onresult?.(heard(text));
+      },
       // What Chrome does at the first pause in speaking.
       pause: () => rounds.at(-1)?.onend?.(null),
+      // The first time, Chrome asks whether the page may use the microphone.
+      ask: () => {
+        allowed = false;
+      },
+      allow: () => {
+        allowed = true;
+        rounds.at(-1)?.onaudiostart?.(null);
+      },
     };
     Object.assign(window, { webkitSpeechRecognition: Recognition, speech });
   });
@@ -40,6 +64,8 @@ const speech = (page: Page) => ({
   say: (text: string) =>
     page.evaluate((said) => (window as unknown as { speech: Speech }).speech.say(said), text),
   pause: () => page.evaluate(() => (window as unknown as { speech: Speech }).speech.pause()),
+  ask: () => page.evaluate(() => (window as unknown as { speech: Speech }).speech.ask()),
+  allow: () => page.evaluate(() => (window as unknown as { speech: Speech }).speech.allow()),
 });
 
 async function openAssistant(page: Page, baseURL: string) {
@@ -79,12 +105,44 @@ test("listening goes on through a pause to think, and stops after a long one", a
 });
 
 test("listening stops at a click, and then for good", async ({ page, baseURL }) => {
-  const { mic } = await openAssistant(page, baseURL!);
+  const { box, mic } = await openAssistant(page, baseURL!);
   const heard = speech(page);
   await mic.click();
   await heard.say("Dodaj");
   await mic.click();
   await expect(mic).toHaveText("Mów");
+  await expect(box).toHaveValue("Dodaj");
   await page.clock.fastForward(10_000);
   expect(await heard.rounds()).toBe(1);
+});
+
+test("listening waits while Chrome asks to use the microphone", async ({ page, baseURL }) => {
+  const { box, mic } = await openAssistant(page, baseURL!);
+  const heard = speech(page);
+  await heard.ask();
+  await mic.click();
+  await page.clock.fastForward(20_000);
+  await expect(mic).toHaveText("Słucham… (kliknij, gdy skończysz)");
+
+  await heard.allow();
+  await heard.say("Dodaj kolumnę Ciśnienie");
+  await expect(box).toHaveValue("Dodaj kolumnę Ciśnienie");
+  await page.clock.fastForward(8000);
+  await expect(mic).toHaveText("Mów");
+  await expect(box).toHaveValue("Dodaj kolumnę Ciśnienie");
+});
+
+test("words heard after sending don't come back into the box", async ({ page, baseURL }) => {
+  const { box, mic } = await openAssistant(page, baseURL!);
+  const heard = speech(page);
+  await mic.click();
+  await heard.say("Co umiesz zrobić");
+  await box.press("Enter");
+
+  const panel = assistantPanel(page);
+  await expect(panel.getByText("W wersji pokazowej umiem")).toBeVisible();
+  await expect(mic).toHaveText("Mów");
+  await expect(box).toHaveValue("");
+  await box.press("Enter");
+  await expect(panel.getByText("Co umiesz zrobić")).toHaveCount(1);
 });
