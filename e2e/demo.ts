@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { dayKey } from "../src/core/dates";
-import type { Layout, PageOf } from "../src/core/layout";
-import { builtInTemplates, projectFrom } from "../src/core/starters";
+import { dayKey } from "../src/core/dates.ts";
+import type { Layout, PageOf } from "../src/core/layout.ts";
+import { builtInTemplates, projectFrom } from "../src/core/starters.ts";
 
 /** A made-up notebook with every kind of page, for trying the app and for the browser tests. */
 export const demoLayout: Layout = {

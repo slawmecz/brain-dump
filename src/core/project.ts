@@ -2,7 +2,7 @@ import { dayKey, daysInMonth, type Lang } from "./dates.ts";
 import type { Day } from "./days.ts";
 import type { JournalField } from "./layout.ts";
 import type { Sheet } from "./sheet.ts";
-import { parseNumber } from "./values.ts";
+import { formatNumber, parseNumber } from "./values.ts";
 
 /** A journal's line for a day: its row is the date. */
 const DAY_ROW = /^\d{4}-\d{2}-\d{2}$/;
@@ -88,6 +88,18 @@ export function columnTotal(
   if (!values.length) return null;
   const sum = values.reduce((a, b) => a + b, 0);
   return field.total === "avg" ? sum / values.length : sum;
+}
+
+/** "42 km", "avg 81.6 kg" or "Hours 12": a column's sum or average as a line shows it. */
+export function totalText(
+  field: JournalField,
+  total: number,
+  numbers: Lang,
+  average: string,
+): string {
+  const value = formatNumber(total, numbers, { decimals: field.total === "avg" ? 1 : 2 });
+  const text = field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
+  return field.total === "avg" ? `${average} ${text}` : text;
 }
 
 /** An address the text links to; only http and https, so a note can't hold a script. */

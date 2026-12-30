@@ -437,6 +437,7 @@ test("Start again leaves the menu once a journal holds a note", async ({ page, b
   await expect(page.getByRole("navigation").getByRole("listitem")).toHaveText([
     "Historia",
     "Asystent",
+    "Linki do czytania",
     "Zmień układ",
   ]);
 });

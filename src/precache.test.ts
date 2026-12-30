@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { serviceWorker } from "./precache";
 
@@ -50,5 +52,27 @@ describe("service worker", () => {
 
   it("fails the build when the template has no place for the list", () => {
     expect(() => serviceWorker('"%VERSION%"', dist)).toThrow('public/sw.js has no ["%FILES%"]');
+  });
+
+  it("opens every address of the app from the cache, but not the pages of their own", () => {
+    const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+    const listeners: Record<string, (event: object) => void> = {};
+    const self = {
+      location: { origin: "https://notes.test" },
+      addEventListener: (type: string, listener: (event: object) => void) =>
+        (listeners[type] = listener),
+    };
+    const caches = { match: () => Promise.resolve(undefined) };
+    runInNewContext(serviceWorker(template, dist), { self, caches, URL, fetch: () => null });
+    const fromCache = (path: string) => {
+      let answered = false;
+      const request = { method: "GET", url: `https://notes.test${path}`, mode: "navigate" };
+      listeners.fetch({ request, respondWith: () => (answered = true) });
+      return answered;
+    };
+    expect(fromCache("/")).toBe(true);
+    expect(fromCache("/anything")).toBe(true);
+    expect(fromCache("/privacy")).toBe(false);
+    expect(fromCache("/share")).toBe(false);
   });
 });

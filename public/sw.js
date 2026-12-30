@@ -2,6 +2,9 @@
 const VERSION = "%VERSION%";
 const FILES = ["%FILES%"];
 const CACHE = `notatki-${VERSION}`;
+// Pages of their own, which always come from the server: the privacy page, and the page a
+// share link opens.
+const PAGES = ["/privacy", "/share"];
 
 // No skipWaiting(): a new version waits until every window of the app is closed. A page that is
 // still open needs the files it started with, and after an update the server has only new ones.
@@ -32,9 +35,9 @@ self.addEventListener("fetch", (event) => {
   }
   if (FILES.includes(url.pathname)) {
     event.respondWith(fromCache(url.pathname, request));
-  } else if (request.mode === "navigate" && url.pathname !== "/privacy") {
-    // Every address in the app shows index.html, except the privacy page. It opens from the
-    // cache at once, even on slow Wi-Fi, and the notes sync after that.
+  } else if (request.mode === "navigate" && !PAGES.includes(url.pathname)) {
+    // Every address in the app shows index.html. It opens from the cache at once, even on slow
+    // Wi-Fi, and the notes sync after that.
     event.respondWith(fromCache("/", request));
   }
 });

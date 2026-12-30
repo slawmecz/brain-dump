@@ -2,4 +2,5 @@
 import "./modern.css";
 
 export { Choose } from "./Choose";
+export { ShareLinks } from "./ShareLinks";
 export { ModernPage, Rail } from "./Shell";

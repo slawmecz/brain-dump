@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
   openApp,
@@ -81,6 +82,47 @@ test("the desk and a project read well and fit the screen", async ({ page, baseU
   await settled(page);
   expect.soft(await problems(page), "History").toEqual([]);
   await saveScreen(page, "modern-history");
+
+  // On a phone a panel covers the whole screen, the menu too.
+  const history = page.getByRole("complementary", { name: "Historia" });
+  await history.getByRole("button", { name: "Zamknij" }).click();
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "Linki do czytania", exact: true }).click();
+  const links = page.getByRole("complementary", { name: "Linki do czytania" });
+  await links.getByRole("textbox", { name: "Dla kogo" }).fill("Promotor");
+  await links.getByRole("button", { name: "Utwórz link" }).click();
+  await expect(links.getByRole("status")).toBeVisible();
+  await settled(page);
+  expect.soft(await problems(page), "Share links").toEqual([]);
+  await saveScreen(page, "modern-share-links");
+});
+
+test("the page a share link opens reads well and fits, for a project used for a year", async ({
+  page,
+  baseURL,
+}) => {
+  await page
+    .context()
+    .addCookies([{ name: "demo", value: `projects-${randomUUID()}`, url: baseURL! }]);
+  const made = await page.request.post("/api/share-links", {
+    headers: { "x-account": "1" },
+    data: { page: "badania", label: "Promotor" },
+  });
+  const { key } = (await made.json()) as { key: string };
+  await page.goto(`/share#${key}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Badania");
+  await settled(page);
+  expect.soft(await problems(page), "a shared project").toEqual([]);
+  await saveScreen(page, "share-project");
+
+  await page
+    .locator(".outline")
+    .getByRole("link", { name: /^Wyniki/ })
+    .click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Wyniki");
+  await settled(page);
+  expect.soft(await problems(page), "a shared section alone").toEqual([]);
+  await saveScreen(page, "share-section");
 });
 
 test("a desk with tasks, NOW, the week's hours and today's lines reads well and fits", async ({
@@ -215,14 +257,20 @@ test("changing the structure of a project and of the desk reads well and fits", 
   await saveScreen(page, "modern-build-desk");
 });
 
-test("the menu holds History, the assistant, the structure and, while nothing is written, Start again", async ({
+test("the menu holds History, the assistant, share links, the structure and, while nothing is written, Start again", async ({
   page,
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
   await menuButton(page).click();
   const items = page.getByRole("navigation").getByRole("listitem");
-  await expect(items).toHaveText(["Historia", "Asystent", "Zmień układ", "Zacznij od nowa"]);
+  await expect(items).toHaveText([
+    "Historia",
+    "Asystent",
+    "Linki do czytania",
+    "Zmień układ",
+    "Zacznij od nowa",
+  ]);
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
 

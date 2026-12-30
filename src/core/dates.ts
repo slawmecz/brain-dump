@@ -68,6 +68,21 @@ export function compareMonths(a: YearMonth, b: YearMonth): number {
   return a.year * 12 + a.month - (b.year * 12 + b.month);
 }
 
+/** "December", with the year when it is not this year's. */
+export function monthName({ year, month }: YearMonth, lang: Lang, thisYear: number): string {
+  return MONTH_NAMES[lang][month - 1] + (year === thisYear ? "" : ` ${year}`);
+}
+
+/** "29 Dec", with the year when it is not this year's. */
+export function shortDate(at: number, lang: Lang, thisYear: number): string {
+  const date = new Date(at);
+  return date.toLocaleDateString(lang === "pl" ? "pl-PL" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === thisYear ? undefined : "numeric",
+  });
+}
+
 /** Anonymous Gregorian algorithm (Meeus/Jones/Butcher). */
 export function easterSunday(year: number): { month: number; day: number } {
   const a = year % 19;

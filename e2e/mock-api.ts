@@ -1,6 +1,8 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { keepNumbers, numbersOf, type Layout } from "../src/core/layout.ts";
+import { sharedView } from "../src/core/share.ts";
 import { isStarterCell } from "../src/core/starters.ts";
 import { demoNotebook, demoProjects } from "./demo.ts";
 
@@ -15,6 +17,15 @@ interface Cell {
 interface Version extends Cell {
   id: number;
   seq: number;
+}
+
+interface Link {
+  id: string;
+  page: string;
+  label: string;
+  made: number;
+  revoked: number | null;
+  opened: string;
 }
 
 /**
@@ -47,6 +58,13 @@ class Account {
     this.history.push({ ...cell, id: this.history.length + 1, seq: ++this.seq });
     if (old && old.at > cell.at) return;
     this.cells.set(key, { ...cell, seq: this.seq });
+  }
+
+  /** What a link to `page` shows, as the real server builds it; null for no shown project. */
+  shared(page: string) {
+    const layout = this.layout?.layout;
+    const cells = [...this.cells.values()].filter((c) => c.page === page);
+    return layout ? sharedView(layout, page, cells) : null;
   }
 
   /** Whether the account holds notes, besides the rows a new paper calendar starts with. */
@@ -89,6 +107,8 @@ class Account {
  */
 export function mockApi(): Plugin {
   const accounts = new Map<string, Account>();
+  /** Share links of every account, by key (the real server keeps the key's hash only). */
+  const links = new Map<string, { account: Account; link: Link }>();
   const accountOf = (req: IncomingMessage) => {
     const name = /(?:^|;\s*)demo=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "";
     let account = accounts.get(name);
@@ -118,8 +138,18 @@ export function mockApi(): Plugin {
     name: "mock-api",
     configureServer(server) {
       server.middlewares.use("/api", async (req, res) => {
-        const account = accountOf(req);
         const url = new URL(req.url ?? "/", "http://demo");
+        // The page a share link opens: no account, only the key.
+        if (url.pathname === "/share") {
+          const found = links.get(String(req.headers["share-key"]));
+          const view = found && !found.link.revoked && found.account.shared(found.link.page);
+          res.setHeader("cache-control", "no-store");
+          res.setHeader("x-robots-tag", "noindex");
+          if (!view) return send(res, 404, { error: "not found" });
+          found.link.opened = new Date().toISOString().slice(0, 10);
+          return send(res, 200, view);
+        }
+        const account = accountOf(req);
         const query = (name: string, otherwise: number) =>
           Number(url.searchParams.get(name) ?? otherwise);
 
@@ -212,6 +242,34 @@ export function mockApi(): Plugin {
             more: older.length > 10,
             older: older[10] ?? null,
           });
+        }
+        if (url.pathname === "/share-links" && req.method === "POST") {
+          const body = JSON.parse(await read(req)) as { page: string; label: string };
+          const label = body.label.trim();
+          if (!label || label.length > 60) return send(res, 400, { error: "bad request" });
+          if (!account.shared(body.page)) return send(res, 400, { error: "not a project" });
+          const mine = [...links.values()].filter((l) => l.account === account);
+          if (mine.filter((l) => !l.link.revoked).length >= 10) {
+            return send(res, 429, { error: "too many" });
+          }
+          const key = randomBytes(32).toString("base64url");
+          const id = createHash("sha256").update(key).digest("hex");
+          const link = { id, page: body.page, label, made: Date.now(), revoked: null, opened: "" };
+          links.set(key, { account, link });
+          return send(res, 200, { key, link });
+        }
+        if (url.pathname === "/share-links") {
+          const mine = [...links.values()].filter((l) => l.account === account);
+          return send(res, 200, { links: mine.map((l) => l.link).sort((a, b) => b.made - a.made) });
+        }
+        if (url.pathname === "/share-links/off" && req.method === "POST") {
+          const { id } = JSON.parse(await read(req)) as { id: string };
+          const found = [...links.values()].find(
+            (l) => l.account === account && l.link.id === id && !l.link.revoked,
+          );
+          if (!found) return send(res, 404, { error: "not found" });
+          found.link.revoked = Date.now();
+          return send(res, 200, { ok: true });
         }
         if (url.pathname === "/layout/restore" && req.method === "POST") {
           const { base, version } = JSON.parse(await read(req)) as {

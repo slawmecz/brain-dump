@@ -37,11 +37,14 @@ export function App({ store }: { store: Store | null }) {
   return <SignIn store={null} t={STRINGS[lang]} lang={lang} onDone={() => null} />;
 }
 
+/** What opens beside the notes: in a notebook of projects, its share links too. */
+type Panel = "assistant" | "history" | "share";
+
 function Notebook({ store }: { store: Store }) {
   const [, redraw] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
-  const [panel, setPanel] = useState<"assistant" | "history" | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
   // Build mode of a notebook of projects; this device's only, never saved.
   const [building, setBuilding] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
@@ -68,7 +71,7 @@ function Notebook({ store }: { store: Store }) {
   const screens = useModern(choosing || modern);
   const Modern = modern ? screens.loaded : null;
 
-  const toggle = (name: "assistant" | "history") => setPanel(panel === name ? null : name);
+  const toggle = (name: Panel) => setPanel(panel === name ? null : name);
   const startAgain = () => {
     setChooseLang(lang);
     setAgain(true);
@@ -168,6 +171,7 @@ function Notebook({ store }: { store: Store }) {
                   },
                 ]
               : []),
+            { label: t.shareLinks, pressed: panel === "share", onClick: () => toggle("share") },
             { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
             ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
           ]}
@@ -252,6 +256,15 @@ function Notebook({ store }: { store: Store }) {
             chat={chat}
             setChat={setChat}
             onAnswer={() => void syncer.run()}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        {panel === "share" && Modern && layout && (
+          <Modern.ShareLinks
+            layout={layout}
+            current={page}
+            t={t}
+            lang={lang}
             onClose={() => setPanel(null)}
           />
         )}

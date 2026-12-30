@@ -2,6 +2,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Field, Summary } from "../core/layout";
+import { withLinks } from "../core/project";
 import { normalizeTime, uncounted } from "../core/values";
 
 /** Rough length of a total, as in "12,5", "6,5 h", "120 (-35)" against a plan, or "310/25,8". */
@@ -212,5 +213,22 @@ export function Button(props: {
     >
       {props.children}
     </button>
+  );
+}
+
+/** Text with its web addresses as links that open in a new tab; only http and https. */
+export function Linked({ text }: { text: string }) {
+  return (
+    <>
+      {withLinks(text).map((part, i) =>
+        typeof part === "string" ? (
+          part
+        ) : (
+          <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">
+            {part.href}
+          </a>
+        ),
+      )}
+    </>
   );
 }

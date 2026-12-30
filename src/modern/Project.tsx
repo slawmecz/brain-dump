@@ -2,8 +2,8 @@ import { Fragment, type ComponentChild } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
-import { CellInput } from "../app/ui";
-import { addMonths, dayKey, MONTH_NAMES, WEEKDAYS, type Lang, type YearMonth } from "../core/dates";
+import { CellInput, Linked } from "../app/ui";
+import { addMonths, dayKey, monthName, shortDate, WEEKDAYS, type Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import type { JournalField, PageOf, Section } from "../core/layout";
 import {
@@ -13,8 +13,8 @@ import {
   journalDays,
   monthDays,
   rowTime,
+  totalText,
   weekOf,
-  withLinks,
 } from "../core/project";
 import { newRowId } from "../core/sheet";
 import { newestRecords, periodOf, recordsOf, TRAINING } from "../core/training";
@@ -101,35 +101,6 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
   );
 }
 
-/** Text with its web addresses as links that open in a new tab. */
-function Linked({ text }: { text: string }) {
-  return (
-    <>
-      {withLinks(text).map((part, i) =>
-        typeof part === "string" ? (
-          part
-        ) : (
-          <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">
-            {part.href}
-          </a>
-        ),
-      )}
-    </>
-  );
-}
-
-/** "42 km", "avg 81.6 kg" or "Hours 12": a column's sum or average as a line shows it. */
-function totalText(field: JournalField, total: number, numbers: Lang, t: Strings): string {
-  const value = formatNumber(total, numbers, { decimals: field.total === "avg" ? 1 : 2 });
-  const text = field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
-  return field.total === "avg" ? `${t.average} ${text}` : text;
-}
-
-/** "December", with the year when it is not this year's. */
-function monthName({ year, month }: YearMonth, lang: Lang, today: Day): string {
-  return MONTH_NAMES[lang][month - 1] + (year === today.year ? "" : ` ${year}`);
-}
-
 /**
  * "December · 42 km · avg 81.6 kg": a month, with the sums and averages its columns ask for.
  * Without any of them, only the month's name, or nothing when `bare` is set.
@@ -140,10 +111,10 @@ function monthLine(props: SectionProps, month: string, bare = false): string {
   const days = monthDays(year, number);
   const totals = (section.fields ?? []).flatMap((field: JournalField) => {
     const total = columnTotal(store.sheet, page.id, field, days, numbers);
-    return total === null ? [] : [totalText(field, total, numbers, t)];
+    return total === null ? [] : [totalText(field, total, numbers, t.average)];
   });
   if (bare && !totals.length) return "";
-  return [monthName({ year, month: number }, lang, today), ...totals].join(" · ");
+  return [monthName({ year, month: number }, lang, today.year), ...totals].join(" · ");
 }
 
 /**
@@ -156,7 +127,7 @@ function Training(props: SectionProps) {
   const weeks = [0, -7, -14].map((n) => weekOf(addDays(today, n)));
   const months = [0, -1, -2].map((n) => {
     const month = addMonths(today, n);
-    return { name: monthName(month, lang, today), days: monthDays(month.year, month.month) };
+    return { name: monthName(month, lang, today.year), days: monthDays(month.year, month.month) };
   });
   const periods = [
     { name: t.currentWeek, days: weeks[0], before: weeks[1] },
@@ -181,7 +152,7 @@ function Training(props: SectionProps) {
                 <b>{name}</b>,
                 t.trainingDays(days),
                 ...totals.map(({ field, value, change }) => {
-                  const text = totalText(field, value, numbers, t);
+                  const text = totalText(field, value, numbers, t.average);
                   if (change === null || Math.abs(change) < 0.05) return text;
                   const shown = formatNumber(change, numbers, { sign: true, decimals: 1 });
                   return `${text} (${shown})`;
@@ -537,13 +508,4 @@ function EntryEditor(props: EntryProps) {
       ) : null}
     </div>
   );
-}
-
-function shortDate(at: number, lang: Lang, thisYear: number): string {
-  const date = new Date(at);
-  return date.toLocaleDateString(lang === "pl" ? "pl-PL" : "en-GB", {
-    day: "numeric",
-    month: "short",
-    year: date.getFullYear() === thisYear ? undefined : "numeric",
-  });
 }

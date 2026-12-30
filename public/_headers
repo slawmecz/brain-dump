@@ -14,11 +14,17 @@
   X-Content-Type-Options: nosniff
   X-Robots-Tag: noindex, nofollow, noarchive
 
-# The page and the files that name the current version are checked on every load.
+# The pages and the files that name the current version are checked on every load.
 /
   Cache-Control: no-cache
 
 /index.html
+  Cache-Control: no-cache
+
+/share
+  Cache-Control: no-cache
+
+/share.html
   Cache-Control: no-cache
 
 /sw.js
