@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp, openTab, sentToServer, settled } from "./helpers.ts";
+import { openApp, openTab, ownAccount, sentToServer, settled } from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -141,4 +141,31 @@ test("passing through a cell without typing changes nothing", async ({ page }) =
 
   await page.reload();
   await expect(field).toHaveValue("830");
+});
+
+test("the sync of every minute waits until typing pauses", async ({ page, baseURL }) => {
+  await ownAccount(page, baseURL!);
+  await page.clock.install({ time: new Date(2027, 0, 5, 9) });
+  await openApp(page);
+  await openTab(page, "Przepisy");
+  const field = page.getByRole("textbox", { name: "Przepis 1", exact: true });
+  const before = await field.inputValue();
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/sync")) return;
+    const { cells } = request.postDataJSON() as { cells: { value: string }[] };
+    sent.push(...cells.map((cell) => cell.value).filter((value) => value.startsWith(before)));
+  });
+  await field.click();
+  await field.press("End");
+  // A key every second for 70 seconds: the minute passes while typing.
+  for (let i = 0; i < 70; i++) {
+    await field.press("x");
+    await page.clock.runFor(1000);
+  }
+  const typed = before + "x".repeat(70);
+  const done = sentToServer(page, typed);
+  await page.clock.runFor(2000);
+  await done;
+  expect(sent).toEqual([typed]);
 });

@@ -29,6 +29,8 @@ export function testApp(bindings: Partial<Bindings> = {}, deps: Partial<Deps> = 
 /** One browser: it keeps the session cookie between requests. */
 export class Browser {
   cookie = "";
+  /** The account its tab shows, from the last sign-in: named in every request, as by the app. */
+  account = "";
 
   constructor(private t: TestApp) {}
 
@@ -41,6 +43,7 @@ export class Browser {
           origin: SITE,
           "content-type": "application/json",
           ...(this.cookie && { cookie: this.cookie }),
+          ...(this.account && { "x-account": this.account }),
           ...headers,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -49,6 +52,10 @@ export class Browser {
     );
     const cookie = res.headers.get("set-cookie");
     if (cookie) this.cookie = /Max-Age=0/i.test(cookie) ? "" : cookie.split(";")[0];
+    if ((path === "/login" || path === "/me") && res.ok) {
+      const { user } = (await res.clone().json()) as { user?: { id: number } };
+      if (user) this.account = String(user.id);
+    }
     return res;
   }
 

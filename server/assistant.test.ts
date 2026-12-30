@@ -639,7 +639,12 @@ describe("assistant", () => {
       `${SITE}/api/assistant`,
       {
         method: "POST",
-        headers: { origin: SITE, "content-type": "application/json", cookie: browser.cookie },
+        headers: {
+          origin: SITE,
+          "content-type": "application/json",
+          cookie: browser.cookie,
+          "x-account": browser.account,
+        },
         body: JSON.stringify({ chat: [{ role: "user", text: "Zmień nazwę" }] }),
       },
       t.bindings,

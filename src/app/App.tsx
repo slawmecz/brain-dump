@@ -107,7 +107,11 @@ function Notebook({ store }: { store: Store }) {
     };
     // Hidden may mean closing: what was just typed goes out in a request that outlives the page.
     const shown = () => (document.visibilityState === "hidden" ? void syncer.flush() : again());
-    const timer = setInterval(again, 60_000);
+    // Every minute as well, but like after an edit, once typing pauses: a text sent half typed
+    // could arrive late enough to win over the finished one.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") syncer.soon();
+    }, 60_000);
     addEventListener("online", again);
     document.addEventListener("visibilitychange", shown);
     return () => {

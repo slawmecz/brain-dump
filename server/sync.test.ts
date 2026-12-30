@@ -244,8 +244,22 @@ describe("sync", () => {
     expect((await ben.browser.call("/layout", layout, tab(anna.user))).status).toBe(401);
     expect((await ben.browser.call("/changes", undefined, tab(anna.user))).status).toBe(401);
     expect((await ben.browser.call("/layout", layout, tab(ben.user))).status).toBe(200);
-    // Older versions of the app name no account.
-    expect((await ben.browser.call("/changes")).status).toBe(200);
+    // An app from before the tabs named their account can't be told from such a tab: it updates.
+    ben.browser.account = "";
+    expect((await ben.browser.call("/changes")).status).toBe(426);
+    expect((await ben.browser.call("/history")).status).toBe(426);
+    expect((await ben.browser.call("/changes", undefined, tab(ben.user))).status).toBe(200);
+  });
+
+  it("still takes the notes of an app from before the tabs named their account", async () => {
+    const t = testApp();
+    const { laptop, user } = await twoDevices(t);
+    laptop.account = "";
+    const body = { app: 1, cursor: 0, layoutVersion: 0, cells: [cell("x", t.clock.now)] };
+    expect((await laptop.call("/sync", { ...body, user: user.id + 1 })).status).toBe(409);
+    expect((await laptop.call("/sync", { ...body, user: user.id })).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT count(*) AS n FROM cells`).first("n")).toBe(1);
+    expect((await laptop.call("/changes")).status).toBe(426);
   });
 
   it("starts a device over when the database was restored from a backup", async () => {

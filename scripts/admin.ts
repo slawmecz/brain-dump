@@ -503,6 +503,7 @@ async function asAccount<T>(user: Row, work: (post: Post) => Promise<T>): Promis
         "content-type": "application/json",
         origin: SITE,
         cookie: `__Host-session=${token}`,
+        "x-account": String(user.id),
       },
       body: JSON.stringify(body),
     });

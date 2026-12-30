@@ -263,19 +263,24 @@ export function createApp(deps: Deps) {
     return null;
   }
 
-  const signedIn = createMiddleware<AppEnv>(async (c, next) => {
-    const account = await signedInAccount(c);
-    if (!account) return c.json({ error: "signed out" }, 401);
-    // A tab still showing another account, after this one signed in on the same browser: for
-    // that account the browser is signed out. Older versions of the app name no account here,
-    // and /sync checks theirs in the body.
-    const shown = c.req.header("x-account");
-    if (shown !== undefined && shown !== String(account.id)) {
-      return c.json({ error: "other account" }, 401);
-    }
-    c.set("account", account);
-    await next();
-  });
+  // A tab still showing another account, after this one signed in on the same browser: for
+  // that account the browser is signed out. An app from before the tabs named their account
+  // can't be told from such a tab, so it is asked to update; only its sync goes on, as the
+  // notes it sends name their account (checked there).
+  function signedInAs(mustName: boolean) {
+    return createMiddleware<AppEnv>(async (c, next) => {
+      const account = await signedInAccount(c);
+      if (!account) return c.json({ error: "signed out" }, 401);
+      const shown = c.req.header("x-account");
+      if (shown === undefined && mustName) return c.json({ error: "update" }, 426);
+      if (shown !== undefined && shown !== String(account.id)) {
+        return c.json({ error: "other account" }, 401);
+      }
+      c.set("account", account);
+      await next();
+    });
+  }
+  const signedIn = signedInAs(true);
 
   app.get("/me", async (c) => {
     const account = await signedInAccount(c);
@@ -368,7 +373,7 @@ export function createApp(deps: Deps) {
     return c.body(null, 204);
   });
 
-  app.post("/sync", signedIn, async (c) => {
+  app.post("/sync", signedInAs(false), async (c) => {
     const body = await read(c, Sync);
     if (!body) return c.json({ error: "bad request" }, 400);
     const client = body.app ?? 0;
