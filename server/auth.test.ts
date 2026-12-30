@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { moveAccount } from "../scripts/move";
 import { addInvite, Browser, count, DAY, signIn, signUp, SITE, testApp } from "./test-helpers";
 import { sha256 } from "./tokens";
 
@@ -162,6 +163,35 @@ describe("sign-in", () => {
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(await count("sessions")).toBe(0);
     expect((await browser.call("/me")).status).toBe(401);
+  });
+
+  it("moves an account to another address, signs out its devices and keeps its notes", async () => {
+    const t = testApp();
+    const anna = await signUp(t, "anna@example.com");
+    const phone = await signIn(t, "anna@example.com");
+    const ben = await signUp(t, "ben@example.com");
+    const note = {
+      page: "log",
+      row: "2027-01-05",
+      col: "note",
+      value: "Dentysta",
+      at: t.clock.now,
+    };
+    const sync = (device: Browser, cells: object[] = []) =>
+      device.json("/sync", { app: 1, user: anna.user.id, cursor: 0, layoutVersion: 0, cells });
+    await sync(anna.browser, [note]);
+
+    for (const statement of moveAccount(anna.user.id, "'anna.new@example.com'")) {
+      await env.DB.prepare(statement).run();
+    }
+    expect((await anna.browser.call("/me")).status).toBe(401);
+    expect((await phone.call("/me")).status).toBe(401);
+    expect((await ben.browser.json("/me")).user.email).toBe("ben@example.com");
+    const old = await new Browser(t).call("/login", { credential: "google:anna@example.com" });
+    expect(old.status).toBe(403);
+    const moved = await signIn(t, "anna.new@example.com");
+    expect((await moved.json("/me")).user).toMatchObject({ id: anna.user.id });
+    expect((await sync(moved)).cells).toMatchObject([{ value: "Dentysta" }]);
   });
 
   it("renews a session that is in use, about once a month", async () => {

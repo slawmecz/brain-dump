@@ -5,7 +5,8 @@
 //   npm run admin -- accounts                who has an account
 //   npm run admin -- export <email> <file.zip>
 //       all notes of an account with their whole history, the same file the app saves
-//   npm run admin -- move <email> <new>      the account signs in with another Google address
+//   npm run admin -- move <email> <new>      the account signs in with another Google address;
+//                                            its devices are signed out
 //   npm run admin -- signout <email>         ends the account's sessions on all devices
 //   npm run admin -- backup <folder> [email ...]
 //       a new dated folder in <folder> with a copy of every account (the file the app saves)
@@ -72,6 +73,7 @@ import {
   type Summary,
 } from "./backup.ts";
 import { AFTER_PUT_BACK } from "./epoch.ts";
+import { moveAccount } from "./move.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -612,8 +614,11 @@ async function run() {
     case "move": {
       const user = account(params[0]);
       const to = email(params[1]);
-      sql(`UPDATE users SET email = ${to} WHERE id = ${user.id}`);
-      console.log(`${user.email} now signs in as ${params[1]!.toLowerCase()}.`);
+      const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user.id}`).results;
+      for (const statement of moveAccount(Number(user.id), to)) sql(statement);
+      console.log(
+        `${user.email} now signs in as ${params[1]!.toLowerCase()}; ${n} session(s) ended.`,
+      );
       break;
     }
     case "signout": {
