@@ -257,6 +257,9 @@ test("the rows of a whole year go up, down and out of sight, and keep their mark
     "Basen · Wytrzymałość",
     "Nogi · Siłownia",
   ]);
+  await expect(
+    rows.getByText("Nowe wiersze dopisujesz i ich nazwy zmieniasz w samej tabeli, po „Gotowe”."),
+  ).toBeVisible();
   // A row moves only among the rows of its group.
   await expect(button(page, "Wyżej: Bieganie (km)")).toBeDisabled();
   await expect(button(page, "Niżej: Basen")).toBeDisabled();
@@ -310,6 +313,36 @@ test("the rows of a whole year go up, down and out of sight, and keep their mark
   await expect(page.getByRole("textbox", { name: `Basen 2.${month}`, exact: true })).toHaveValue(
     "×",
   );
+});
+
+test("the empty row at the bottom of a table says what it is for", async ({ page, baseURL }) => {
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await openTab(page, "Sport");
+  // One under each group: Wytrzymałość and Siłownia.
+  const empty = page.locator("tr.new > th.name textarea");
+  await expect(empty).toHaveCount(2);
+  // The hint doesn't make the column of names wider: the table is as wide without it.
+  const table = page.locator("table.grid");
+  const width = () => table.evaluate((grid) => grid.getBoundingClientRect().width);
+  const withHint = await width();
+  await empty.evaluateAll((boxes) => boxes.forEach((box) => box.removeAttribute("placeholder")));
+  expect(await width()).toBe(withHint);
+
+  await page.reload();
+  const hints = page.getByPlaceholder("dopisz…", { exact: true });
+  await expect(hints).toHaveCount(2);
+  // Black, as all text is, and set apart by its slant.
+  const look = await hints.first().evaluate((box) => {
+    const style = getComputedStyle(box, "::placeholder");
+    return [style.color, style.fontStyle];
+  });
+  expect(look).toEqual(["rgb(0, 0, 0)", "italic"]);
+  await hints.first().fill("Rower");
+  await expect(page.getByRole("textbox", { name: `Rower 1.${month}`, exact: true })).toBeVisible();
+
+  await openTab(page, "Budżet");
+  await expect(page.getByPlaceholder("dopisz…", { exact: true }).first()).toBeVisible();
 });
 
 test("a notebook of projects keeps its own way of changing, without the paper one", async ({

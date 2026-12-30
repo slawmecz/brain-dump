@@ -611,7 +611,8 @@ th.name textarea.cell {
 }
 
 /* The hint in an empty box is black too, set apart by its slant. */
-.build input::placeholder {
+.build input::placeholder,
+tr.new .cell::placeholder {
   color: #000;
   opacity: 1;
   font-style: italic;

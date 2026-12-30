@@ -11,6 +11,8 @@ const pl = {
   today: "Dziś",
   total: "Razem",
   newItem: "dopisz nową pozycję",
+  // Short enough not to widen the column of names.
+  newItemHint: "dopisz…",
   newRow: "dopisz",
   noGroup: "Bez kategorii",
   offline: "Brak internetu – wszystko zapisuje się na tym komputerze.",
@@ -21,7 +23,7 @@ const pl = {
   refused:
     "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze.",
   update:
-    "Jest nowa wersja aplikacji – zamknij ją i otwórz ponownie. Notatki są zapisane na tym komputerze.",
+    "Jest nowa wersja aplikacji – zamknij wszystkie jej okna i karty i otwórz ją ponownie. Notatki są zapisane na tym komputerze.",
   limit:
     "Serwer przyjął już dziś tyle zmian z tego konta, ile może – resztę wyślę jutro. Notatki są zapisane na tym komputerze.",
   full: "Na serwerze nie ma już miejsca na notatki tego konta – są tylko na tym komputerze. Powiedz o tym osobie, od której masz zaproszenie.",
@@ -188,7 +190,7 @@ const pl = {
   addColumn: "Dodaj kolumnę",
   oneMoreColumn: "Jeszcze jedna kolumna",
   rows: "Wiersze",
-  noRows: "Wiersze dopisujesz w samej tabeli, po „Gotowe”.",
+  rowsHint: "Nowe wiersze dopisujesz i ich nazwy zmieniasz w samej tabeli, po „Gotowe”.",
   hiddenRows: "Ukryte wiersze",
   byAssistant:
     "Kolumny tej tabeli zmienia asystent. Tu zmienisz jej nazwę i miejsce albo ją ukryjesz.",
@@ -317,6 +319,7 @@ const en: typeof pl = {
   today: "Today",
   total: "Total",
   newItem: "add a new item",
+  newItemHint: "add…",
   newRow: "add",
   noGroup: "No category",
   offline: "Offline – everything is saved on this device.",
@@ -326,7 +329,7 @@ const en: typeof pl = {
   signedOut: "Sign in again to save to the server.",
   refused: "A note is too long to save to the server – it is only on this device.",
   update:
-    "A new version of the app is ready – close it and open it again. Your notes are saved here.",
+    "A new version of the app is ready – close all its windows and tabs and open it again. Your notes are saved here.",
   limit:
     "The server has taken as many changes from this account today as it can – the rest go out tomorrow. Your notes are saved here.",
   full: "This account has no more room on the server – its notes are only on this device. Tell the person who invited you.",
@@ -491,7 +494,7 @@ const en: typeof pl = {
   addColumn: "Add the column",
   oneMoreColumn: "One more column",
   rows: "Rows",
-  noRows: "Rows are added in the table itself, after “Done”.",
+  rowsHint: "New rows are added, and rows renamed, in the table itself, after “Done”.",
   hiddenRows: "Hidden rows",
   byAssistant:
     "The assistant changes this table's columns. Here you can rename it, move it or hide it.",

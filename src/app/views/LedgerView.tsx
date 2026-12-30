@@ -214,6 +214,7 @@ function LedgerGroup({
         <CellInput
           value=""
           label={group.label ? `${t.newItem}: ${group.label}` : t.newItem}
+          placeholder={t.newItemHint}
           numbers={numbers}
           multiline
           onChange={(name) => {
