@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { HOURS } from "../src/core/desk";
 import type { Layout } from "../src/core/layout";
-import { STORED_LIMIT, takeVersions } from "./allowance";
+import { noRoom, takeVersions } from "./allowance";
 import { layoutVersion } from "./layouts";
 import { save, type Account, type Cell } from "./sync";
 
@@ -31,7 +31,7 @@ const LIST_KEPT = 10 * 60_000;
 const DAY = 86_400_000;
 
 /** What went wrong the last time: refused (the key), busy (too many requests), failed. */
-export type Problem = "refused" | "busy" | "failed" | "full";
+export type Problem = "refused" | "busy" | "failed" | "full" | "many";
 
 const User = v.object({
   id: v.string(),
@@ -232,7 +232,8 @@ export async function readHours(
   // A day more than the days written, so the first of them is read whole in any time zone.
   const since = iso(time - (DAYS + 1) * DAY);
   const entries: Entry[] = [];
-  for (let page = 1; page <= 4; page++) {
+  let whole = false;
+  for (let page = 1; page <= 4 && !whole; page++) {
     const path =
       `/workspaces/${encodeURIComponent(workspace)}/user/${encodeURIComponent(person)}` +
       `/time-entries?start=${since}&end=${iso(time)}&page-size=${PAGE}&page=${page}`;
@@ -240,8 +241,10 @@ export async function readHours(
     const parsed = v.safeParse(Entries, answer);
     if (!parsed.success) return note(db, account.id, problemOf(answer) ?? "failed");
     entries.push(...parsed.output);
-    if (parsed.output.length < PAGE) break;
+    whole = parsed.output.length < PAGE;
   }
+  // With more entries than four pages, the oldest days would get the hours of a part of theirs.
+  if (!whole) return note(db, account.id, "many");
 
   const minutes = minutesByDay(entries, zone);
   const { results } = await db
@@ -262,7 +265,7 @@ export async function readHours(
   }
   if (cells.length) {
     // The account's own limits hold here too: then the hours wait for the next reading.
-    const fits = account.stored < STORED_LIMIT && (await takeVersions(db, account.id, cells, time));
+    const fits = !noRoom(account) && (await takeVersions(db, account.id, cells, time));
     if (!fits) return note(db, account.id, "full");
     await save(db, account.id, cells);
   }

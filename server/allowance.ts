@@ -17,6 +17,10 @@ export const DAILY_LAYOUTS = 200;
  */
 export const STORED_LIMIT = 100_000_000;
 
+/** True when an account keeps as much as it may: STORED_LIMIT, or the room the owner gave it. */
+export const noRoom = (account: { stored: number; room?: number | null }) =>
+  account.stored >= (account.room ?? STORED_LIMIT);
+
 const today = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 // The cells the history doesn't hold yet, as ADD_VERSION in sync.ts finds them, so a device

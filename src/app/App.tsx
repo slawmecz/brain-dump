@@ -16,6 +16,7 @@ import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
+import { inviteCode, withoutInvite } from "./invite";
 import { setLook } from "./look";
 import type { Restored } from "./restore";
 import { switchAccount, type Store, type User } from "./store";
@@ -57,6 +58,7 @@ function Notebook({ store }: { store: Store }) {
   const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
   const today = useToday();
   const hash = useHash();
+  const others = useOthersWaiting(store);
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
@@ -232,12 +234,13 @@ function Notebook({ store }: { store: Store }) {
           </span>
         </nav>
       )}
-      {((syncState !== "ok" && syncState !== "choose") || store.notSaved) && (
+      {((syncState !== "ok" && syncState !== "choose") || store.notSaved || others.length > 0) && (
         <Status
           store={store}
           t={t}
           lang={lang}
           state={syncState}
+          others={others}
           sync={() => syncer.run()}
           onSignIn={() => setSigningIn(true)}
         />
@@ -336,12 +339,14 @@ interface StatusProps {
   t: Strings;
   lang: Lang;
   state: SyncState;
+  /** Other accounts whose notes wait on this device until they sign in here again. */
+  others: { email: string; count: number }[];
   sync: () => Promise<void>;
   onSignIn: () => void;
 }
 
 /** Why the notes are not on the server now, how many wait for it, and a way to keep a copy. */
-function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
+function Status({ store, t, lang, state, others, sync, onSignIn }: StatusProps) {
   const copy = useCopy(store, t, sync);
   const waiting = store.waiting();
   const messages: Record<SyncState, string> = {
@@ -359,11 +364,21 @@ function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
     <p class="status" role="status">
       {store.notSaved ? t.notSaved : messages[state]}
       {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
+      {others.map((other) => ` ${t.othersUnsent(other.count, other.email)}`)}
       {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
       {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}
       {copy.result && ` ${copy.result.text}`}
     </p>
   );
+}
+
+/** Notes of other accounts that wait on this device; only a sign-in here changes them. */
+function useOthersWaiting(store: Store) {
+  const [others, setOthers] = useState<{ email: string; count: number }[]>([]);
+  useEffect(() => {
+    store.othersWaiting().then(setOthers, (error) => console.warn(error));
+  }, [store]);
+  return others;
 }
 
 /** The modern look's code and styles, fetched only for a notebook that needs them. */
@@ -450,18 +465,19 @@ interface SignInProps {
   onDone: () => void;
 }
 
-/** Google sign-in. A first sign-in needs an invite link (?invite=...). */
+/** Google sign-in. A first sign-in needs an invite link (#invite=...). */
 function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
 
   async function signedIn(user: User) {
-    const withoutInvite = () => {
-      if (location.search) history.replaceState(null, "", location.pathname + location.hash);
+    const leaveInvite = () => {
+      const address = withoutInvite(location);
+      if (address !== null) history.replaceState(null, "", address);
     };
     if (store?.user?.id === user.id) {
       await store.setUser(user);
-      withoutInvite();
+      leaveInvite();
       return onDone();
     }
     // Every account keeps its notes in a database of its own on this device, so the notes of
@@ -471,13 +487,13 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
     } catch {
       return setMessage(t.noStorage);
     }
-    withoutInvite();
+    leaveInvite();
     location.reload();
   }
 
   async function login(credential: string) {
     setMessage(t.loading);
-    const invite = new URLSearchParams(location.search).get("invite") ?? undefined;
+    const invite = inviteCode(location);
     const res = await post("/api/login", { credential, invite }).catch(() => null);
     if (!res) return setMessage(t.offline);
     if (res.status === 403) {

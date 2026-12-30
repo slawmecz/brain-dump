@@ -2,7 +2,9 @@
 // of the account that owns the database. The website itself has no admin pages.
 //
 //   npm run admin -- invite [email]          a link for one new account, valid two weeks
-//   npm run admin -- accounts                who has an account
+//   npm run admin -- accounts                who has an account, and how much each keeps
+//   npm run admin -- room <email> <millions> lets the account keep more characters than the
+//                                            100 million every account may keep
 //   npm run admin -- export <email> <file.zip>
 //       all notes of an account with their whole history, the same file the app saves
 //   npm run admin -- move <email> <new>      the account signs in with another Google address;
@@ -28,7 +30,8 @@
 //       after the database was put back to an earlier state (Time Travel or a backup's
 //       database.sql): every device sends all its notes again, so nothing typed since is lost;
 //       everyone signs in again, every share link and open invite is switched off, and Clockify
-//       keys are removed
+//       keys are removed. Run it at once, before the app is used again: a device notices a
+//       put-back by itself only while the database is behind it
 //   npm run admin -- budget [release --yes]
 //       what the assistant spent this month (UTC), all accounts together and each one, and
 //       what calls hold that have not ended. A call cut off by the platform holds its share
@@ -234,6 +237,7 @@ const partName = (part: Part) =>
 
 const MB = 1_000_000;
 const mb = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
+const millions = (chars: number) => (chars / 1_000_000).toFixed(1);
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** What is wrong with a copy as it is on the disk, or null when it holds exactly the data. */
@@ -542,7 +546,7 @@ async function sendEdits(post: Post, user: Row, edits: ExportCell[]): Promise<nu
         reply.status === 429
           ? " (as much as one account may save in a day: send again tomorrow)"
           : reply.status === 507
-            ? " (the account keeps as much as it may, see STORED_LIMIT)"
+            ? " (the account keeps as much as it may: `room` gives it more)"
             : "";
       throw new Error(
         `The server answered ${reply.status}${why} after ${sent} of ${edits.length} edits. ` +
@@ -604,15 +608,33 @@ async function run() {
       const hash = createHash("sha256").update(code).digest("hex");
       const only = params[0] ? email(params[0]) : "NULL";
       sql(`INSERT INTO invites (hash, email, created) VALUES ('${hash}', ${only}, ${Date.now()})`);
-      console.log(`${SITE}/?invite=${code}`);
+      console.log(`${SITE}/#invite=${code}`);
       break;
     }
     case "accounts": {
-      const { results } = sql(`SELECT id, email, name, created FROM users ORDER BY id`);
+      const { results } = sql(
+        `SELECT id, email, name, created, stored, room FROM users ORDER BY id`,
+      );
       for (const user of results) {
         const since = new Date(Number(user.created)).toISOString().slice(0, 10);
-        console.log(`${user.id}  ${user.email}  ${user.name}  since ${since}`);
+        // 100 million unless `room` gave it more (STORED_LIMIT in server/allowance.ts).
+        const room = Number(user.room ?? 100_000_000);
+        const kept = `${millions(Number(user.stored))} of ${millions(room)} million characters`;
+        console.log(`${user.id}  ${user.email}  ${user.name}  since ${since}  keeps ${kept}`);
       }
+      break;
+    }
+    case "room": {
+      const user = account(params[0]);
+      const more = Number(params[1]);
+      if (!Number.isInteger(more) || more <= 100) {
+        throw new Error("Give the room in millions of characters, more than 100.");
+      }
+      sql(`UPDATE users SET room = ${more * 1_000_000} WHERE id = ${user.id}`);
+      console.log(
+        `${user.email} may now keep ${more} million characters. The free database holds ` +
+          "500 MB for all accounts: `npx wrangler d1 info brain-dump` shows how much it holds.",
+      );
       break;
     }
     case "export": {
@@ -812,8 +834,8 @@ async function run() {
     }
     default:
       console.log(
-        "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, " +
-          "seed, import, epoch, budget.",
+        "Commands: invite [email], accounts, room, export, move, signout, backup, layout, " +
+          "setlayout, seed, import, epoch, budget.",
       );
       console.log("See the top of scripts/admin.ts.");
       process.exitCode = 1;

@@ -18,6 +18,8 @@ export interface Account {
   layout: number;
   /** Characters kept in the history of its notes and in its layouts. */
   stored: number;
+  /** Characters it may keep, when the owner gave it more than STORED_LIMIT (allowance.ts). */
+  room?: number | null;
   /** The Google account it signs in with (see migrations/0010), null until the first sign-in. */
   google?: string | null;
 }

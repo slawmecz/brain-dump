@@ -6,7 +6,7 @@ import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { appFor, checkLayout, hasDesk } from "../src/core/layout";
 import { NOTE_LIMIT, wellFormed } from "../src/core/sheet";
-import { giveVersions, STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
+import { giveVersions, noRoom, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
 import { clockifyGet, connect, connection, disconnect, projects, readHours } from "./clockify";
@@ -220,7 +220,7 @@ export function createApp(deps: Deps) {
     const hash = await sha256(token);
     const time = now();
     const row = await c.env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.seq, u.layout, u.stored, s.expires
+      `SELECT u.id, u.email, u.name, u.seq, u.layout, u.stored, u.room, s.expires
        FROM sessions AS s JOIN users AS u ON u.id = s.user
        WHERE s.hash = ? AND s.expires > ?`,
     )
@@ -241,7 +241,7 @@ export function createApp(deps: Deps) {
 
   /** The answer when the account may not save another layout now, or null. */
   async function overLimit(c: Context<AppEnv>, account: Account) {
-    if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+    if (noRoom(account)) return c.json({ error: "full" }, 507);
     if (!(await takeLayout(c.env.DB, account.id, now()))) {
       return c.json({ error: "allowance" }, 429);
     }
@@ -382,7 +382,7 @@ export function createApp(deps: Deps) {
     }
     // Over the account's limits nothing is saved; the device keeps its edits and says why.
     if (cells.length) {
-      if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+      if (noRoom(account)) return c.json({ error: "full" }, 507);
       if (!(await takeVersions(c.env.DB, account.id, cells, time))) {
         return c.json({ error: "allowance" }, 429);
       }

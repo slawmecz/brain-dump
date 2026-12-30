@@ -3,7 +3,7 @@ import type { Layout, Page } from "../src/core/layout";
 import { cellPlace } from "../src/core/place";
 import { newRowId, NOTE_LIMIT, Sheet } from "../src/core/sheet";
 import { shownBy } from "../src/export/tables";
-import { STORED_LIMIT, takeVersions } from "./allowance";
+import { noRoom, takeVersions } from "./allowance";
 import { save, type Cell } from "./sync";
 
 /** A note the assistant was asked to write, in the terms its tool uses. */
@@ -220,11 +220,11 @@ export async function writeNotes(
     at: Math.max(now, (before.get(key({ page, row, col }))?.at ?? 0) + 1),
   }));
   // The same allowance as a device's edits (see allowance.ts).
-  const room = await db
-    .prepare(`SELECT stored FROM users WHERE id = ?`)
+  const kept = await db
+    .prepare(`SELECT stored, room FROM users WHERE id = ?`)
     .bind(user)
-    .first<number>("stored");
-  if ((room ?? 0) >= STORED_LIMIT) {
+    .first<{ stored: number; room: number | null }>();
+  if (kept && noRoom(kept)) {
     return {
       error: "Nothing was written: this account has no more room on the server. Tell the owner.",
     };

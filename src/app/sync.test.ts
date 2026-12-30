@@ -30,6 +30,7 @@ function server({
   epoch = "e1",
   onLine = true,
   account = 1,
+  narrow = Infinity,
 } = {}) {
   const sent: Sent[] = [];
   vi.stubGlobal("navigator", { onLine });
@@ -38,6 +39,10 @@ function server({
     sent.push({ cells, keepalive: !!init.keepalive });
     if (new Headers(init.headers).get("x-account") !== String(account)) {
       return new Response(null, { status: 401 });
+    }
+    // A connection that can't carry a request of more than `narrow` characters in time.
+    if ((init.body as string).length > narrow) {
+      throw new DOMException("The operation timed out.", "TimeoutError");
     }
     const failure = failures.shift();
     if (failure instanceof Error) throw failure;
@@ -139,6 +144,20 @@ describe("syncer", () => {
     expect(sync.state).toBe("ok");
     expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("sends the notes typed after one that can't get through, which waits", async () => {
+    const store = await signedIn("syncer-stuck");
+    store.set("notes", "long", "text", "x".repeat(30_000), 1000);
+    store.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    store.set("log", "2027-01-06", "note", "Milk", 3000);
+    server({ narrow: 20_000 });
+    const sync = syncer(store);
+
+    for (let i = 0; i < 12; i++) await sync.run();
+
+    expect(sync.state).toBe("failed");
+    expect(store.unsentCells().map((edit) => edit.row)).toEqual(["long"]);
   });
 
   it("waits with what the server takes no more today, and sends less at a time", async () => {

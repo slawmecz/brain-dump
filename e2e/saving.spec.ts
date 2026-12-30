@@ -68,6 +68,46 @@ test("says why a note waits when the server takes no more from this account toda
   await expect(field).toHaveValue("7");
 });
 
+test("names another account whose notes on this device the server does not have yet", async ({
+  page,
+}) => {
+  await openApp(page);
+  // What a sign-in of another account leaves on the device when its notes were not sent.
+  await page.evaluate(async () => {
+    const open = indexedDB.open("brain-dump-2", 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore("cells", { keyPath: "k" }).createIndex("y", "y");
+      open.result.createObjectStore("edits", { keyPath: "n" }).createIndex("sent", "sent");
+      open.result.createObjectStore("meta");
+    };
+    const db = await new Promise<IDBDatabase>(
+      (resolve) => (open.onsuccess = () => resolve(open.result)),
+    );
+    const tx = db.transaction(["edits", "meta"], "readwrite");
+    tx.objectStore("meta").put(
+      { id: 2, email: "guest@example.com", name: "Guest", ai: false },
+      "user",
+    );
+    tx.objectStore("edits").put({
+      n: "1",
+      k: "x",
+      page: "log",
+      row: "",
+      col: "note",
+      value: "Basen",
+      at: 1,
+      sent: 0,
+    });
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
+  });
+  await page.reload();
+
+  await expect(page.getByRole("status").filter({ hasText: "guest@example.com" })).toContainText(
+    "Niewysłane zmiany konta guest@example.com na tym urządzeniu: 1. Pójdą, gdy to konto znowu się tu zaloguje.",
+  );
+});
+
 test("amounts after a comma add up, and digits the app cannot read show in red", async ({
   page,
   isMobile,

@@ -119,10 +119,13 @@ export class Budget {
     return row !== null;
   }
 
-  /** The call is over: what it cost takes the place of what was set aside for it. */
+  /**
+   * The call is over: what it cost takes the place of what was set aside for it. What is held
+   * stays at zero or more, as `budget release` may have given it back while the call ran.
+   */
   async settle(held: number, cost: number): Promise<void> {
     await this.db
-      .prepare(`UPDATE ai_month SET held = held - ?2, spent = spent + ?3 WHERE month = ?1`)
+      .prepare(`UPDATE ai_month SET held = max(0, held - ?2), spent = spent + ?3 WHERE month = ?1`)
       .bind(this.month, held, cost)
       .run();
   }

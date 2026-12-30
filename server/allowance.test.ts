@@ -97,6 +97,23 @@ describe("what one account may save", () => {
     expect(used).toBe(500);
   });
 
+  it("saves again once the owner gives a full account more room", async () => {
+    const t = testApp();
+    const anna = await signUp(t);
+    const room = (stored: number, more: number | null) =>
+      env.DB.prepare(`UPDATE users SET stored = ?, room = ? WHERE id = ?`)
+        .bind(stored, more, anna.user.id)
+        .run();
+
+    await room(STORED_LIMIT, null);
+    expect((await send(anna, notes(0, 1, t.clock.now))).status).toBe(507);
+    await room(STORED_LIMIT, STORED_LIMIT + 1_000_000);
+    expect((await send(anna, notes(0, 1, t.clock.now))).status).toBe(200);
+    expect(await saved(0)).toBe(1);
+    await room(STORED_LIMIT + 1_000_000, STORED_LIMIT + 1_000_000);
+    expect((await send(anna, notes(1, 1, t.clock.now))).status).toBe(507);
+  });
+
   it("saves 200 layouts a day, also brought back ones", async () => {
     const t = testApp();
     const anna = await signUp(t);

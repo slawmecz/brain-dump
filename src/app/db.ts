@@ -101,6 +101,18 @@ export function unsentEdits(db: IDBDatabase): Promise<Edit[]> {
   return done(db.transaction("edits").objectStore("edits").index("sent").getAll(0));
 }
 
+export function unsentCount(db: IDBDatabase): Promise<number> {
+  return done(db.transaction("edits").objectStore("edits").index("sent").count(0));
+}
+
+/** The databases of the other accounts that signed in on this device (none where unknown). */
+export async function otherDbs(own: string): Promise<string[]> {
+  if (!("databases" in indexedDB)) return [];
+  return (await indexedDB.databases())
+    .map(({ name }) => name ?? "")
+    .filter((name) => /^brain-dump-\d+$/.test(name) && name !== own);
+}
+
 export function putCells(db: IDBDatabase, cells: StoredCell[]): Promise<void> {
   const tx = db.transaction("cells", "readwrite");
   const store = tx.objectStore("cells");

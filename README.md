@@ -117,7 +117,8 @@ account that owns the database:
 
 ```sh
 npm run admin -- invite <email>                # a link for one new account, valid two weeks
-npm run admin -- accounts                      # who has an account
+npm run admin -- accounts                      # who has an account, and how much each keeps
+npm run admin -- room <email> <millions>       # lets one account keep more than 100 million
 npm run admin -- export <email> <file.zip>     # all notes of an account, with their history
 npm run admin -- backup <folder> [email ...]   # a checked copy, see below
 npm run admin -- import <copy.zip> <email>     # sends a copy's notes back, see below
@@ -132,21 +133,24 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   plan).
 - `npm run admin -- backup <folder>` makes a dated folder with a copy of every account (the same
   ZIP the app exports) and the database as SQL. Every copy is read back and checked, and the
-  command fails when any count went down since the copy before. With emails, only those accounts
-  are copied and the SQL file is not kept. Run it on a schedule (Task Scheduler, cron), from a
-  checkout of its own that you update at each release, so it never runs half-finished changes.
-  One account that can't be copied is reported, and the others are still copied.
+  command fails when any count went down since the copy before. The SQL file holds all of the
+  database, Clockify keys too, so keep it where only you can read it. With emails, only those
+  accounts are copied and the SQL file is not kept. Run it on a schedule (Task Scheduler, cron),
+  from a checkout of its own that you update at each release, so it never runs half-finished
+  changes. One account that can't be copied is reported, and the others are still copied.
 - `npm run admin -- import <copy.zip> <email>` sends the notes of a copy back through the API,
   as a device would: nothing newer is overwritten and nothing is deleted. Without `--yes` it only
   says what it would send. It sends at most a day's allowance of the account; run it again the
   next day for the rest.
-- After the database is put back to an earlier state, `npm run admin -- epoch --yes` makes every
-  device send all its notes again, so nothing typed since is lost. It also signs everyone out and
-  switches off every share link and open invite and removes Clockify keys, since the old state
-  would open them again; a `move` made since has to be made again. A device that finds the
-  database behind it does the same for its account by itself, and gives back its layout when
-  that is newer than the database's. Versions typed since the copy stay in each device's own
-  history; a copy saved on the device and `import` bring them back.
+- After the database is put back to an earlier state, run `npm run admin -- epoch --yes` at once,
+  before the app is used again. It makes every device send all its notes again, so nothing typed
+  since is lost. It also signs everyone out and switches off every share link and open invite and
+  removes Clockify keys, since the old state would open them again; a `move` made since has to be
+  made again. A device that finds the database behind it does the same for its account by
+  itself, and gives back its layout when that is newer than the database's, but only until other
+  devices have written more than the put-back took away; that is why `epoch` can't wait.
+  Versions typed since the copy stay in each device's own history; a copy saved on the device
+  and `import` bring them back.
 
 ## Security and privacy
 
@@ -159,14 +163,15 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
 - One account may save 3,000 new versions of notes and 200 layouts a day (UTC) and keep 100
   million characters in all ([server/allowance.ts](server/allowance.ts)), so it can't use up
   the free database's daily writes or its space for the others. Past that, the device keeps its
-  edits and says why.
+  edits and says why; `admin room` gives one account more room without a new release.
 - Only the accounts in `AI_EMAILS` can use the assistant, within the daily limit and the monthly
   cap. The API key never leaves the server.
 - A Clockify key stays on the server: it is never sent back to a browser, a copy or a share
   link, and disconnecting removes it.
 - A share link's key is random and only its hash is kept. The page asks for the project with
   the key in a header, and the server answers with that one project, read-only, at most 300
-  times a day per link ([server/share.ts](server/share.ts)). An account has at most ten live
-  links, and one switched off stops at once.
+  times a day for all of an account's links together ([server/share.ts](server/share.ts)), so
+  a flood can't use up the database's reads of the day. An account has at most ten live links,
+  and one switched off stops at once.
 - No analytics, ads or tracking. Search engines may show the start page and the privacy page
   only, never a page a share link opens. See [the privacy page](public/privacy.html).

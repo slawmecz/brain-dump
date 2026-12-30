@@ -10,12 +10,14 @@ import {
   editId,
   getMeta,
   openDb,
+  otherDbs,
   putCells,
   markSent,
   putEdits,
   restartSync,
   saveEdit,
   setMeta,
+  unsentCount,
   unsentEdits,
   type Edit,
   type StoredCell,
@@ -127,6 +129,24 @@ export class Store {
     const year = now.getFullYear();
     await store.loadYears(["", String(year), String(year - 1)]);
     return store;
+  }
+
+  /**
+   * Other accounts that signed in on this device and have notes here that the server lacks.
+   * Those go out only when that account signs in here again, so whoever is here now is told.
+   */
+  async othersWaiting(): Promise<{ email: string; count: number }[]> {
+    const found: { email: string; count: number }[] = [];
+    for (const name of await otherDbs(this.db.name)) {
+      const db = await openDb(name);
+      try {
+        const [count, user] = await Promise.all([unsentCount(db), getMeta<User>(db, "user")]);
+        if (count && user) found.push({ email: user.email, count });
+      } finally {
+        db.close();
+      }
+    }
+    return found;
   }
 
   subscribe(listener: () => void): () => void {

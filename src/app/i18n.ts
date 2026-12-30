@@ -138,6 +138,7 @@ const pl = {
     busy: "Clockify prosi o przerwę (darmowe konto: 30 zapytań na godzinę). Następna próba za kilka minut.",
     failed: "Clockify nie odpowiedział. Następna próba za kilka minut.",
     full: "Notatnik doszedł do dzisiejszego limitu zapisów, więc godziny dopiszą się jutro.",
+    many: "Clockify ma z ostatnich pięciu tygodni więcej wpisów, niż aplikacja odczytuje (2000), więc godziny nie zostały wpisane.",
   } as Record<string, string>,
   clockifyOff: "Odłącz Clockify",
   clockifyOffText: "Wpisane już godziny zostaną. Klucz zostanie usunięty z serwera.",
@@ -291,6 +292,8 @@ const pl = {
     "Nie było połączenia z serwerem, więc jest w niej tylko to, co jest na tym komputerze.",
   copyFailed: "Nie udało się zapisać kopii. Spróbuj jeszcze raz.",
   unsent: (count: number, since: string) => `Niewysłane zmiany: ${count}, najstarsza z ${since}.`,
+  othersUnsent: (count: number, email: string) =>
+    `Niewysłane zmiany konta ${email} na tym urządzeniu: ${count}. Pójdą, gdy to konto znowu się tu zaloguje.`,
 };
 
 const en: typeof pl = {
@@ -428,6 +431,7 @@ const en: typeof pl = {
     busy: "Clockify asks for a pause (free plan: 30 requests an hour). The next try is in a few minutes.",
     failed: "Clockify did not answer. The next try is in a few minutes.",
     full: "The notebook reached today's limit of saves, so the hours come tomorrow.",
+    many: "Clockify holds more entries of the last five weeks than the app reads (2,000), so no hours were written.",
   } as Record<string, string>,
   clockifyOff: "Disconnect Clockify",
   clockifyOffText: "Hours already written stay. The key is removed from the server.",
@@ -582,6 +586,8 @@ const en: typeof pl = {
   copyFailed: "Could not save the copy. Please try again.",
   unsent: (count: number, since: string) =>
     `Changes not sent yet: ${count}, the oldest from ${since}.`,
+  othersUnsent: (count: number, email: string) =>
+    `Changes of ${email} not sent yet on this device: ${count}. They go out when that account signs in here again.`,
 };
 
 export type Strings = typeof pl;

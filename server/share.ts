@@ -8,7 +8,10 @@ import { newToken, sha256 } from "./tokens";
 /** Links an account may have switched on at a time. */
 export const LIVE_LINKS = 10;
 
-/** Loads of one link in a day (UTC): an open page reloads now and then, a flood stops here. */
+/**
+ * Loads of all of an account's links together in a day (UTC). A reader opens a page now and
+ * then; a flood stops here, before it reads the whole project too many times.
+ */
 export const DAILY_LOADS = 300;
 
 export interface Link {
@@ -101,7 +104,9 @@ export async function openLink(
   const link = await db
     .prepare(
       `UPDATE share_links SET day = ?2, loads = CASE WHEN day = ?2 THEN loads + 1 ELSE 1 END
-       WHERE hash = ?1 AND revoked IS NULL AND (day <> ?2 OR loads < ?3)
+       WHERE hash = ?1 AND revoked IS NULL
+         AND (SELECT coalesce(sum(o.loads), 0) FROM share_links AS o
+              WHERE o.user = share_links.user AND o.day = ?2) < ?3
        RETURNING user, page`,
     )
     .bind(hash, day, DAILY_LOADS)

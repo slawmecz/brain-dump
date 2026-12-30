@@ -176,23 +176,39 @@ export class Syncer {
     const refused = new Set<string>();
     // Over the account's limits this device's notes wait, but what others wrote still comes in.
     let over: "full" | "limit" | null = null;
+    // A note whose request failed when it went alone (too long for this connection, say) waits
+    // for the next run, so that the notes typed after it still go out.
+    let stuck: string | null = null;
     try {
       for (;;) {
         const waiting = this.store.unsentCells();
-        const unsent = over ? [] : waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k));
+        const unsent = over
+          ? []
+          : waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k) && cell.k !== stuck);
         const sent = nextBatch(unsent, this.batch, this.chars);
-        const res = await post("/api/sync", this.body(sent));
+        const res = await post("/api/sync", this.body(sent)).catch((e: Error) => {
+          if (e.name === "TimeoutError") return null;
+          throw e;
+        });
         // 409: the browser is signed in to another account than the one these notes belong to.
-        if (res.status === 401 || res.status === 409) return "signedOut";
-        if (res.status === 426) return "update";
-        if (res.status === 507 || res.status === 429) {
+        if (res?.status === 401 || res?.status === 409) return "signedOut";
+        if (res?.status === 426) return "update";
+        if (res?.status === 507 || res?.status === 429) {
           // Less at a time, so what still fits in today's allowance goes out.
           if (res.status === 429) this.shrink();
           if (over || !sent.length) return res.status === 507 ? "full" : "limit";
           over = res.status === 507 ? "full" : "limit";
           continue;
         }
-        if (res.status === 413 || res.status >= 500) this.shrink();
+        if (!res || res.status === 413 || res.status >= 500) {
+          this.shrink();
+          if (sent.length === 1 && !stuck && unsent.length > 1) {
+            stuck = sent[0].k;
+            continue;
+          }
+          if (res) return "failed";
+          return navigator.onLine ? "failed" : "offline";
+        }
         if (!res.ok) return "failed";
         if (sent.length) this.grow();
         const reply: SyncReply = await res.json();
@@ -217,7 +233,8 @@ export class Syncer {
           await this.resendLayout();
           continue;
         }
-        return refused.size || waiting.some(tooLong) ? "refused" : "ok";
+        if (refused.size || waiting.some(tooLong)) return "refused";
+        return stuck ? "failed" : "ok";
       }
     } catch (e) {
       if ((e as Error).name === "TimeoutError") this.shrink();

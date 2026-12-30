@@ -90,6 +90,16 @@ describe("the assistant's budget", () => {
     expect(row).toEqual({ spent: 1_000_000, held: 4_000_000 });
   });
 
+  it("frees nothing twice when a running call's hold was given back by hand", async () => {
+    const budget = new Budget(env.DB, "2027-02", 5_000_000);
+    expect(await budget.hold(4_000_000)).toBe(true);
+    // what `npm run admin -- budget release --yes` does while the call still runs
+    await env.DB.prepare(`UPDATE ai_month SET held = 0`).run();
+    await budget.settle(4_000_000, 1_000_000);
+    expect(await budget.hold(4_000_001)).toBe(false);
+    expect(await budget.hold(4_000_000)).toBe(true);
+  });
+
   it("lets only one of two calls at once take the last of it", async () => {
     const budget = new Budget(env.DB, "2027-02", 5_000_000);
     const both = await Promise.all([budget.hold(3_000_000), budget.hold(3_000_000)]);

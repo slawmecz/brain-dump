@@ -244,6 +244,18 @@ describe("share links", () => {
     }
   });
 
+  it("count the loads of all of an account's links together", async () => {
+    const { t, link } = await setup();
+    const first = await link();
+    const second = await link("second", "MARK-LABEL other");
+    await env.DB.prepare(`UPDATE share_links SET day = ?, loads = ? WHERE hash = ?`)
+      .bind("2027-01-05", DAILY_LOADS, first.link.id)
+      .run();
+    expect((await open(t, second.key)).status).toBe(429);
+    t.clock.now += DAY;
+    expect((await open(t, second.key)).status).toBe(200);
+  });
+
   it("count a link's loads in a day, and a wrong key writes nothing (T6)", async () => {
     const { t, anna, link } = await setup();
     const { key, link: made } = await link();

@@ -59,8 +59,11 @@ function fakeClockify() {
       }
       if (path.startsWith("/workspaces/w1/projects?")) return Response.json(fake.projects);
       if (path.startsWith("/workspaces/w1/user/u1/time-entries?")) {
+        const query = new URLSearchParams(path.split("?")[1]);
+        const size = Number(query.get("page-size"));
+        const from = (Number(query.get("page")) - 1) * size;
         return Response.json(
-          fake.entries.map((e, i) => ({
+          fake.entries.slice(from, from + size).map((e, i) => ({
             id: `e${i}`,
             projectId: e.projectId,
             type: e.type ?? "REGULAR",
@@ -314,6 +317,15 @@ describe("hours from Clockify", () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: "tries" });
     expect(fake.calls).toEqual([]);
+  });
+
+  it("writes no hours when Clockify has more entries than it reads", async () => {
+    const { fake, browser, sync } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    const minute = { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T08:01:00Z" };
+    fake.entries = Array.from({ length: 2000 }, () => minute);
+    expect(hoursIn((await sync()).cells)).toEqual({});
+    expect(await browser.json("/clockify")).toMatchObject({ problem: "many" });
   });
 
   it("keeps syncing when Clockify fails, and says what went wrong", async () => {

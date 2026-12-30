@@ -468,4 +468,35 @@ describe("local store", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("tells whoever is signed in which other accounts have notes here the server lacks", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    try {
+      const cleo = { id: 504, email: "cleo@example.com", name: "Cleo", ai: false };
+      const dan = { id: 505, email: "dan@example.com", name: "Dan", ai: false };
+      await switchAccount(cleo);
+      const cleos = await Store.open(dbName(504), jan);
+      cleos.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+      cleos.set("log", "2027-01-06", "note", "Basen", 2000);
+      await cleos.everything();
+      await switchAccount(dan);
+      const dans = await Store.open(dbName(505), jan);
+      dans.set("log", "2027-01-05", "note", "Kino", 3000);
+      await dans.everything();
+      // Other tests of this file leave accounts of their own.
+      const seen = async (store: Store) =>
+        (await store.othersWaiting()).filter((o) => [cleo.email, dan.email].includes(o.email));
+
+      expect(await seen(dans)).toEqual([{ email: "cleo@example.com", count: 2 }]);
+      expect(await seen(cleos)).toEqual([{ email: "dan@example.com", count: 1 }]);
+      await cleos.confirm(cleos.unsentCells());
+      expect(await seen(dans)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
