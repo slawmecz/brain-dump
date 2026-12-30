@@ -328,7 +328,7 @@ export function mockApi(): Plugin {
           if (mine.filter((l) => !l.link.revoked).length >= 10) {
             return send(res, 429, { error: "too many" });
           }
-          const key = randomBytes(32).toString("base64url");
+          const key = randomBytes(16).toString("base64url");
           const id = createHash("sha256").update(key).digest("hex");
           const link = { id, page: body.page, label, made: Date.now(), revoked: null, opened: "" };
           links.set(key, { account, link });

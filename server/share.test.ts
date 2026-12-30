@@ -149,6 +149,20 @@ describe("share links", () => {
     expect(answer.headers).toContain("x-robots-tag: noindex");
   });
 
+  it("have a key of 22 characters, and still open with one of 43 made before", async () => {
+    const { t, user, link } = await setup();
+    const { key } = await link();
+    expect(key).toMatch(/^[\w-]{22}$/);
+    const older = newToken(32);
+    await env.DB.prepare(
+      `INSERT INTO share_links (hash, user, page, label, made) VALUES (?, ?, 'thesis', 'old', ?)`,
+    )
+      .bind(await sha256(older), user.id, t.clock.now)
+      .run();
+    expect((await open(t, older)).status).toBe(200);
+    expect((await open(t, older.slice(0, 30))).status).toBe(404);
+  });
+
   it("answer a link switched off exactly as a key never made, and keep it off (T2)", async () => {
     const { t, anna, bob, user, link } = await setup();
     const { key, link: made } = await link();
