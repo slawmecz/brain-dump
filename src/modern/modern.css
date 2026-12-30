@@ -35,6 +35,13 @@ html.modern button:hover,
   border-color: var(--ink-3);
 }
 
+/* Such as "up" on the first line: still readable, plainly not for clicking. */
+html.modern button:disabled {
+  border-color: var(--rule);
+  color: var(--ink-3);
+  cursor: default;
+}
+
 .choose button:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -851,4 +858,103 @@ html.modern .assistant textarea {
 
 .choose .back button {
   padding: 0.3rem 1rem;
+}
+
+/* Changing the structure: a bar that says so, then a line for each project or section, its
+   name in a box and its buttons; where the line is short the buttons go under the name. */
+.building {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin-bottom: 1.2rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.building p {
+  margin: 0;
+}
+
+.building button {
+  padding: 0.3rem 1.2rem;
+}
+
+.parts-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts-list .part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.structure .name-box {
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.parts-list .name-box {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.parts-list .part-hidden .name-box {
+  color: var(--ink-2);
+}
+
+.parts-list .actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.parts-list .actions button {
+  padding: 0.25rem 0.8rem;
+}
+
+.parts-list .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.structure .name-box.big {
+  width: 100%;
+  font-size: 1.6em;
+  font-weight: 600;
+}
+
+.new-section input.cell {
+  width: 100%;
+  margin-top: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.new-section .kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.new-section button,
+.keep button {
+  padding: 0.3rem 0.9rem;
+}
+
+.keep button,
+.keep p {
+  margin: 0.8rem 0 0;
 }

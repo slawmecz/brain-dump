@@ -3,8 +3,14 @@ import type { Strings } from "../app/i18n";
 import type { Page } from "../core/layout";
 import { DeskPage, type DeskProps } from "./Desk";
 import { ProjectPage, type ProjectProps } from "./Project";
+import { Structure } from "./Structure";
 
-type PageProps = Omit<DeskProps & ProjectProps, "page"> & { page: Page };
+type PageProps = Omit<DeskProps & ProjectProps, "page"> & {
+  page: Page;
+  /** Build mode: the page's structure in place of its notes. */
+  building: boolean;
+  onDone: () => void;
+};
 
 export interface MenuItem {
   label: string;
@@ -79,7 +85,8 @@ export function Rail({ pages, current, t, menu }: RailProps) {
 }
 
 /** A tab of a notebook of projects: the desk, or a project with its sections. */
-export function ModernPage({ page, only, saveLayout, ...rest }: PageProps) {
+export function ModernPage({ page, only, saveLayout, building, onDone, ...rest }: PageProps) {
+  if (building) return <Structure page={page} saveLayout={saveLayout} onDone={onDone} {...rest} />;
   if (page.kind === "desk") return <DeskPage page={page} saveLayout={saveLayout} {...rest} />;
   if (page.kind === "project") return <ProjectPage page={page} only={only} {...rest} />;
   return null;

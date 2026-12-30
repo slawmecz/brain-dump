@@ -331,6 +331,104 @@ test("a copy on disk has the tasks, the journal and each section as tables, word
   expect(parseCsv(copy.text("tabele/ukryte.csv"))).toHaveLength(1);
 });
 
+test("the structure changes by hand, each change a version History can take back, no note lost", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const sent = sentToServer(page, "Loader bug");
+  await addEntry(page, "Wyniki", "Loader bug");
+  await sent;
+  const headings = page.locator(".modern-page").getByRole("heading", { level: 2 });
+
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Zmień układ", exact: true }).click();
+  await expect(page.getByText(/^Zmieniasz układ/)).toBeVisible();
+  // Nothing to type a note into meanwhile.
+  await expect(page.getByRole("textbox", { name: /^(Godziny|Notatka|Nowy wpis)/ })).toHaveCount(0);
+  const names = () =>
+    page
+      .locator(".parts-list .name-box")
+      .evaluateAll((boxes) => boxes.map((b) => (b as HTMLInputElement).value));
+
+  await box(page, "Nazwa nowej sekcji").fill("Sprzęt");
+  await page.getByRole("button", { name: "wpisy", exact: true }).click();
+  await expect(box(page, "Nazwa: Sprzęt")).toBeVisible();
+  // The project has its journal, so a new section can only hold entries.
+  await expect(page.getByRole("button", { name: /^dziennik/ })).toHaveCount(0);
+  await box(page, "Nazwa: Pomysły").fill("Pomysły na później");
+  await box(page, "Nazwa: Pomysły").press("Enter");
+  await expect(box(page, "Nazwa: Pomysły na później")).toBeVisible();
+  await page.getByRole("button", { name: "Wyżej: Sprzęt" }).click();
+  await expect
+    .poll(names)
+    .toEqual(["Dziennik", "Wyniki", "Literatura", "Zrozumienie", "Sprzęt", "Pomysły na później"]);
+  await expect(page.getByRole("button", { name: "Wyżej: Dziennik" })).toBeDisabled();
+  await page.getByRole("button", { name: "Ukryj: Wyniki" }).click();
+  await expect(page.getByText("Ukryta. Jej wpisy (1) zostają i wrócą z „pokaż”.")).toBeVisible();
+  await page.getByRole("button", { name: "Gotowe" }).click();
+
+  const shown = [/^Dziennik/, /^Literatura/, /^Zrozumienie/, /^Sprzęt/, /^Pomysły na później/];
+  await expect(headings).toHaveText(shown);
+  await addEntry(page, "Sprzęt", "Nowa karta graficzna");
+  await page.reload();
+  await expect(headings).toHaveText(shown);
+  expect(await titles(page, "Sprzęt")).toEqual(["Nowa karta graficzna"]);
+
+  // The hidden section's entry is in the copy on disk, with what is hidden.
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Historia" });
+  const copy = await saveCopy(page, panel.getByRole("button", { name: "Zapisz kopię na dysk" }));
+  expect(copy.text("tabele/ukryte.csv")).toContain("Loader bug");
+
+  // Each change is a version, newest first; the layout from before the hiding brings the
+  // section back with its entry.
+  await panel.getByRole("button", { name: "Układ tabel" }).click();
+  const changes = panel.locator(".changes > li");
+  await expect(changes).toHaveCount(5);
+  await expect(changes.nth(0)).toContainText("Ukryto sekcję »Wyniki« w projekcie »Badania«");
+  await expect(changes.nth(1)).toContainText("Zmieniono kolejność sekcji w projekcie »Badania«");
+  await expect(changes.nth(2)).toContainText(
+    "Zmieniono nazwę sekcji »Pomysły« na »Pomysły na później« w projekcie »Badania«",
+  );
+  await expect(changes.nth(3)).toContainText("Dodano sekcję »Sprzęt« w projekcie »Badania«");
+  await changes.nth(0).getByRole("button", { name: "Przywróć układ sprzed tej zmiany" }).click();
+  await panel.getByRole("button", { name: "Tak, przywróć" }).click();
+  await expect(panel.getByText(/^Przywrócono układ/)).toBeVisible();
+  await expect(headings).toHaveText([/^Dziennik/, /^Wyniki/, ...shown.slice(1)]);
+  expect(await titles(page, "Wyniki")).toEqual(["Loader bug"]);
+});
+
+test("a project kept as a template starts new projects with its shown sections", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Zmień układ", exact: true }).click();
+  await box(page, "Nazwa nowej sekcji").fill("Pomiary");
+  await box(page, "Nazwa nowej sekcji").press("Enter");
+  await page.getByRole("button", { name: "Ukryj: Rekordy" }).click();
+  await page.getByRole("button", { name: "Zapisz jako szablon" }).click();
+  await expect(
+    page.getByText("Zapisano szablon „Sport 2”. Jest na biurku, przy nowym projekcie."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Gotowe" }).click();
+
+  await tabLink(page, "Biurko").click();
+  await box(page, "Nazwa nowego projektu").fill("Sport 2027");
+  await page.getByRole("button", { name: "Sport 2", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sport 2027" })).toBeVisible();
+  await expect(page.locator(".modern-page").getByRole("heading", { level: 2 })).toHaveText([
+    /^Dziennik/,
+    /^Pomiary/,
+  ]);
+  await expect(dayBox(page, "Trening")).toBeVisible();
+});
+
 test("Start again leaves the menu once a journal holds a note", async ({ page, baseURL }) => {
   await projectsNotebook(page, baseURL!);
   await openProject(page, "Badania");
@@ -339,5 +437,6 @@ test("Start again leaves the menu once a journal holds a note", async ({ page, b
   await expect(page.getByRole("navigation").getByRole("listitem")).toHaveText([
     "Historia",
     "Asystent",
+    "Zmień układ",
   ]);
 });

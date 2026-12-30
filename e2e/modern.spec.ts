@@ -190,14 +190,39 @@ test("a Sport project's summary of weeks, months and records reads well and fits
   await saveScreen(page, "modern-sport-summary");
 });
 
-test("the menu holds History, the assistant and, while nothing is written, Start again", async ({
+test("changing the structure of a project and of the desk reads well and fits", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "Zmień układ", exact: true }).click();
+  const name = page.getByRole("textbox", { name: "Nazwa: Rekordy", exact: true });
+  await name.fill("Rekordy i pomiary ciała co miesiąc");
+  await name.press("Enter");
+  await page.getByRole("button", { name: "Ukryj: Rekordy i pomiary ciała co miesiąc" }).click();
+  await expect(page.getByText("Ukryta, bez wpisów. Wróci z „pokaż”.")).toBeVisible();
+  await settled(page);
+  expect.soft(await problems(page), "a project's structure").toEqual([]);
+  await saveScreen(page, "modern-build-project");
+
+  await tabLink(page, "Biurko").click();
+  await expect(page.getByRole("heading", { level: 2, name: "Projekty" })).toBeVisible();
+  await settled(page);
+  expect.soft(await problems(page), "the desk's structure").toEqual([]);
+  await saveScreen(page, "modern-build-desk");
+});
+
+test("the menu holds History, the assistant, the structure and, while nothing is written, Start again", async ({
   page,
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
   await menuButton(page).click();
   const items = page.getByRole("navigation").getByRole("listitem");
-  await expect(items).toHaveText(["Historia", "Asystent", "Zacznij od nowa"]);
+  await expect(items).toHaveText(["Historia", "Asystent", "Zmień układ", "Zacznij od nowa"]);
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
 

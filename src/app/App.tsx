@@ -42,6 +42,8 @@ function Notebook({ store }: { store: Store }) {
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
   const [panel, setPanel] = useState<"assistant" | "history" | null>(null);
+  // Build mode of a notebook of projects; this device's only, never saved.
+  const [building, setBuilding] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
   /** Choosing again what the notebook starts with, while it is still empty. */
   const [again, setAgain] = useState(false);
@@ -165,6 +167,7 @@ function Notebook({ store }: { store: Store }) {
                   },
                 ]
               : []),
+            { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
             ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
           ]}
         />
@@ -224,6 +227,8 @@ function Notebook({ store }: { store: Store }) {
                 today={today}
                 t={t}
                 saveLayout={(next) => syncer.saveLayout(next)}
+                building={building}
+                onDone={() => setBuilding(false)}
               />
             </Safe>
           ) : (

@@ -119,6 +119,40 @@ const pl = {
   currentWeek: "Ten tydzień",
   lastWeek: "Zeszły tydzień",
   trainingDays: (n: number) => `${n} ${n === 1 ? "dzień" : "dni"} treningu`,
+  editStructure: "Zmień układ",
+  buildingText: "Zmieniasz układ: nazwy, kolejność i to, co widać. Notatki piszesz po „Gotowe”.",
+  done: "Gotowe",
+  structureFailed: "Nie udało się zapisać tej zmiany. Sprawdź internet i spróbuj jeszcze raz.",
+  structureMoved: "Układ zmienił się na innym urządzeniu. Spójrz na niego i spróbuj jeszcze raz.",
+  projects: "Projekty",
+  sections: "Sekcje",
+  newSection: "Nowa sekcja",
+  sectionName: "Nazwa nowej sekcji",
+  addAs: "Dodaj jako:",
+  entriesKind: "wpisy",
+  journalKind: "dziennik, linia na dzień",
+  template: "Szablon",
+  keepTemplate: "Zapisz jako szablon",
+  templateKept: (title: string) =>
+    `Zapisano szablon „${title}”. Jest na biurku, przy nowym projekcie.`,
+  templatesFull: "Jest już 12 szablonów i więcej się nie zmieści.",
+  nameOf: (title: string) => `Nazwa: ${title}`,
+  up: "wyżej",
+  down: "niżej",
+  hide: "ukryj",
+  show: "pokaż",
+  upOf: (title: string) => `Wyżej: ${title}`,
+  downOf: (title: string) => `Niżej: ${title}`,
+  hideOf: (title: string) => `Ukryj: ${title}`,
+  showOf: (title: string) => `Pokaż: ${title}`,
+  hiddenSection: (n: number) =>
+    n
+      ? `Ukryta. Jej wpisy (${n}) zostają i wrócą z „pokaż”.`
+      : "Ukryta, bez wpisów. Wróci z „pokaż”.",
+  hiddenProject: (n: number) =>
+    n
+      ? `Ukryty. Jego wpisy (${n}) zostają i wrócą z „pokaż”.`
+      : "Ukryty, bez wpisów. Wróci z „pokaż”.",
   unreadable: "Nie da się odczytać tej wersji.",
   noChanges: "Nie ma jeszcze żadnych zmian.",
   showOlder: "Pokaż starsze",
@@ -265,6 +299,41 @@ const en: typeof pl = {
   currentWeek: "This week",
   lastWeek: "Last week",
   trainingDays: (n: number) => `${n} training ${n === 1 ? "day" : "days"}`,
+  editStructure: "Edit structure",
+  buildingText:
+    "You are changing names, order and what is shown. Notes are typed again after “Done”.",
+  done: "Done",
+  structureFailed: "Could not save this change. Check the internet and try again.",
+  structureMoved: "The structure changed on another device. Have a look and try again.",
+  projects: "Projects",
+  sections: "Sections",
+  newSection: "New section",
+  sectionName: "Name of the new section",
+  addAs: "Add as:",
+  entriesKind: "entries",
+  journalKind: "a journal, a line a day",
+  template: "Template",
+  keepTemplate: "Save as a template",
+  templateKept: (title: string) =>
+    `Saved the template “${title}”. It is on the desk, by the new project line.`,
+  templatesFull: "There are 12 templates already, the most there can be.",
+  nameOf: (title: string) => `Name: ${title}`,
+  up: "up",
+  down: "down",
+  hide: "hide",
+  show: "show",
+  upOf: (title: string) => `Up: ${title}`,
+  downOf: (title: string) => `Down: ${title}`,
+  hideOf: (title: string) => `Hide: ${title}`,
+  showOf: (title: string) => `Show: ${title}`,
+  hiddenSection: (n: number) =>
+    n
+      ? `Hidden. Its entries (${n}) stay and come back with “show”.`
+      : "Hidden, with no entries. It comes back with “show”.",
+  hiddenProject: (n: number) =>
+    n
+      ? `Hidden. Its entries (${n}) stay and come back with “show”.`
+      : "Hidden, with no entries. It comes back with “show”.",
   unreadable: "This version can't be read.",
   noChanges: "No changes yet.",
   showOlder: "Show older",

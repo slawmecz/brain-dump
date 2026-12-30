@@ -260,7 +260,7 @@ function TodayLines({ store, lang, today, t }: Parts) {
 }
 
 /** A name, then the template to start from. Enter alone starts a plain project. */
-function NewProject({ store, lang, t, saveLayout }: DeskProps) {
+export function NewProject({ store, lang, t, saveLayout }: Omit<DeskProps, "page" | "today">) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
