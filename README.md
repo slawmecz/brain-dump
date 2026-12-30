@@ -17,6 +17,8 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
 - Export of all notes to a ZIP with Excel and CSV files.
 - An assistant that changes the tables when asked, typed or spoken. It sees the layout of the
   tables, not the notes.
+- Tables can also be changed by hand: a new tab of one of four kinds, new columns, and tabs,
+  columns and the rows of a yearly table moved or hidden. Hiding keeps what was written.
 - English or Polish, per account.
 
 ## How it is built

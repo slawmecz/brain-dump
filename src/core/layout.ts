@@ -7,6 +7,9 @@ const Label = v.pipe(v.string(), v.maxLength(60));
 
 /** Characters a layout may take as JSON. Every saved version is kept for good. */
 export const LAYOUT_LIMIT = 100_000;
+/** The most tabs a notebook and columns a table can have. */
+export const MOST_PAGES = 60;
+export const MOST_FIELDS = 30;
 
 // Lists have maximums far above what a notebook needs, so no list can grow without end.
 const list = <T extends v.GenericSchema>(item: T, max: number) =>
@@ -56,7 +59,7 @@ const base = {
   note: v.optional(v.pipe(v.string(), v.maxLength(500))),
 };
 
-const Fields = list(Field, 30);
+const Fields = list(Field, MOST_FIELDS);
 const Groups = list(Group, 100);
 
 /** A journal's column: a line a day holds one of each, like hours and text. */
@@ -129,7 +132,7 @@ const LayoutSchema = v.strictObject({
   // How typed numbers are read, when not as in `lang`: the language they were typed in.
   numbers: v.optional(v.picklist(["pl", "en"])),
   fontSize: v.pipe(v.number(), v.minValue(16), v.maxValue(40)),
-  pages: v.pipe(list(Page, 60), v.minLength(1)),
+  pages: v.pipe(list(Page, MOST_PAGES), v.minLength(1)),
   templates: v.optional(list(Template, 12)),
 });
 

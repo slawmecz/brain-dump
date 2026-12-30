@@ -1,6 +1,7 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
+import { NameBox } from "../app/ui";
 import type { Lang } from "../core/dates";
 import type { Layout, Page, PageOf, Section } from "../core/layout";
 import {
@@ -245,35 +246,5 @@ function Part({ title, hidden, hiddenText, first, last, busy, t, ...act }: PartL
       </span>
       {hidden && <p class="hint">{hiddenText}</p>}
     </li>
-  );
-}
-
-/** A name in a box, saved on Enter or on leaving the box; left empty, it goes back. */
-function NameBox(props: {
-  value: string;
-  label: string;
-  big?: boolean;
-  onSave: (name: string) => Promise<boolean>;
-}) {
-  const { value, label, big, onSave } = props;
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  return (
-    <input
-      class={big ? "cell name-box big" : "cell name-box"}
-      value={text}
-      maxLength={40}
-      aria-label={label}
-      autoComplete="off"
-      onInput={(e) => setText(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") setText(value);
-      }}
-      onBlur={async () => {
-        const name = text.trim();
-        if (!name || name === value || !(await onSave(name))) setText(value);
-      }}
-    />
   );
 }

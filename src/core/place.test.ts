@@ -205,6 +205,19 @@ describe("layoutChanges", () => {
     ]);
   });
 
+  it("says that columns changed places, apart from a change of their settings", () => {
+    const after = changed((l) => {
+      const log = l.pages[0] as Extract<Layout["pages"][number], { kind: "days" }>;
+      log.fields.reverse();
+    });
+    expect(layoutChanges(layout, after, "pl")).toEqual([
+      "Zmieniono kolejność kolumn w zakładce »Dziennik«",
+    ]);
+    expect(layoutChanges(layout, after, "en")).toEqual([
+      "Changed the order of the columns in »Dziennik«",
+    ]);
+  });
+
   it("describes tabs that were added, hidden, renamed and moved", () => {
     const after = changed((l) => {
       l.pages[0].title = "Praca";

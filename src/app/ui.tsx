@@ -1,5 +1,5 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Field, Summary } from "../core/layout";
 import { withLinks } from "../core/project";
@@ -230,5 +230,37 @@ export function Linked({ text }: { text: string }) {
         ),
       )}
     </>
+  );
+}
+
+/** A name in a box, saved on Enter or on leaving the box; left empty, it goes back. */
+export function NameBox(props: {
+  value: string;
+  label: string;
+  big?: boolean;
+  /** 40 for a name of a tab, project or section; 60 for a column. */
+  max?: number;
+  onSave: (name: string) => Promise<boolean>;
+}) {
+  const { value, label, big, max = 40, onSave } = props;
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <input
+      class={big ? "cell name-box big" : "cell name-box"}
+      value={text}
+      maxLength={max}
+      aria-label={label}
+      autoComplete="off"
+      onInput={(e) => setText(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setText(value);
+      }}
+      onBlur={async () => {
+        const name = text.trim();
+        if (!name || name === value || !(await onSave(name))) setText(value);
+      }}
+    />
   );
 }

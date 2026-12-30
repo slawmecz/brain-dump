@@ -43,6 +43,8 @@ interface Props {
   onStartAgain: () => void;
   /** Saves a changed layout on the server; false when another device changed it first. */
   saveLayout: (layout: Layout) => Promise<boolean>;
+  /** In a paper notebook: changing its tables by hand. */
+  onBuild?: () => void;
 }
 
 /** The JSON the server sends, or null when it could not be reached or said no. */
@@ -60,7 +62,8 @@ const readable = (saved: Saved | null): Layout | null => {
  * What changed lately in the notes and in the layout, newest first, and a way back to what was
  * there before. Going back only adds a new version: the one it replaces stays in the history.
  */
-export function History({ store, t, lang, sync, onClose, onStartAgain, saveLayout }: Props) {
+export function History(props: Props) {
+  const { store, t, lang, sync, onClose, onStartAgain, saveLayout, onBuild } = props;
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [moreChanges, setMoreChanges] = useState(false);
   const [layouts, setLayouts] = useState<Saved[]>([]);
@@ -248,6 +251,11 @@ export function History({ store, t, lang, sync, onClose, onStartAgain, saveLayou
         )}
         {changes && part === "layouts" && (
           <>
+            {onBuild && (
+              <div class="panel-buttons">
+                <Button onClick={onBuild}>{t.editTables}</Button>
+              </div>
+            )}
             <ul class="changes">
               {layouts.map((saved, i) => {
                 const previous = layouts[i + 1] ?? older;

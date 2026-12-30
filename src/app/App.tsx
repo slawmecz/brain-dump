@@ -18,6 +18,7 @@ import { STRINGS, type Strings } from "./i18n";
 import { setLook } from "./look";
 import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
+import { Tables } from "./Tables";
 import { Button } from "./ui";
 import { DaysView } from "./views/DaysView";
 import { ItemsView } from "./views/ItemsView";
@@ -45,7 +46,7 @@ function Notebook({ store }: { store: Store }) {
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
-  // Build mode of a notebook of projects; this device's only, never saved.
+  // Changing the tables or the projects by hand; this device's only, never saved.
   const [building, setBuilding] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
   /** Choosing again what the notebook starts with, while it is still empty. */
@@ -196,12 +197,16 @@ function Notebook({ store }: { store: Store }) {
             >
               {t.history}
             </Button>
-            {store.user.ai && (
+            {store.user.ai ? (
               <Button
                 pressed={panel === "assistant"}
                 onClick={() => setPanel(panel === "assistant" ? null : "assistant")}
               >
                 {t.assistant}
+              </Button>
+            ) : (
+              <Button pressed={building} onClick={() => setBuilding(!building)}>
+                {t.editTablesShort}
               </Button>
             )}
           </span>
@@ -237,6 +242,16 @@ function Notebook({ store }: { store: Store }) {
                 onDone={() => setBuilding(false)}
               />
             </Safe>
+          ) : building ? (
+            <Tables
+              key={page.id}
+              page={page}
+              store={store}
+              t={t}
+              saveLayout={(next) => syncer.saveLayout(next)}
+              open={(id) => (location.hash = encodeURIComponent(id))}
+              onDone={() => setBuilding(false)}
+            />
           ) : (
             <SafePage
               key={page.id}
@@ -277,6 +292,14 @@ function Notebook({ store }: { store: Store }) {
             onClose={() => setPanel(null)}
             onStartAgain={startAgain}
             saveLayout={(next) => syncer.saveLayout(next)}
+            onBuild={
+              Modern
+                ? undefined
+                : () => {
+                    setPanel(null);
+                    setBuilding(true);
+                  }
+            }
           />
         )}
       </div>

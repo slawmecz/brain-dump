@@ -45,6 +45,7 @@ const WORDS = {
     hideColumn: (c: string, p: string) => `Ukryto kolumnę ${c} w zakładce ${p}`,
     renameColumn: (a: string, b: string, p: string) =>
       `Zmieniono nazwę kolumny ${a} na ${b} w zakładce ${p}`,
+    moveColumns: (p: string) => `Zmieniono kolejność kolumn w zakładce ${p}`,
     changePage: (p: string) => `Zmieniono ustawienia zakładki ${p}`,
     showPage: (p: string) => `Pokazano znowu zakładkę ${p}`,
     addSection: (s: string, p: string) => `Dodano sekcję ${s} w projekcie ${p}`,
@@ -71,6 +72,7 @@ const WORDS = {
     addColumn: (c: string, p: string) => `Added the column ${c} to ${p}`,
     hideColumn: (c: string, p: string) => `Hid the column ${c} in ${p}`,
     renameColumn: (a: string, b: string, p: string) => `Renamed the column ${a} to ${b} in ${p}`,
+    moveColumns: (p: string) => `Changed the order of the columns in ${p}`,
     changePage: (p: string) => `Changed the settings of ${p}`,
     showPage: (p: string) => `Showed the tab ${p} again`,
     addSection: (s: string, p: string) => `Added the section ${s} to ${p}`,
@@ -227,9 +229,13 @@ const stable = (value: unknown) =>
   );
 
 /** A page without what is named on its own: the title, column labels, new and hidden columns. */
+/** What a tab is set to, leaving out its name, the names of its columns and their order. */
 function settings(page: Page, kept: Set<string>): string {
   const keep = (fields: Field[] | undefined) =>
-    fields?.filter((f) => kept.has(f.id)).map((f) => ({ ...f, label: "" }));
+    fields
+      ?.filter((f) => kept.has(f.id))
+      .map((f) => ({ ...f, label: "" }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return stable({
     ...page,
     title: "",
@@ -338,6 +344,8 @@ export function layoutChanges(before: Layout | null, after: Layout, lang: Lang):
     for (const field of columns(page)) {
       if (gone(page.id, field.id)) out.push(w.hideColumn(named(field), where));
     }
+    const columnOrder = (p: Page) => columns(p).flatMap((f) => (kept.has(f.id) ? [f.id] : []));
+    if (columnOrder(page).join() !== columnOrder(next).join()) out.push(w.moveColumns(where));
     if (settings(page, kept) !== settings(next, kept)) out.push(w.changePage(where));
   }
   for (const page of after.pages) {
