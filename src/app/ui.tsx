@@ -2,6 +2,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Field, Summary } from "../core/layout";
+import { listKey } from "../core/lists";
 import { withLinks } from "../core/project";
 import { normalizeTime, uncounted } from "../core/values";
 
@@ -131,13 +132,15 @@ interface CellProps {
   /** How the notebook reads numbers (see numbersOf). */
   numbers: Lang;
   multiline?: boolean;
+  /** Bullet points: "- " starts one and Enter the next (see core/lists.ts). Not in tables. */
+  lists?: boolean;
   onFocus?: () => void;
   /** Shown while the cell is empty, such as what to write in it. */
   placeholder?: string;
 }
 
 export function CellInput(props: CellProps) {
-  const { value, onChange, type, label, numbers, multiline, onFocus, placeholder } = props;
+  const { value, onChange, type, label, numbers, multiline, lists, onFocus, placeholder } = props;
   const numeric = type === "number" || type === "time";
   // Shown in red, so that a typo is not quietly left out of a total.
   const wrong = numeric && uncounted(type, value, numbers);
@@ -176,6 +179,21 @@ export function CellInput(props: CellProps) {
         rows={1}
         cols={1}
         ref={grow}
+        onBeforeInput={(e) => {
+          const box = e.currentTarget;
+          const edit = lists && listKey(e, box.value, box.selectionStart, box.selectionEnd);
+          if (!edit) return;
+          e.preventDefault();
+          // Typed through the browser, so that Ctrl+Z takes it back like any typing.
+          box.setSelectionRange(edit.from, edit.to);
+          if (!document.execCommand("insertText", false, edit.text)) {
+            box.setRangeText(edit.text);
+            grow(box);
+            input(box.value);
+          }
+          const cursor = edit.from + edit.text.length;
+          box.setSelectionRange(cursor, cursor);
+        }}
         onInput={(e) => {
           grow(e.currentTarget);
           input(e.currentTarget.value);

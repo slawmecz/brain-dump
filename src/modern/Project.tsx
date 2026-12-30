@@ -353,6 +353,7 @@ export function Boxes({ page, fields, day, store, numbers, label, hints }: Boxes
               label={label(field)}
               numbers={numbers}
               multiline={field.type === "text"}
+              lists
               placeholder={hints && !field.unit ? field.label : undefined}
             />
           )}
@@ -509,6 +510,7 @@ function EntryEditor(props: EntryProps) {
           label={t.entryText}
           numbers={numbers}
           multiline
+          lists
         />
       ) : text ? (
         <p

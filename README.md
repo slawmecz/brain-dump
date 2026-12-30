@@ -14,7 +14,7 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
 - Notebooks of projects: a desk with the week's hours, one to-do list and today's line of every
   project, and a tab per project with a journal, whose day holds a line or pages, and sections
   such as findings, literature and ideas. A project starts from a template (research, sport,
-  blank) or one saved from a project.
+  blank) or one saved from a project. Days and entries take bullet points: "- " starts one.
 - Hours from Clockify: with the account's own API key, a project can take its journal's hours
   from a Clockify project. The server reads them at most every five minutes while the app is
   open (a free Clockify workspace allows 30 requests an hour) and writes only the days that

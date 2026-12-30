@@ -456,6 +456,43 @@ test("a day holds paragraphs, and a long day stays ten lines high until it is ty
   expect(open).toBeGreaterThanOrEqual(full - 2);
 });
 
+test("a day and an entry take bullet points: a dash starts them, Enter goes on, an empty one ends them, Ctrl+Z takes one back", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const today = dayBox(page, "Notatka");
+  await today.click();
+  await page.keyboard.type("Plan:");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- czytać");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("liczyć");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Koniec");
+  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- ");
+  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n• ");
+  await page.keyboard.press("Control+z");
+  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n-");
+
+  // A browser that cannot type for the page still makes them.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+  });
+  await box(page, "Nowy wpis: Literatura").click();
+  await page.keyboard.type("Przegląd");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. Kerbl 2023");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Mip-Splatting");
+  const text = section(page, "Literatura").getByRole("textbox", { name: "Treść" });
+  await expect(text).toHaveValue("1. Kerbl 2023\n2. Mip-Splatting");
+});
+
 test("Start again leaves the menu once a journal holds a note", async ({ page, baseURL }) => {
   await projectsNotebook(page, baseURL!);
   await openProject(page, "Badania");
