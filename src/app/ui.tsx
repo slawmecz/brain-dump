@@ -137,10 +137,13 @@ interface CellProps {
   onFocus?: () => void;
   /** Shown while the cell is empty, such as what to write in it. */
   placeholder?: string;
+  /** Words may follow a number, as in "8 slow": a phone then shows its whole keyboard. */
+  words?: boolean;
 }
 
 export function CellInput(props: CellProps) {
-  const { value, onChange, type, label, numbers, multiline, lists, onFocus, placeholder } = props;
+  const { value, onChange, type, label, numbers, multiline, lists, onFocus, placeholder, words } =
+    props;
   const numeric = type === "number" || type === "time";
   // Shown in red, so that a typo is not quietly left out of a total.
   const wrong = numeric && uncounted(type, value, numbers);
@@ -205,7 +208,7 @@ export function CellInput(props: CellProps) {
     <input
       {...common}
       size={1}
-      inputMode={numeric ? "decimal" : undefined}
+      inputMode={numeric && !words ? "decimal" : undefined}
       autoComplete="off"
       onInput={(e) => input(e.currentTarget.value)}
     />

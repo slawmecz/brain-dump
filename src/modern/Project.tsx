@@ -466,6 +466,7 @@ function Box({ page, field, day, store, numbers, label, hints }: BoxProps) {
           numbers={numbers}
           multiline={field.type === "text"}
           lists
+          words
           placeholder={hints && !field.unit ? field.label : undefined}
         />
       )}

@@ -141,6 +141,8 @@ test("amounts after a comma add up, and digits the app cannot read show in red",
   await openTab(page, "Budżet");
   const roman = isMobile ? "XI" : "V";
   const field = page.getByRole("textbox", { name: `Zakupy ${roman} Wyd.`, exact: true });
+  // Only amounts go here: a phone shows the keyboard of digits.
+  await expect(field).toHaveAttribute("inputmode", "decimal");
   const column = await field.evaluate((el) => el.closest("td")!.cellIndex);
   const total = page.locator("tfoot tr.summary > *").nth(column);
 

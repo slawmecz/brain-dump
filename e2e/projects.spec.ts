@@ -41,6 +41,8 @@ test("a journal adds up the month, reads words after a number and marks what it 
   await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
   await projectsNotebook(page, baseURL!, "Sport");
   await openProject(page, "Sport");
+  // Words follow the numbers here, so a phone shows its whole keyboard, not the digits alone.
+  await expect(box(page, "Bieg 20.11.2026")).not.toHaveAttribute("inputmode");
   const sent = sentToServer(page, "7 km easy");
   await box(page, "Bieg 20.11.2026").fill("7 km easy");
   await sent;
