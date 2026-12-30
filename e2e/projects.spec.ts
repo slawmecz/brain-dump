@@ -581,3 +581,46 @@ test("switching to English leaves every number of a notebook of projects as it w
   await page.reload();
   expect(await shown()).toEqual(numbers);
 });
+
+/** Gives a project a first day, as the admin tool does through the server, and opens it again. */
+async function startsOn(page: Page, title: string, starts: string) {
+  await page.evaluate(
+    async ({ title, starts }) => {
+      const post = (url: string, body: unknown) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-account": "1" },
+          body: JSON.stringify(body),
+        }).then((res) => res.json());
+      const { layout } = await post("/api/sync", { cursor: 0, layoutVersion: 0, cells: [] });
+      const pages = layout.data.pages.map((p: { title: string }) =>
+        p.title === title ? { ...p, starts } : p,
+      );
+      await post("/api/layout", { base: layout.version, layout: { ...layout.data, pages } });
+    },
+    { title, starts },
+  );
+  await page.reload();
+}
+
+test("a project that starts later shows its first day, not the empty days before it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 10, 0));
+  await projectsNotebook(page, baseURL!);
+  await startsOn(page, "Badania", "2027-01-01");
+  await openProject(page, "Badania");
+  await expect(section(page, "Dziennik")).toContainText("Zaczyna się 1 sty 2027.");
+  await expect(dayBox(page, "Godziny", new Date(2026, 11, 30))).toHaveCount(0);
+  await tabLink(page, "Biurko").click();
+  await expect(box(page, "Badania: Godziny")).toHaveCount(0);
+
+  await page.clock.setFixedTime(new Date(2027, 0, 1, 10, 0));
+  await page.reload();
+  await expect(box(page, "Badania: Godziny")).toBeVisible();
+  await openProject(page, "Badania");
+  await expect(dayBox(page, "Godziny", new Date(2027, 0, 1))).toBeVisible();
+  await expect(dayBox(page, "Godziny", new Date(2026, 11, 31))).toHaveCount(0);
+  await expect(section(page, "Dziennik")).not.toContainText("Zaczyna się");
+});

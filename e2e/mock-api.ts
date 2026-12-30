@@ -86,6 +86,8 @@ class Account {
       for (let ago = 0; ago < 35; ago++) {
         const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago);
         const day = dayKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
+        // Nothing before the first day of a project that starts later.
+        if (page.starts && day < page.starts) continue;
         const minutes = CLOCKIFY_MINUTES[page.clockify]?.[ago] ?? 0;
         const clock = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
         const value = minutes ? clock : "";

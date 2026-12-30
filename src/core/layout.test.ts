@@ -227,6 +227,15 @@ describe("notebooks of projects", () => {
     expect(appFor(starterLayout("pl"))).toBe(1);
   });
 
+  it("take a project's first day only as a real day, which needs the fifth app", () => {
+    const from = (starts: string) => ({ ...projects, pages: [desk, { ...thesis, starts }] });
+    expect(errorsOf(from("2027-01-01"))).toEqual([]);
+    expect(appFor(from("2027-01-01"))).toBe(5);
+    for (const day of ["2027-02-29", "2027-13-01", "2027-01-00", "1.1.2027", "2027-1-1", ""]) {
+      expect(errorsOf(from(day))).not.toEqual([]);
+    }
+  });
+
   it("keep tables and projects apart, with the desk first", () => {
     const table = starterLayout("en").pages[0];
     const notebook = (...pages: unknown[]) => errorsOf({ ...projects, pages });

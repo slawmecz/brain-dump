@@ -74,6 +74,29 @@ describe("a project's notes", () => {
     );
   });
 
+  it("leaves out the empty days before the first day, but not days that hold something", () => {
+    const sheet = new Sheet();
+    sheet.set("thesis", "2026-12-23", "text", "read two papers");
+    sheet.set("thesis", "2027-01-02", "hours", "2");
+    const columns = ["hours", "text"];
+
+    expect(journalDays(sheet, "thesis", columns, today, "2027-01-01")).toEqual({
+      later: ["2027-01-02"],
+      recent: [],
+      older: ["2026-12-23"],
+    });
+    const newYear = { year: 2027, month: 1, day: 1 };
+    expect(journalDays(sheet, "thesis", columns, newYear, "2027-01-01")).toEqual({
+      later: ["2027-01-02"],
+      recent: ["2027-01-01"],
+      older: ["2026-12-23"],
+    });
+    // A first day more than a week back changes nothing.
+    expect(journalDays(sheet, "thesis", columns, today, "2026-12-01")).toEqual(
+      journalDays(sheet, "thesis", columns, today),
+    );
+  });
+
   it("adds up a week or a month of a column, or averages it, reading numbers as tables do", () => {
     const sheet = new Sheet();
     sheet.set("sport", "2026-12-28", "run", "5K slow pace");

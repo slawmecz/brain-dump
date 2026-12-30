@@ -96,12 +96,12 @@ export const clock = (minutes: number) =>
 const CLOCK = /^\d+:\d{2}$/;
 
 /** Each shown project that takes its hours from Clockify, with the Clockify project. */
-export function linked(layout: Layout): { page: string; clockify: string }[] {
+export function linked(layout: Layout): { page: string; clockify: string; starts: string }[] {
   return layout.pages.flatMap((page) => {
     if (page.kind !== "project" || page.hidden || !page.clockify) return [];
     const journal = page.sections.find((s) => s.kind === "journal" && !s.hidden);
     return journal?.fields?.some((f) => f.id === HOURS && f.type === "number")
-      ? [{ page: page.id, clockify: page.clockify }]
+      ? [{ page: page.id, clockify: page.clockify, starts: page.starts ?? "" }]
       : [];
   });
 }
@@ -346,8 +346,9 @@ export async function readHours(
     .all<{ page: string; row: string; value: string }>();
   const now = new Map(results.map((c) => [`${c.page}\u001f${c.row}`, c.value]));
   const cells: Cell[] = [];
-  for (const { page, clockify } of links) {
-    for (let day = first; day <= today; day = after(day, 1)) {
+  for (const { page, clockify, starts } of links) {
+    // Nothing before the first day of a project that starts later.
+    for (let day = starts > first ? starts : first; day <= today; day = after(day, 1)) {
       const worked = minutes.get(clockify)?.get(day) ?? 0;
       const was = now.get(`${page}\u001f${day}`) ?? "";
       // A day with nothing in Clockify loses only hours Clockify wrote: typed ones stay.

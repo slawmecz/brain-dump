@@ -273,39 +273,11 @@ export function builtInTemplates(lang: Lang): Template[] {
       id: "research",
       title: t("Badania", "Research"),
       sections: [
-        { title: t("Dziennik", "Journal"), kind: "journal", fields: [hours, note] },
-        {
-          title: t("Wyniki", "Findings"),
-          kind: "notes",
-          hint: t(
-            "Wynik: tytuł, potem co i dlaczego, z linkiem do przebiegu",
-            "A finding: a title, then what and why, with a link to the run",
-          ),
-        },
-        {
-          title: t("Literatura", "Literature"),
-          kind: "notes",
-          hint: t(
-            "Jeden wpis na artykuł: tytuł, link, rok i trzy zdania o tym, co robi",
-            "One entry per paper: its title, the link, the year, three lines on what it does",
-          ),
-        },
-        {
-          title: t("Zrozumienie", "Understanding"),
-          kind: "notes",
-          hint: t(
-            "Pytanie, potem odpowiedź własnymi słowami",
-            "A question, then the answer in your own words",
-          ),
-        },
-        {
-          title: t("Pomysły", "Ideas"),
-          kind: "notes",
-          hint: t(
-            "Pomysł do sprawdzenia: co i dlaczego może zadziałać",
-            "An idea to try: what, and why it might work",
-          ),
-        },
+        { title: t("Dziennik", "Daily log"), kind: "journal", fields: [hours, note] },
+        { title: t("Wyniki", "Findings"), kind: "notes" },
+        { title: t("Literatura", "Literature"), kind: "notes" },
+        { title: t("Zrozumienie", "Understanding"), kind: "notes" },
+        { title: t("Pomysły", "Ideas"), kind: "notes" },
       ],
     },
     {
@@ -321,21 +293,14 @@ export function builtInTemplates(lang: Lang): Template[] {
             { id: "weight", label: t("Waga", "Weight"), type: "number", unit: "kg", total: "avg" },
           ],
         },
-        {
-          title: t("Rekordy", "Records"),
-          kind: "notes",
-          hint: t(
-            "Rekord albo pomiar, na przykład „Wyciskanie 80 kg” albo „Biceps 38 cm”",
-            "A record or a measure, such as “Bench press 80 kg” or “Biceps 38 cm”",
-          ),
-        },
+        { title: t("Rekordy", "Records"), kind: "notes" },
       ],
     },
     {
       id: "blank",
       title: t("Projekt", "Project"),
       sections: [
-        { title: t("Dziennik", "Journal"), kind: "journal", fields: [hours, note] },
+        { title: t("Dziennik", "Daily log"), kind: "journal", fields: [hours, note] },
         { title: t("Notatki", "Notes"), kind: "notes" },
       ],
     },

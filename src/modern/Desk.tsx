@@ -268,7 +268,8 @@ function Tasks({ page, store, lang, numbers, today, t }: Parts) {
 function TodayLines({ store, numbers, today, t }: Parts) {
   const day = dayKey(today.year, today.month, today.day);
   const lines = store.layout!.pages.flatMap((page) => {
-    if (page.kind !== "project" || page.hidden) return [];
+    // A project that starts later has no line before its first day.
+    if (page.kind !== "project" || page.hidden || (page.starts ?? "") > day) return [];
     const journal = page.sections.find((s) => s.kind === "journal" && !s.hidden);
     return journal ? [{ page, journal }] : [];
   });

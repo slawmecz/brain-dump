@@ -203,14 +203,20 @@ function Pieces({ items }: { items: ComponentChild[] }) {
   );
 }
 
+/** "1 Jan 2027": a day as the lines are dated, written as the app writes dates. */
+function dayText(day: string, lang: Lang, thisYear: number) {
+  const [year, month, date] = day.split("-").map(Number);
+  return shortDate(new Date(year, month - 1, date).getTime(), lang, thisYear);
+}
+
 /** A line a day: every day of the last two weeks, and older days with something written. */
 function Journal(props: SectionProps) {
-  const { page, section, store, numbers, today, t, all } = props;
+  const { page, section, store, lang, numbers, today, t, all } = props;
   const fields = section.fields ?? [];
   // The app loads this year, the one before and the next one when it starts.
   const [oldest, setOldest] = useState(today.year - 1);
   const ids = fields.map((f) => f.id);
-  const { later, recent, older } = journalDays(store.sheet, page.id, ids, today);
+  const { later, recent, older } = journalDays(store.sheet, page.id, ids, today, page.starts);
   const days = [...later, ...recent, ...(all ? older : older.slice(0, OLDER_DAYS_ON_PAGE))];
   const made = madeOn(props);
   const columns = [
@@ -229,10 +235,13 @@ function Journal(props: SectionProps) {
       {!all && (
         <h2>
           <a href={address(page, section)}>{section.title}</a>{" "}
-          <span>{monthLine(props, days[0].slice(0, 7), true)}</span>
+          {days.length > 0 && <span>{monthLine(props, days[0].slice(0, 7), true)}</span>}
         </h2>
       )}
-      {fields.length > 1 && (
+      {page.starts && !days.length && (
+        <p class="hint">{t.startsOn(dayText(page.starts, lang, today.year))}</p>
+      )}
+      {fields.length > 1 && days.length > 0 && (
         <div class="day labels" aria-hidden="true">
           <span />
           {fields.map((f) => (

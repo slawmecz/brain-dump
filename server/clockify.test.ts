@@ -248,6 +248,18 @@ describe("hours from Clockify", () => {
     expect(hoursIn(reply.cells)).toEqual({ "thesis 2026-11-01": "7", "thesis 2027-01-05": "1:00" });
   });
 
+  it("writes no hours before the first day of a project that starts later", async () => {
+    const linked = notebook({ thesis: "p1" });
+    const pages = linked.pages.map((p) => (p.id === "thesis" ? { ...p, starts: "2027-01-05" } : p));
+    const { fake, browser, sync } = await setup({ ...linked, pages });
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T09:30:00Z" },
+      { projectId: "p1", start: "2027-01-04T08:00:00Z", end: "2027-01-04T10:00:00Z" },
+    ];
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-05": "1:30" });
+  });
+
   it("keeps hours typed by hand on days with nothing in Clockify", async () => {
     const { t, fake, browser, user, sync } = await setup();
     const typed = (row: string, value: string) => ({
