@@ -216,6 +216,7 @@ function dayText(day: string, lang: Lang, thisYear: number) {
 function Journal(props: SectionProps) {
   const { page, section, store, lang, numbers, today, t, all } = props;
   const fields = section.fields ?? [];
+  const sport = fields.some((f) => f.id === TRAINING);
   // The app loads this year, the one before and the next one when it starts.
   const [oldest, setOldest] = useState(today.year - 1);
   const ids = fields.map((f) => f.id);
@@ -244,14 +245,24 @@ function Journal(props: SectionProps) {
       {page.starts && !days.length && (
         <p class="hint">{t.startsOn(dayText(page.starts, lang, today.year))}</p>
       )}
-      {fields.length > 1 && days.length > 0 && (
-        <div class="day labels" aria-hidden="true">
-          <span />
-          {fields.map((f) => (
-            <span key={f.id}>{f.label}</span>
-          ))}
-        </div>
-      )}
+      {fields.length > 1 &&
+        days.length > 0 &&
+        (sport ? (
+          <p class="legend" aria-hidden="true">
+            {fields.map((f, i) => (
+              <span key={f.id} class={`kind-${i}`}>
+                {f.label}
+              </span>
+            ))}
+          </p>
+        ) : (
+          <div class="day labels" aria-hidden="true">
+            <span />
+            {fields.map((f) => (
+              <span key={f.id}>{f.label}</span>
+            ))}
+          </div>
+        ))}
       {days.map((day, i) => {
         // On the whole page the heading above holds the first month.
         const heading = day.slice(0, 7) !== month && (all || i > 0);
@@ -300,112 +311,211 @@ interface DayProps extends SectionProps {
 const typedIn = (node: EventTarget | null) =>
   node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
 
-/** How a day's line looks (see DayLine). */
+// Whether a mouse button or a finger is down. A line the cursor leaves changes only after the
+// click or the tap: getting shorter before, it would move what is being clicked away.
+let pressed = false;
+addEventListener("pointerdown", () => (pressed = true), true);
+addEventListener("pointerup", () => (pressed = false), true);
+addEventListener("pointercancel", () => (pressed = false), true);
+
+/** A day of the journal: the date and a box for each column, or a day of Sport (SportDay). */
+function DayLine(props: DayProps) {
+  const { page, section, store, lang, numbers, day, first, made } = props;
+  const fields = section.fields ?? [];
+  if (fields.some((f) => f.id === TRAINING)) return <SportDay {...props} />;
+  const [year, month, date] = day.split("-").map(Number);
+  return (
+    <div class={`day${first ? " first" : ""}`}>
+      <span class="date">
+        {WEEKDAYS[lang][new Date(year, month - 1, date).getDay()]} {date}
+      </span>
+      {fields.map((field) => (
+        <Box
+          key={field.id}
+          page={page}
+          field={field}
+          day={day}
+          store={store}
+          numbers={numbers}
+          label={(f) => `${f.label} ${date}.${month}.${year}`}
+          hints={first}
+        />
+      ))}
+      <MadeThatDay page={page} made={made} />
+    </div>
+  );
+}
+
+/** How a day of Sport looks (see SportDay). */
 interface Look {
   rest: boolean;
   /** Whether it has the Rest button. */
   offer: boolean;
-  /** On a day of rest, the columns that have a box: those that hold something. */
+  /** The columns that have a box: those that hold something, and those just added. */
   shown: string[];
 }
 
 /**
- * A day of the journal. In the Sport template's, a day with no training written has a Rest
- * button, and a day of rest is a short line of its own colour: the date, Rest, and only the
- * boxes that hold something.
+ * A day of the Sport template's journal, as short as the day was: the date and only the boxes
+ * that hold something, each column in a colour of its own. Buttons add the others: one for each
+ * on today's line, behind "+" on the other days. A day with no training written has a Rest
+ * button, and a day of rest is a short line of its own colour.
  */
-function DayLine({ page, section, store, lang, numbers, day, first, made, t }: DayProps) {
+function SportDay({ page, section, store, lang, numbers, day, first, made, t }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
+  const dateText = `${date}.${month}.${year}`;
   const fields = section.fields ?? [];
   const value = (field: string) => store.sheet.get(page.id, day, field);
+  // Columns added by a click: shown while empty, until the cursor leaves the line.
+  const [added, setAdded] = useState<string[]>([]);
+  // After "+": the buttons that add a column, in its place.
+  const [choosing, setChoosing] = useState(false);
+  const line = useRef<HTMLDivElement>(null);
+  // Where the cursor goes once the line is drawn again: a column's box, or "+" for the first
+  // button that adds one.
+  const next = useRef("");
   const lookNow = (): Look => {
-    const sport = fields.some((f) => f.id === TRAINING);
-    const rest = sport && dayOff(value(TRAINING));
+    const rest = dayOff(value(TRAINING));
     return {
       rest,
-      offer: sport && !rest && !trainingWritten(fields, value),
-      shown: rest ? fields.filter((f) => value(f.id) !== "").map((f) => f.id) : [],
+      offer: !rest && !trainingWritten(fields, value),
+      shown: fields.filter((f) => value(f.id) !== "" || added.includes(f.id)).map((f) => f.id),
     };
   };
   // While the cursor is in the line, the line keeps the look it had when the cursor came, so no
-  // box comes or goes under the cursor: "rest" typed by hand shortens the line once the cursor
-  // leaves it. Null while the cursor is elsewhere.
+  // box comes or goes under the cursor: a box typed empty stays, and "rest" typed by hand
+  // shortens the line once the cursor leaves it. Null while the cursor is elsewhere.
   const [held, setHeld] = useState<Look | null>(null);
   const { rest, offer, shown } = held ?? lookNow();
+  const missing = fields.filter((f) => !shown.includes(f.id) && !(rest && f.id === TRAINING));
+
+  useEffect(() => {
+    if (!next.current) return;
+    const target =
+      next.current === "+"
+        ? line.current?.querySelector<HTMLElement>(".add-field")
+        : line.current?.querySelector<HTMLElement>(
+            `[data-field="${CSS.escape(next.current)}"] .cell`,
+          );
+    next.current = "";
+    target?.focus();
+  });
+
   const mark = (training: string) => {
     store.set(page.id, day, TRAINING, training);
     setHeld(null);
   };
-  const restLabel = `${t.rest} ${date}.${month}.${year}`;
-  const box = (field: JournalField) => (
-    <Box
-      key={field.id}
-      page={page}
-      field={field}
-      day={day}
-      store={store}
-      numbers={numbers}
-      label={(f) => `${f.label} ${date}.${month}.${year}`}
-      hints={first}
-    />
-  );
+  const leave = () => {
+    if (line.current?.contains(document.activeElement)) return;
+    setHeld(null);
+    setAdded([]);
+    setChoosing(false);
+  };
+  const add = (field: string) => {
+    next.current = field;
+    setAdded((ids) => [...ids, field]);
+    setHeld((look) => look && { ...look, shown: [...look.shown, field] });
+    setChoosing(false);
+  };
+  const restLabel = `${t.rest} ${dateText}`;
   return (
     <div
-      class={`day${first ? " first" : ""}${rest ? " rest" : ""}`}
+      ref={line}
+      class={`day sport${first ? " first" : ""}${rest ? " rest" : ""}`}
       onFocusIn={(e) => {
         if (held === null && typedIn(e.target)) setHeld(lookNow());
       }}
       onFocusOut={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(null);
+        // Not while the cursor goes to a box or to the buttons just put out.
+        if (next.current || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        if (pressed) addEventListener("pointerup", () => setTimeout(leave), { once: true });
+        else setTimeout(leave);
       }}
     >
       <span class="date">
         {WEEKDAYS[lang][new Date(year, month - 1, date).getDay()]} {date}
       </span>
-      {fields.map((field) => {
-        if (rest && field.id === TRAINING) {
-          return (
+      {rest && (
+        <button
+          type="button"
+          class="rest-day"
+          aria-pressed="true"
+          aria-label={restLabel}
+          onClick={() => mark("")}
+        >
+          {t.rest}
+        </button>
+      )}
+      {fields.map(
+        (field, i) =>
+          shown.includes(field.id) &&
+          !(rest && field.id === TRAINING) && (
+            <Box
+              key={field.id}
+              page={page}
+              field={field}
+              day={day}
+              store={store}
+              numbers={numbers}
+              label={(f) => `${f.label} ${dateText}`}
+              hints
+              kind={i}
+            />
+          ),
+      )}
+      {offer && (
+        <button
+          type="button"
+          class="rest-day"
+          aria-pressed="false"
+          aria-label={restLabel}
+          onClick={() => mark(t.rest)}
+        >
+          {t.rest}
+        </button>
+      )}
+      {missing.length > 0 &&
+        (first || choosing ? (
+          missing.map((field) => (
             <button
               key={field.id}
               type="button"
-              class="rest-day"
-              aria-pressed="true"
-              aria-label={restLabel}
-              onClick={() => mark("")}
+              class={`add-field kind-${fields.indexOf(field)}`}
+              aria-label={t.addField(field.label, dateText)}
+              onClick={() => add(field.id)}
             >
-              {t.rest}
+              + {field.label}
             </button>
-          );
-        }
-        if (rest && !shown.includes(field.id)) return <span key={field.id} class="gap" />;
-        if (field.id !== TRAINING) return box(field);
-        return (
-          <span key={field.id} class="training">
-            {offer && (
-              <button
-                type="button"
-                class="rest-day"
-                aria-pressed="false"
-                aria-label={restLabel}
-                onClick={() => mark(t.rest)}
-              >
-                {t.rest}
-              </button>
-            )}
-            {box(field)}
-          </span>
-        );
-      })}
-      {made && (
-        <p class="made">
-          {made.map(({ section: where, title, row }) => (
-            <a key={row} href={address(page, where)}>
-              {title}
-            </a>
-          ))}
-        </p>
-      )}
+          ))
+        ) : (
+          <button
+            type="button"
+            class="add"
+            aria-label={t.addTo(dateText)}
+            onClick={() => {
+              next.current = "+";
+              setChoosing(true);
+            }}
+          >
+            +
+          </button>
+        ))}
+      <MadeThatDay page={page} made={made} />
     </div>
+  );
+}
+
+/** Under a day, the entries made that day. */
+function MadeThatDay({ page, made }: { page: Project; made: Made[] | undefined }) {
+  if (!made) return null;
+  return (
+    <p class="made">
+      {made.map(({ section, title, row }) => (
+        <a key={row} href={address(page, section)}>
+          {title}
+        </a>
+      ))}
+    </p>
   );
 }
 
@@ -423,6 +533,8 @@ interface BoxesProps {
 
 interface BoxProps extends Omit<BoxesProps, "fields"> {
   field: JournalField;
+  /** The colour of its column, in the Sport template's journal. */
+  kind?: number;
 }
 
 /** A journal's boxes for one day, as on the project's page and on the desk. */
@@ -440,9 +552,12 @@ export function Boxes({ fields, ...props }: BoxesProps) {
  * The box of one column for one day. Hours that come from Clockify are shown, not typed: the
  * next reading would write over them.
  */
-function Box({ page, field, day, store, numbers, label, hints }: BoxProps) {
+function Box({ page, field, day, store, numbers, label, hints, kind }: BoxProps) {
   return (
-    <span class={`box ${field.type}`}>
+    <span
+      class={`box ${field.type}${kind === undefined ? "" : ` kind-${kind}`}`}
+      data-field={field.id}
+    >
       {page.clockify && field.id === HOURS && field.type === "number" ? (
         <input
           class="cell number from-clockify"

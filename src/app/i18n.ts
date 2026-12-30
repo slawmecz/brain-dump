@@ -242,6 +242,8 @@ const pl = {
   lastWeek: "Zeszły tydzień",
   trainingDays: (n: number) => `${n} ${n === 1 ? "dzień" : "dni"} treningu`,
   rest: "Odpoczynek",
+  addTo: (date: string) => `Dodaj do dnia ${date}`,
+  addField: (label: string, date: string) => `Dodaj: ${label} ${date}`,
   editStructure: "Zmień układ",
   buildingText: "Zmieniasz układ: nazwy, kolejność i to, co widać. Notatki piszesz po „Gotowe”.",
   done: "Gotowe",
@@ -547,6 +549,8 @@ const en: typeof pl = {
   lastWeek: "Last week",
   trainingDays: (n: number) => `${n} training ${n === 1 ? "day" : "days"}`,
   rest: "Rest",
+  addTo: (date: string) => `Add to ${date}`,
+  addField: (label: string, date: string) => `Add: ${label} ${date}`,
   editStructure: "Edit structure",
   buildingText:
     "You are changing names, order and what is shown. Notes are typed again after “Done”.",

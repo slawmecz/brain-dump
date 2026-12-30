@@ -1,13 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
 import { dayKey } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
-import { openNewProject, projectsNotebook, saveCopy, sentToServer, tabLink } from "./helpers.ts";
+import {
+  fillSport,
+  openNewProject,
+  projectsNotebook,
+  saveCopy,
+  sentToServer,
+  sportBox,
+  tabLink,
+} from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
 
-/** A journal's box, named as the app names it: "Godziny 29.12.2026". */
-const dayBox = (page: Page, field: string, date = new Date()) =>
-  box(page, `${field} ${date.getDate()}.${date.getMonth() + 1}.${date.getFullYear()}`);
+/** A journal's box for a day, as the app names it: "Godziny 29.12.2026". */
+const dayName = (field: string, date = new Date()) =>
+  `${field} ${date.getDate()}.${date.getMonth() + 1}.${date.getFullYear()}`;
+
+const dayBox = (page: Page, field: string, date = new Date()) => box(page, dayName(field, date));
 
 const section = (page: Page, title: string) =>
   page.locator("section", {
@@ -42,18 +52,19 @@ test("a journal adds up the month, reads words after a number and marks what it 
   await projectsNotebook(page, baseURL!, "Sport");
   await openProject(page, "Sport");
   // Words follow the numbers here, so a phone shows its whole keyboard, not the digits alone.
-  await expect(box(page, "Bieg 20.11.2026")).not.toHaveAttribute("inputmode");
+  const november = await sportBox(page, "Bieg 20.11.2026");
+  await expect(november).not.toHaveAttribute("inputmode");
   const sent = sentToServer(page, "7 km easy");
-  await box(page, "Bieg 20.11.2026").fill("7 km easy");
+  await november.fill("7 km easy");
   await sent;
 
   await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
   await page.reload();
-  await box(page, "Bieg 29.12.2026").fill("5K slow pace");
-  await box(page, "Bieg 28.12.2026").fill("10");
-  await box(page, "Bieg 27.12.2026").fill("run 5K");
-  await box(page, "Waga 29.12.2026").fill("81,4");
-  await box(page, "Waga 28.12.2026").fill("82");
+  await fillSport(page, "Bieg 29.12.2026", "5K slow pace");
+  await fillSport(page, "Bieg 28.12.2026", "10");
+  await fillSport(page, "Bieg 27.12.2026", "run 5K");
+  await fillSport(page, "Waga 29.12.2026", "81,4");
+  await fillSport(page, "Waga 28.12.2026", "82");
 
   await expect(page.getByRole("heading", { level: 2, name: /^Dziennik/ })).toHaveText(
     "Dziennik Grudzień · 15 km · śr. 81,7 kg",
@@ -73,16 +84,16 @@ test("a line dated after today, as from a time zone ahead, shows above today's",
   await projectsNotebook(page, baseURL!, "Sport");
   await openProject(page, "Sport");
   const sent = sentToServer(page, "5 km");
-  await box(page, "Bieg 1.1.2027").fill("5 km");
+  await fillSport(page, "Bieg 1.1.2027", "5 km");
   await sent;
 
   // This computer is still in the old year.
   await page.clock.setFixedTime(new Date(2026, 11, 31, 20));
   await page.reload();
-  const days = section(page, "Dziennik").getByRole("textbox", { name: /^Bieg / });
-  await expect(days.first()).toHaveAccessibleName("Bieg 1.1.2027");
-  await expect(days.first()).toHaveValue("5 km");
-  await expect(days.nth(1)).toHaveAccessibleName("Bieg 31.12.2026");
+  const dates = section(page, "Dziennik").locator(".day .date");
+  await expect(dates.first()).toHaveText("pt 1");
+  await expect(box(page, "Bieg 1.1.2027")).toHaveValue("5 km");
+  await expect(dates.nth(1)).toHaveText("cz 31");
   await expect(section(page, "Dziennik").getByRole("heading", { level: 3 }).first()).toHaveText(
     /^Grudzień/,
   );
@@ -98,7 +109,7 @@ test("a Sport project sums up the weeks and months, the parts trained and the ne
   // Nothing written yet: no summary.
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Rekordy/]);
   const sent = sentToServer(page, "83");
-  await box(page, "Waga 20.11.2026").fill("83");
+  await fillSport(page, "Waga 20.11.2026", "83");
   await sent;
 
   await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
@@ -110,9 +121,9 @@ test("a Sport project sums up the weeks and months, the parts trained and the ne
     ["28", "plecy, biceps", "", "81,6"],
     ["29", "back and biceps, then a long stretch for the shoulders", "run 5K", "81,4"],
   ]) {
-    if (training) await box(page, `Trening ${day}.12.2026`).fill(training);
-    if (run) await box(page, `Bieg ${day}.12.2026`).fill(run);
-    if (weight) await box(page, `Waga ${day}.12.2026`).fill(weight);
+    if (training) await fillSport(page, `Trening ${day}.12.2026`, training);
+    if (run) await fillSport(page, `Bieg ${day}.12.2026`, run);
+    if (weight) await fillSport(page, `Waga ${day}.12.2026`, weight);
   }
   // Entries made in the same millisecond could come in any order.
   for (const [minute, title] of [
@@ -162,15 +173,14 @@ test("a day of rest is one click: a short line of its own colour, taken back by 
   const line = (day: number) => section(page, "Dziennik").locator(".day", { has: rest(day) });
 
   // A weight is no training, so that day can still be one of rest; a day of training can't.
-  await box(page, "Waga 28.12.2026").fill("80,8");
-  const legs = box(page, "Trening 27.12.2026");
+  await fillSport(page, "Waga 28.12.2026", "80,8");
+  const legs = await sportBox(page, "Trening 27.12.2026");
   await legs.fill("nogi");
   // Nothing moves while the cursor is in the line.
   await expect(rest(27)).toBeVisible();
   await legs.blur();
   await expect(rest(27)).toHaveCount(0);
 
-  const before = (await line(28).boundingBox())!;
   const sent = sentToServer(page, "Odpoczynek");
   await rest(28).click();
   await sent;
@@ -179,7 +189,6 @@ test("a day of rest is one click: a short line of its own colour, taken back by 
   await expect(line(28).getByRole("textbox")).toHaveCount(1);
   await expect(box(page, "Waga 28.12.2026")).toHaveValue("80,8");
   await expect(line(28)).toHaveCSS("background-color", "rgb(19, 42, 46)");
-  expect((await line(28).boundingBox())!.height).toBeLessThan(before.height);
   await expect(section(page, "Podsumowanie").locator(".line > p:first-child")).toHaveText([
     "Ten tydzień · 0 dni treningu · śr. 80,8 kg",
     "Zeszły tydzień · 1 dzień treningu",
@@ -187,7 +196,7 @@ test("a day of rest is one click: a short line of its own colour, taken back by 
   ]);
 
   // Typed by hand, rest shortens the line once the cursor leaves it, not while typing.
-  const typed = box(page, "Trening 26.12.2026");
+  const typed = await sportBox(page, "Trening 26.12.2026");
   await typed.pressSequentially("REST");
   await expect(typed).toBeFocused();
   await typed.pressSequentially(" day");
@@ -206,13 +215,85 @@ test("a day of rest is one click: a short line of its own colour, taken back by 
 
   await rest(28).click();
   await expect(rest(28)).toHaveAttribute("aria-pressed", "false");
-  await expect(box(page, "Trening 28.12.2026")).toHaveValue("");
-  await expect(box(page, "Bieg 28.12.2026")).toBeVisible();
+  await expect(box(page, "Trening 28.12.2026")).toHaveCount(0);
+  await expect(box(page, "Bieg 28.12.2026")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Dodaj do dnia 28.12.2026" })).toBeVisible();
   await expect(box(page, "Waga 28.12.2026")).toHaveValue("80,6");
 
   await page.reload();
   await expect(rest(26)).toHaveAttribute("aria-pressed", "true");
   await expect(rest(28)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a day of Sport shows only what it holds, each column in its colour, the rest a click away", async ({
+  page,
+  baseURL,
+  isMobile,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const journal = section(page, "Dziennik");
+  const today = journal.locator(".day").nth(0);
+  const yesterday = journal.locator(".day").nth(1);
+  const leave = () => page.getByRole("heading", { level: 1 }).click();
+
+  // Nothing written: no box at all. Today's line has a button for each column, the others "+".
+  await expect(journal.getByRole("textbox")).toHaveCount(0);
+  await expect(today.getByRole("button")).toHaveText([
+    "Odpoczynek",
+    "+ Trening",
+    "+ Bieg",
+    "+ Waga",
+  ]);
+  await expect(yesterday.getByRole("button")).toHaveText(["Odpoczynek", "+"]);
+
+  // A column added and written stays, in its own colour; a run is training, so Rest goes.
+  await page.getByRole("button", { name: "Dodaj: Bieg 29.12.2026" }).click();
+  const run = box(page, "Bieg 29.12.2026");
+  await expect(run).toBeFocused();
+  await run.fill("8 slow");
+  await leave();
+  await expect(today.getByRole("textbox")).toHaveCount(1);
+  await expect(run).toHaveCSS("color", "rgb(121, 192, 255)");
+  await expect(today.getByRole("button")).toHaveText(["+ Trening", "+ Waga"]);
+
+  // "+" puts out the buttons of a day, at the first tap even when the line above gets shorter
+  // as the cursor leaves it; a box added and left empty goes with the cursor.
+  await page.getByRole("button", { name: "Dodaj: Trening 29.12.2026" }).click();
+  await expect(box(page, "Trening 29.12.2026")).toBeFocused();
+  const more = page.getByRole("button", { name: "Dodaj do dnia 28.12.2026" });
+  await (isMobile ? more.tap() : more.click());
+  await expect(today.getByRole("textbox")).toHaveCount(1);
+  await expect(yesterday.getByRole("button")).toHaveText([
+    "Odpoczynek",
+    "+ Trening",
+    "+ Bieg",
+    "+ Waga",
+  ]);
+  await page.getByRole("button", { name: "Dodaj: Trening 28.12.2026" }).click();
+  const training = box(page, "Trening 28.12.2026");
+  await expect(training).toBeFocused();
+  await leave();
+  await expect(training).toHaveCount(0);
+  await expect(yesterday.getByRole("button")).toHaveText(["Odpoczynek", "+"]);
+
+  // One more column on a day that has one: the box comes after it, as the columns go.
+  await fillSport(page, "Trening 28.12.2026", "plecy, biceps");
+  await fillSport(page, "Waga 28.12.2026", "81,6");
+  await leave();
+  await expect(training).toHaveCSS("color", "rgb(255, 166, 87)");
+  const boxes = yesterday.getByRole("textbox");
+  await expect(boxes.nth(0)).toHaveAccessibleName("Trening 28.12.2026");
+  await expect(boxes.nth(0)).toHaveValue("plecy, biceps");
+  await expect(boxes.nth(1)).toHaveAccessibleName("Waga 28.12.2026");
+  await expect(boxes.nth(1)).toHaveValue("81,6");
+
+  // After a reload as written: the boxes that hold something, nothing empty.
+  await page.reload();
+  await expect(journal.getByRole("textbox")).toHaveCount(3);
+  await expect(run).toHaveValue("8 slow");
+  await expect(training).toHaveValue("plecy, biceps");
 });
 
 test("a new entry keeps the cursor, then goes to the top with its links and under today", async ({
@@ -396,8 +477,8 @@ test("a copy on disk has the tasks, the journal and each section as tables, word
   await box(page, "Nowe zadanie").press("Enter");
   await page.getByRole("button", { name: "Zrobione: Kupić nowe buty" }).click();
   await openProject(page, "Sport");
-  await dayBox(page, "Trening").fill("Plecy i biceps");
-  await dayBox(page, "Bieg").fill("5K slow pace");
+  await fillSport(page, dayName("Trening"), "Plecy i biceps");
+  await fillSport(page, dayName("Bieg"), "5K slow pace");
   const sent = sentToServer(page, "Wyciskanie 80 kg");
   await addEntry(page, "Rekordy", "Wyciskanie 80 kg");
   await sent;
@@ -529,7 +610,7 @@ test("a project kept as a template starts new projects with its shown sections",
     /^Dziennik/,
     /^Pomiary/,
   ]);
-  await expect(dayBox(page, "Trening")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Dodaj: ${dayName("Trening")}` })).toBeVisible();
 });
 
 test("a day holds paragraphs, and a long day stays ten lines high until it is typed in", async ({
@@ -621,8 +702,8 @@ test("switching to English leaves every number of a notebook of projects as it w
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   // Typed in Polish: 5.25 km, 81.5 kg and 1.5 hours. Read the English way: 5250, 81500, 1500.
-  await box(page, "Bieg 29.12.2026").fill("5,250");
-  await box(page, "Waga 29.12.2026").fill("81,500");
+  await fillSport(page, "Bieg 29.12.2026", "5,250");
+  await fillSport(page, "Waga 29.12.2026", "81,500");
   await tabLink(page, "Biurko").click();
   const sent = sentToServer(page, "1,500");
   await box(page, "Badania: Godziny").fill("1,500");

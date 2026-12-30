@@ -309,7 +309,7 @@ html.modern .assistant textarea {
   white-space: nowrap;
 }
 
-/* A day of rest: a short line in a colour of its own, its columns where the others have them. */
+/* A day of rest: a short line in a colour of its own. */
 .journal .day.rest {
   margin-inline: -0.4rem;
   padding: 0.15rem 0.4rem;
@@ -330,16 +330,85 @@ html.modern .assistant textarea {
   border-color: #7fd1c7;
 }
 
-/* The Sport template's box of what was trained, with Rest before it on a day without any. */
-.journal .training {
-  display: flex;
-  align-items: start;
-  gap: 0.5rem;
-  min-width: 0;
+/*
+ * The Sport template's journal: a day as short as it was, the date and what it holds, each
+ * column in a colour of its own (all at least 4.5:1 on the backgrounds of a day).
+ */
+.journal .kind-0 {
+  --kind: #ffa657;
 }
 
-.journal .training .box {
-  flex: 1 1 auto;
+.journal .kind-1 {
+  --kind: #79c0ff;
+}
+
+.journal .kind-2 {
+  --kind: #d2a8ff;
+}
+
+.journal .kind-3 {
+  --kind: #ff7b72;
+}
+
+.journal .kind-4 {
+  --kind: #7ee787;
+}
+
+.journal .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  margin: 0.5rem 0 0;
+  font-size: max(16px, 0.8rem);
+}
+
+.journal .legend span {
+  color: var(--kind, var(--ink-2));
+}
+
+.journal .day.sport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.8rem;
+}
+
+.journal .day.sport .date {
+  flex: 0 0 4.2rem;
+  padding-top: 0;
+}
+
+.journal .day.sport .box.number {
+  flex: 0 1 8rem;
+}
+
+.journal .day.sport .box.text {
+  flex: 1 1 14rem;
+}
+
+.journal .day.sport .box:not(:focus-within),
+.journal .add-field {
+  border-color: color-mix(in srgb, var(--kind, var(--rule)) 45%, var(--rule));
+}
+
+.journal .day.sport .cell:not(.uncounted),
+.journal .add-field {
+  color: var(--kind, var(--ink));
+}
+
+.journal .day.sport .made {
+  flex: 1 1 100%;
+}
+
+/* "+" and the buttons that add a column to a day; "+" at the end of the line. */
+.journal .add,
+.journal .add-field {
+  padding: 0.1rem 0.6rem;
+  white-space: nowrap;
+}
+
+.journal .add {
+  margin-left: auto;
 }
 
 /* A day may hold paragraphs: today's box starts three lines high. */
@@ -762,22 +831,24 @@ html.modern .assistant textarea {
   }
 
   .journal .box.text,
-  .journal .training {
+  .journal .day.sport .box.text {
     flex: 1 1 100%;
     order: 1;
   }
 
-  .journal .day.rest .gap {
-    display: none;
+  /* A day of Sport: the date, its numbers and "+" on one line, what was trained under them. */
+  .journal .day.sport {
+    gap: 0.4rem 0.5rem;
   }
 
-  /* Rest stays by the date, with or without a weight after it. */
-  .journal .day.rest .date {
+  .journal .day.sport .date {
+    flex: 0 0 3.4rem;
     margin-right: 0;
   }
 
-  .journal .day.rest .rest-day {
-    margin-right: auto;
+  .journal .day.sport .box.number {
+    flex: 1 1 5rem;
+    max-width: 9rem;
   }
 
   .journal .made {
