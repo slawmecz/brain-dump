@@ -12,6 +12,7 @@ import { Budget, dailyLimit, monthBudget } from "./budget";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
 import { holdsNotes, layoutsBefore, layoutVersion, saveLayout } from "./layouts";
+import { listLinks, makeLink, openLink, switchOff } from "./share";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
 
@@ -100,6 +101,13 @@ const ResendLayout = v.object({
   version: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000_000)),
   layout: v.unknown(),
 });
+
+const MakeLink = v.object({
+  page: v.pipe(v.string(), v.maxLength(40)),
+  label: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+});
+
+const LinkOff = v.object({ id: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)) });
 
 const Ask = v.object({
   chat: v.pipe(
@@ -507,6 +515,40 @@ export function createApp(deps: Deps) {
       console.error("Claude API error", e.status, e.requestID);
       return c.json({ error: "claude" }, 502);
     }
+  });
+
+  // Read-only links to one project, for someone without an account (see share.ts).
+  app.post("/share-links", signedIn, async (c) => {
+    const body = await read(c, MakeLink);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const account = c.get("account");
+    // A link made counts as a change of the layout, so links can't be made without end.
+    if (!(await takeLayout(c.env.DB, account.id, now()))) {
+      return c.json({ error: "allowance" }, 429);
+    }
+    const made = await makeLink(c.env.DB, account.id, body.page, body.label, now());
+    if (made === "not a project") return c.json({ error: "not a project" }, 400);
+    if (made === "too many") return c.json({ error: "too many" }, 429);
+    return c.json(made);
+  });
+
+  app.get("/share-links", signedIn, async (c) =>
+    c.json({ links: await listLinks(c.env.DB, c.get("account").id) }),
+  );
+
+  app.post("/share-links/off", signedIn, async (c) => {
+    const body = await read(c, LinkOff);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const done = await switchOff(c.env.DB, c.get("account").id, body.id, now());
+    return done ? c.json({ ok: true }) : c.json({ error: "not found" }, 404);
+  });
+
+  // The reader's page sends the key in a header, so it is in no address and in no log.
+  app.get("/share", async (c) => {
+    const shared = await openLink(c.env.DB, c.req.header("share-key") ?? "", now());
+    if (shared === "not found") return c.json({ error: "not found" }, 404);
+    if (shared === "busy") return c.json({ error: "busy" }, 429);
+    return c.json(shared);
   });
 
   app.notFound((c) => c.json({ error: "not found" }, 404));

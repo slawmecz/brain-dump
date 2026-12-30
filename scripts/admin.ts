@@ -24,7 +24,8 @@
 //       twice adds nothing. Without --yes it only says what it would send.
 //   npm run admin -- epoch --yes
 //       after the database was put back to an earlier state (Time Travel or a backup's
-//       database.sql): every device sends all its notes again, so nothing typed since is lost
+//       database.sql): every device sends all its notes again, so nothing typed since is lost,
+//       and every share link is switched off
 //   npm run admin -- budget [release --yes]
 //       what the assistant spent this month (UTC), all accounts together and each one, and
 //       what calls hold that have not ended. A call cut off by the platform holds its share
@@ -70,6 +71,7 @@ import {
   type Stored,
   type Summary,
 } from "./backup.ts";
+import { AFTER_PUT_BACK } from "./epoch.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -768,13 +770,17 @@ async function run() {
       if (!sure) {
         console.log(
           "Only after the database was put back to an earlier state: every device then sends " +
-            "all its notes again, so nothing typed since is lost. Add --yes to do it.",
+            "all its notes again, so nothing typed since is lost, and every share link is " +
+            "switched off. Add --yes to do it.",
         );
         process.exitCode = 1;
         break;
       }
-      sql(`UPDATE meta SET value = lower(hex(randomblob(8))) WHERE key = 'epoch'`);
-      console.log("Done. Each device sends all its notes again at its next sync.");
+      for (const statement of AFTER_PUT_BACK) sql(statement);
+      console.log(
+        "Done. Each device sends all its notes again at its next sync. Every share link is " +
+          "off: whoever should still read a project gets a new one.",
+      );
       break;
     }
     default:
