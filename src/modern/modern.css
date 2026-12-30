@@ -309,6 +309,39 @@ html.modern .assistant textarea {
   white-space: nowrap;
 }
 
+/* A day of rest: a short line in a colour of its own, its columns where the others have them. */
+.journal .day.rest {
+  margin-inline: -0.4rem;
+  padding: 0.15rem 0.4rem;
+  border-bottom-color: transparent;
+  border-radius: 0.4rem;
+  background: #132a2e;
+}
+
+.journal .rest-day {
+  justify-self: start;
+  padding: 0.1rem 0.6rem;
+  white-space: nowrap;
+}
+
+.journal .day.rest .rest-day {
+  color: var(--bg);
+  background: #7fd1c7;
+  border-color: #7fd1c7;
+}
+
+/* The Sport template's box of what was trained, with Rest before it on a day without any. */
+.journal .training {
+  display: flex;
+  align-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.journal .training .box {
+  flex: 1 1 auto;
+}
+
 /* A day may hold paragraphs: today's box starts three lines high. */
 .journal .day.first .box.text .cell {
   min-height: calc(3.75em + 0.3rem);
@@ -724,9 +757,23 @@ html.modern .assistant textarea {
     padding-right: 0.35rem;
   }
 
-  .journal .box.text {
+  .journal .box.text,
+  .journal .training {
     flex: 1 1 100%;
     order: 1;
+  }
+
+  .journal .day.rest .gap {
+    display: none;
+  }
+
+  /* Rest stays by the date, with or without a weight after it. */
+  .journal .day.rest .date {
+    margin-right: 0;
+  }
+
+  .journal .day.rest .rest-day {
+    margin-right: auto;
   }
 
   .journal .made {

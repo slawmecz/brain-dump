@@ -207,6 +207,7 @@ test("a Sport project's summary of weeks, months and records reads well and fits
   for (const [day, training, run, weight] of [
     ["21", "plecy i biceps", "", "82"],
     ["23", "Nogi, pośladki; przedramiona + klatka/triceps & łydki", "5K slow pace", ""],
+    ["24", "odpoczynek", "", "81,9"],
     ["26", "", "10 km", ""],
     ["28", "plecy, biceps", "", "81,6"],
     ["29", "back and biceps, then a long stretch for the shoulders", "run 5K", "81,4"],

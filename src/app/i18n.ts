@@ -238,6 +238,7 @@ const pl = {
   currentWeek: "Ten tydzień",
   lastWeek: "Zeszły tydzień",
   trainingDays: (n: number) => `${n} ${n === 1 ? "dzień" : "dni"} treningu`,
+  rest: "Odpoczynek",
   editStructure: "Zmień układ",
   buildingText: "Zmieniasz układ: nazwy, kolejność i to, co widać. Notatki piszesz po „Gotowe”.",
   done: "Gotowe",
@@ -540,6 +541,7 @@ const en: typeof pl = {
   currentWeek: "This week",
   lastWeek: "Last week",
   trainingDays: (n: number) => `${n} training ${n === 1 ? "day" : "days"}`,
+  rest: "Rest",
   editStructure: "Edit structure",
   buildingText:
     "You are changing names, order and what is shown. Notes are typed again after “Done”.",

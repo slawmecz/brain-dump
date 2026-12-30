@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { builtInTemplates } from "../core/starters";
+import { dayOff } from "../core/training";
 import { STRINGS } from "./i18n";
 
 describe("texts", () => {
@@ -42,5 +43,10 @@ describe("texts", () => {
     for (const lang of ["pl", "en"] as const) {
       for (const answer of answers) expect(STRINGS[lang].clockifyProblem[answer]).toBeTruthy();
     }
+  });
+
+  it("write as Rest a word the Sport summary reads as a day off", () => {
+    expect(dayOff(STRINGS.pl.rest)).toBe(true);
+    expect(dayOff(STRINGS.en.rest)).toBe(true);
   });
 });

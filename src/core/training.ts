@@ -30,9 +30,14 @@ export function partsOf(text: string): string[] {
 }
 
 /** Whether a day's training says only that it was a day off, as "REST" or "odpoczynek". */
-function dayOff(text: string): boolean {
+export function dayOff(text: string): boolean {
   const all = pieces(text);
   return all.length > 0 && all.every(isRest);
+}
+
+/** Whether a day has training written: any of its boxes but an average, such as the weight. */
+export function trainingWritten(fields: JournalField[], value: (field: string) => string) {
+  return fields.some((f) => f.total !== "avg" && value(f.id) !== "");
 }
 
 export interface Period {

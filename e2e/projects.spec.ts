@@ -149,6 +149,70 @@ test("a Sport project sums up the weeks and months, the parts trained and the ne
   await expect(page.getByText("Podsumowanie")).toHaveCount(0);
 });
 
+test("a day of rest is one click: a short line of its own colour, taken back by another click", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const rest = (day: number) => page.getByRole("button", { name: `Odpoczynek ${day}.12.2026` });
+  const line = (day: number) => section(page, "Dziennik").locator(".day", { has: rest(day) });
+
+  // A weight is no training, so that day can still be one of rest; a day of training can't.
+  await box(page, "Waga 28.12.2026").fill("80,8");
+  const legs = box(page, "Trening 27.12.2026");
+  await legs.fill("nogi");
+  // Nothing moves while the cursor is in the line.
+  await expect(rest(27)).toBeVisible();
+  await legs.blur();
+  await expect(rest(27)).toHaveCount(0);
+
+  const before = (await line(28).boundingBox())!;
+  const sent = sentToServer(page, "Odpoczynek");
+  await rest(28).click();
+  await sent;
+  await expect(rest(28)).toHaveAttribute("aria-pressed", "true");
+  // The date, Rest and what the day holds: no empty boxes.
+  await expect(line(28).getByRole("textbox")).toHaveCount(1);
+  await expect(box(page, "Waga 28.12.2026")).toHaveValue("80,8");
+  await expect(line(28)).toHaveCSS("background-color", "rgb(19, 42, 46)");
+  expect((await line(28).boundingBox())!.height).toBeLessThan(before.height);
+  await expect(section(page, "Podsumowanie").locator(".line > p:first-child")).toHaveText([
+    "Ten tydzień · 0 dni treningu · śr. 80,8 kg",
+    "Zeszły tydzień · 1 dzień treningu",
+    "Grudzień · 1 dzień treningu · śr. 80,8 kg",
+  ]);
+
+  // Typed by hand, rest shortens the line once the cursor leaves it, not while typing.
+  const typed = box(page, "Trening 26.12.2026");
+  await typed.pressSequentially("REST");
+  await expect(typed).toBeFocused();
+  await typed.pressSequentially(" day");
+  await expect(typed).toHaveValue("REST day");
+  await typed.blur();
+  await expect(rest(26)).toHaveAttribute("aria-pressed", "true");
+  await expect(box(page, "Trening 26.12.2026")).toHaveCount(0);
+
+  // The weight of a day of rest typed again: the line stays as it is while typed in.
+  const weight = box(page, "Waga 28.12.2026");
+  await weight.fill("");
+  await weight.pressSequentially("80,6");
+  await expect(rest(28)).toHaveAttribute("aria-pressed", "true");
+  await weight.blur();
+  await expect(weight).toHaveValue("80,6");
+
+  await rest(28).click();
+  await expect(rest(28)).toHaveAttribute("aria-pressed", "false");
+  await expect(box(page, "Trening 28.12.2026")).toHaveValue("");
+  await expect(box(page, "Bieg 28.12.2026")).toBeVisible();
+  await expect(box(page, "Waga 28.12.2026")).toHaveValue("80,6");
+
+  await page.reload();
+  await expect(rest(26)).toHaveAttribute("aria-pressed", "true");
+  await expect(rest(28)).toHaveAttribute("aria-pressed", "false");
+});
+
 test("a new entry keeps the cursor, then goes to the top with its links and under today", async ({
   page,
   baseURL,

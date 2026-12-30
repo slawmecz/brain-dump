@@ -18,7 +18,14 @@ import {
   weekOf,
 } from "../core/project";
 import { newRowId } from "../core/sheet";
-import { newestRecords, periodOf, recordsOf, TRAINING } from "../core/training";
+import {
+  dayOff,
+  newestRecords,
+  periodOf,
+  recordsOf,
+  TRAINING,
+  trainingWritten,
+} from "../core/training";
 import { formatNumber, uncounted } from "../core/values";
 
 type Project = PageOf<"project">;
@@ -294,22 +301,105 @@ interface DayProps extends SectionProps {
   made: Made[] | undefined;
 }
 
-function DayLine({ page, section, store, lang, numbers, day, first, made }: DayProps) {
+const typedIn = (node: EventTarget | null) =>
+  node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+
+/** How a day's line looks (see DayLine). */
+interface Look {
+  rest: boolean;
+  /** Whether it has the Rest button. */
+  offer: boolean;
+  /** On a day of rest, the columns that have a box: those that hold something. */
+  shown: string[];
+}
+
+/**
+ * A day of the journal. In the Sport template's, a day with no training written has a Rest
+ * button, and a day of rest is a short line of its own colour: the date, Rest, and only the
+ * boxes that hold something.
+ */
+function DayLine({ page, section, store, lang, numbers, day, first, made, t }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
+  const fields = section.fields ?? [];
+  const value = (field: string) => store.sheet.get(page.id, day, field);
+  const lookNow = (): Look => {
+    const sport = fields.some((f) => f.id === TRAINING);
+    const rest = sport && dayOff(value(TRAINING));
+    return {
+      rest,
+      offer: sport && !rest && !trainingWritten(fields, value),
+      shown: rest ? fields.filter((f) => value(f.id) !== "").map((f) => f.id) : [],
+    };
+  };
+  // While the cursor is in the line, the line keeps the look it had when the cursor came, so no
+  // box comes or goes under the cursor: "rest" typed by hand shortens the line once the cursor
+  // leaves it. Null while the cursor is elsewhere.
+  const [held, setHeld] = useState<Look | null>(null);
+  const { rest, offer, shown } = held ?? lookNow();
+  const mark = (training: string) => {
+    store.set(page.id, day, TRAINING, training);
+    setHeld(null);
+  };
+  const restLabel = `${t.rest} ${date}.${month}.${year}`;
+  const box = (field: JournalField) => (
+    <Box
+      key={field.id}
+      page={page}
+      field={field}
+      day={day}
+      store={store}
+      numbers={numbers}
+      label={(f) => `${f.label} ${date}.${month}.${year}`}
+      hints={first}
+    />
+  );
   return (
-    <div class={first ? "day first" : "day"}>
+    <div
+      class={`day${first ? " first" : ""}${rest ? " rest" : ""}`}
+      onFocusIn={(e) => {
+        if (held === null && typedIn(e.target)) setHeld(lookNow());
+      }}
+      onFocusOut={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(null);
+      }}
+    >
       <span class="date">
         {WEEKDAYS[lang][new Date(year, month - 1, date).getDay()]} {date}
       </span>
-      <Boxes
-        page={page}
-        fields={section.fields ?? []}
-        day={day}
-        store={store}
-        numbers={numbers}
-        label={(field) => `${field.label} ${date}.${month}.${year}`}
-        hints={first}
-      />
+      {fields.map((field) => {
+        if (rest && field.id === TRAINING) {
+          return (
+            <button
+              key={field.id}
+              type="button"
+              class="rest-day"
+              aria-pressed="true"
+              aria-label={restLabel}
+              onClick={() => mark("")}
+            >
+              {t.rest}
+            </button>
+          );
+        }
+        if (rest && !shown.includes(field.id)) return <span key={field.id} class="gap" />;
+        if (field.id !== TRAINING) return box(field);
+        return (
+          <span key={field.id} class="training">
+            {offer && (
+              <button
+                type="button"
+                class="rest-day"
+                aria-pressed="false"
+                aria-label={restLabel}
+                onClick={() => mark(t.rest)}
+              >
+                {t.rest}
+              </button>
+            )}
+            {box(field)}
+          </span>
+        );
+      })}
       {made && (
         <p class="made">
           {made.map(({ section: where, title, row }) => (
@@ -335,41 +425,52 @@ interface BoxesProps {
   hints: boolean;
 }
 
-/**
- * A journal's boxes for one day, as on the project's page and on the desk. Hours that come
- * from Clockify are shown, not typed: the next reading would write over them.
- */
-export function Boxes({ page, fields, day, store, numbers, label, hints }: BoxesProps) {
+interface BoxProps extends Omit<BoxesProps, "fields"> {
+  field: JournalField;
+}
+
+/** A journal's boxes for one day, as on the project's page and on the desk. */
+export function Boxes({ fields, ...props }: BoxesProps) {
   return (
     <>
       {fields.map((field) => (
-        <span key={field.id} class={`box ${field.type}`}>
-          {page.clockify && field.id === HOURS && field.type === "number" ? (
-            <input
-              class="cell number from-clockify"
-              value={store.sheet.get(page.id, day, field.id)}
-              aria-label={`${label(field)}, Clockify`}
-              placeholder={hints ? "Clockify" : undefined}
-              title="Clockify"
-              size={1}
-              readOnly
-            />
-          ) : (
-            <CellInput
-              value={store.sheet.get(page.id, day, field.id)}
-              onChange={(value) => store.set(page.id, day, field.id, value)}
-              type={field.type === "number" ? "number" : undefined}
-              label={label(field)}
-              numbers={numbers}
-              multiline={field.type === "text"}
-              lists
-              placeholder={hints && !field.unit ? field.label : undefined}
-            />
-          )}
-          {field.unit && <span class="unit">{field.unit}</span>}
-        </span>
+        <Box key={field.id} field={field} {...props} />
       ))}
     </>
+  );
+}
+
+/**
+ * The box of one column for one day. Hours that come from Clockify are shown, not typed: the
+ * next reading would write over them.
+ */
+function Box({ page, field, day, store, numbers, label, hints }: BoxProps) {
+  return (
+    <span class={`box ${field.type}`}>
+      {page.clockify && field.id === HOURS && field.type === "number" ? (
+        <input
+          class="cell number from-clockify"
+          value={store.sheet.get(page.id, day, field.id)}
+          aria-label={`${label(field)}, Clockify`}
+          placeholder={hints ? "Clockify" : undefined}
+          title="Clockify"
+          size={1}
+          readOnly
+        />
+      ) : (
+        <CellInput
+          value={store.sheet.get(page.id, day, field.id)}
+          onChange={(value) => store.set(page.id, day, field.id, value)}
+          type={field.type === "number" ? "number" : undefined}
+          label={label(field)}
+          numbers={numbers}
+          multiline={field.type === "text"}
+          lists
+          placeholder={hints && !field.unit ? field.label : undefined}
+        />
+      )}
+      {field.unit && <span class="unit">{field.unit}</span>}
+    </span>
   );
 }
 
