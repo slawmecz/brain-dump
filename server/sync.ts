@@ -24,9 +24,13 @@ export interface Account {
   google?: string | null;
 }
 
+/** A cell as the server holds it, with its change number: a later change has a higher one. */
+export type Changed = Cell & { seq: number };
+
 export interface SyncReply {
   cursor: number;
-  cells: Cell[];
+  /** With their change numbers, so a device can tell which of two answers is the later one. */
+  cells: Changed[];
   more: boolean;
   /** Changes when the database is restored from a backup: devices then send all their notes. */
   epoch: string;
@@ -133,8 +137,6 @@ const EPOCH = `
 // also one whose position is below the database's after the first one sent everything again.
 const NEW_EPOCH = `UPDATE users SET epoch = lower(hex(randomblob(8))) WHERE id = ?1`;
 
-type Row = Cell & { seq: number };
-
 /** Saving cells, `json` being their array: the history first, then the cells, then the count. */
 function saving(db: D1Database, user: number, json: string) {
   return [
@@ -175,12 +177,12 @@ export async function sync(
   if (withLayout) statements.push(db.prepare(LAYOUT).bind(id, account.layout));
 
   const results = await db.batch(statements);
-  const rows = (i: number) => (i < 0 ? [] : ((results[i].results ?? []) as Row[]));
+  const rows = (i: number) => (i < 0 ? [] : ((results[i].results ?? []) as Changed[]));
   const newer = rows(newerAt);
 
-  const out = new Map<string, Cell>();
-  for (const { page, row, col, value, at } of [...newer, ...rows(lostAt)]) {
-    out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at });
+  const out = new Map<string, Changed>();
+  for (const { page, row, col, value, at, seq } of [...newer, ...rows(lostAt)]) {
+    out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at, seq });
   }
   // A full page may be the last one; the device then asks once more and gets nothing.
   const chars = newer.reduce((sum, cell) => sum + cell.value.length, 0);

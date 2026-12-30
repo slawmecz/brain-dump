@@ -153,13 +153,16 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   as a device would: nothing newer is overwritten and nothing is deleted. Without `--yes` it only
   says what it would send. It sends at most a day's allowance of the account; run it again the
   next day for the rest.
-- After the database is put back to an earlier state, run `npm run admin -- epoch --yes` at once,
-  before the app is used again. It makes every device send all its notes again, so nothing typed
-  since is lost. It also signs everyone out and switches off every share link and open invite and
-  removes Clockify keys, since the old state would open them again; a `move` made since has to be
-  made again. A device that finds the database behind it does the same for its account by
-  itself, and gives back its layout when that is newer than the database's, but only until other
-  devices have written more than the put-back took away; that is why `epoch` can't wait.
+- After the database is put back to an earlier state, apply the migrations again
+  (`npx wrangler d1 migrations apply brain-dump --remote` runs only those it is missing), then
+  run `npm run admin -- epoch --yes` at once, before the app is used again. It makes every device
+  send all its notes again, so nothing typed since is lost. It also signs everyone out and
+  switches off every share link and open invite and removes Clockify keys, since the old state
+  would open them again; a `move` made since has to be made again. A device that finds the
+  database behind it does the same for its account by itself, and gives back its layout when
+  that is newer than the database's, but only until other devices have written more than the
+  put-back took away; that is why `epoch` can't wait. When that layout would hide notes in one
+  saved since, the one saved since stays the newest, and History can bring back the device's.
   Versions typed since the copy stay in each device's own history; a copy saved on the device
   and `import` bring them back.
 

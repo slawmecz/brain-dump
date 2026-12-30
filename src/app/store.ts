@@ -11,13 +11,13 @@ import {
   getMeta,
   openDb,
   otherDbs,
-  putCells,
+  putReceived,
   markSent,
   putEdits,
   restartSync,
   saveEdit,
   setMeta,
-  unsentCount,
+  sendableCount,
   unsentEdits,
   type Edit,
   type StoredCell,
@@ -36,6 +36,8 @@ export interface CellValue {
   col: string;
   value: string;
   at: number;
+  /** The server's change number (see StoredCell.seq); an older server sends none. */
+  seq?: number;
 }
 
 export const cellKey = (page: string, row: string, col: string) =>
@@ -141,7 +143,7 @@ export class Store {
     for (const name of await otherDbs(this.db.name)) {
       const db = await openDb(name);
       try {
-        const [count, user] = await Promise.all([unsentCount(db), getMeta<User>(db, "user")]);
+        const [count, user] = await Promise.all([sendableCount(db), getMeta<User>(db, "user")]);
         if (count && user) found.push({ email: user.email, count });
       } finally {
         db.close();
@@ -325,8 +327,7 @@ export class Store {
     // something typed later is on the screen.
     for (const edit of await markSent(this.db, confirmed)) {
       this.outbox.set(edit.n, edit);
-      const later = (this.shown.get(edit.k) ?? 0) > edit.at;
-      if (this.years.has(cellYear(edit.row, edit.col)) && !later) {
+      if (this.years.has(cellYear(edit.row, edit.col)) && !this.showsLater(edit)) {
         this.sheet.set(edit.page, edit.row, edit.col, edit.value);
         this.shown.set(edit.k, edit.at);
       }
@@ -335,33 +336,52 @@ export class Store {
   }
 
   /**
-   * Values from the server (other devices, the assistant). An edit here that is not sent yet
-   * stays: the server compares the two when it gets it and sends back the one that won.
+   * Whether the screen shows a text later than `edit`, which another tab typed. When this tab
+   * typed the one shown, the times of the last keys tell, both by this device's clock: stamps
+   * can't, as on a clock that is behind they count up from the server's value (see set).
    */
-  async receive(cells: CellValue[], cursor: number): Promise<void> {
+  private showsLater(edit: Edit): boolean {
+    const own = this.mine.get(edit.k)?.at(-1);
+    const onScreen = own && this.sheet.get(own.page, own.row, own.col) === own.value;
+    if (onScreen && own.typed !== undefined && edit.typed !== undefined) {
+      return own.typed > edit.typed;
+    }
+    return (this.shown.get(edit.k) ?? 0) > edit.at;
+  }
+
+  /**
+   * Values from the server (other devices, the assistant). An edit here that is not sent yet
+   * stays: the server compares the two when it gets it and sends back the one that won. So does
+   * a later answer that another tab took in. Without a cursor (the answer to what was sent as
+   * the page closed) the position stays as it is.
+   */
+  async receive(cells: CellValue[], cursor?: number): Promise<void> {
     // A year later than this tab's (it was left open over New Year, or a date ahead) is loaded
     // first, so what comes in shows and is never typed over unseen. Older years wait on disk.
     const newest = Math.max(...[...this.years].map(Number));
     const ahead = new Set(cells.map((c) => cellYear(c.row, c.col)).filter((y) => +y > newest));
     if (ahead.size) await this.loadYears([...ahead]);
-    const stored: StoredCell[] = [];
     const waiting = new Set([...this.outbox.values()].map((edit) => edit.k));
-    for (const c of cells) {
-      const k = cellKey(c.page, c.row, c.col);
-      if (waiting.has(k)) continue;
-      const cell: StoredCell = { k, ...c, y: cellYear(c.row, c.col) };
-      stored.push(cell);
-      if (this.years.has(cell.y)) {
-        this.sheet.set(c.page, c.row, c.col, c.value);
-        this.shown.set(k, c.at);
-      }
+    const fresh = cells
+      .map((c): StoredCell => ({
+        k: cellKey(c.page, c.row, c.col),
+        ...c,
+        y: cellYear(c.row, c.col),
+      }))
+      .filter((cell) => !waiting.has(cell.k));
+    const held = fresh.length ? await putReceived(this.db, fresh) : [];
+    // Typed here while the disk was busy: that stays on the screen.
+    const typed = new Set([...this.outbox.values()].map((edit) => edit.k));
+    for (const cell of held) {
+      if (typed.has(cell.k) || !this.years.has(cell.y)) continue;
+      this.sheet.set(cell.page, cell.row, cell.col, cell.value);
+      this.shown.set(cell.k, cell.at);
     }
-    if (stored.length) await putCells(this.db, stored);
-    if (cursor !== this.cursor) {
+    if (cursor !== undefined && cursor !== this.cursor) {
       this.cursor = cursor;
       await setMeta(this.db, "cursor", cursor);
     }
-    if (stored.length) this.changed();
+    if (held.length) this.changed();
   }
 
   async setEpoch(epoch: string): Promise<void> {

@@ -37,26 +37,58 @@ export async function saveLayout(
     const kept = keepNumbers(before, next);
     if (numbersOf(kept) === numbersOf(next) || (await holdsNotes(db, user))) layout = kept;
   }
+  const saved = await insert(db, user, base, at, [{ version, layout, restores }]);
+  return saved ? { version, layout } : null;
+}
+
+/**
+ * After the database was put back: keeps the layout a device gave back under its own number,
+ * then the account's current one again as the newest, so that one stays and the device's can be
+ * brought back. Returns the newest number, or null when another device changed the layout first.
+ */
+export async function keepBoth(
+  db: D1Database,
+  user: number,
+  base: number,
+  current: Layout,
+  given: Layout,
+  version: number,
+  at: number,
+): Promise<number | null> {
+  const rows = [
+    { version, layout: given, restores: null },
+    { version: version + 1, layout: current, restores: base },
+  ];
+  return (await insert(db, user, base, at, rows)) ? version + 1 : null;
+}
+
+/** Saves the versions in one go and moves the account to the last, unless it moved on first. */
+async function insert(
+  db: D1Database,
+  user: number,
+  base: number,
+  at: number,
+  rows: { version: number; layout: Layout; restores: number | null }[],
+): Promise<boolean> {
+  const add = db.prepare(
+    `INSERT INTO layouts (user, version, body, at, restores)
+     SELECT ?1, ?2, ?3, ?4, ?5 FROM users WHERE id = ?1 AND layout = ?6`,
+  );
+  const last = rows[rows.length - 1].version;
   try {
-    const [, moved] = await db.batch([
-      db
-        .prepare(
-          `INSERT INTO layouts (user, version, body, at, restores)
-           SELECT ?1, ?2, ?3, ?4, ?5 FROM users WHERE id = ?1 AND layout = ?6`,
-        )
-        .bind(user, version, JSON.stringify(layout), at, restores, base),
+    const done = await db.batch([
+      ...rows.map((r) => add.bind(user, r.version, JSON.stringify(r.layout), at, r.restores, base)),
       db
         .prepare(`UPDATE users SET layout = ?2 WHERE id = ?1 AND layout = ?3`)
-        .bind(user, version, base),
+        .bind(user, last, base),
     ]);
-    if (!moved.meta.changes) return null;
+    return done[done.length - 1].meta.changes > 0;
   } catch (e) {
     // Another device saved this version first. Anything else (the day's writes used up, a full
     // database) is an error that trying again won't fix.
-    if (/a saved layout never changes|UNIQUE constraint/.test(String(e))) return null;
+    if (/a saved layout never changes|UNIQUE constraint/.test(String(e))) return false;
     throw e;
   }
-  return { version, layout };
 }
 
 // Cells of the paper calendar's starter rows, in both languages.

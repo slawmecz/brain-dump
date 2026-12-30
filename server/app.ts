@@ -21,7 +21,14 @@ import {
 import type { ClockifyGet } from "./clockify";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
-import { holdsNotes, layoutsBefore, layoutVersion, saveLayout } from "./layouts";
+import {
+  hiddenNotes,
+  holdsNotes,
+  keepBoth,
+  layoutsBefore,
+  layoutVersion,
+  saveLayout,
+} from "./layouts";
 import { listLinks, makeLink, openLink, switchOff } from "./share";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
@@ -499,6 +506,23 @@ export function createApp(deps: Deps) {
     const over = await overLimit(c, account);
     if (over) return over;
     const { id, layout: base } = account;
+    // Saved since the database was put back, such as a project added on another device: when
+    // the layout sent would hide notes in it, that one stays the newest, and the one sent is
+    // kept under its number, from where it can be brought back.
+    const current = await layoutVersion(c.env.DB, id, base);
+    if (current && (await hiddenNotes(c.env.DB, id, current, checked.layout)).length) {
+      const newest = await keepBoth(
+        c.env.DB,
+        id,
+        base,
+        current,
+        checked.layout,
+        body.version,
+        now(),
+      );
+      if (newest === null) return c.json({ version: account.layout }, 409);
+      return c.json({ version: newest });
+    }
     const saved = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);
     if (saved === null) return c.json({ version: account.layout }, 409);
     return c.json({ version: saved.version });

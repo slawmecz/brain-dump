@@ -411,4 +411,34 @@ describe("syncer", () => {
     expect(sent[0].keepalive).toBe(true);
     expect(store.unsentCells().map((c) => c.row)).toEqual(["2027-01-05"]);
   });
+
+  it("shows the text that won over one sent as the page was hidden", async () => {
+    const name = "syncer-hidden-lost";
+    const store = await signedIn(name);
+    await store.receive([], 3);
+    store.set("log", "2027-01-05", "note", "Dentysta", 1000);
+    const note = { page: "log", col: "note", at: 5000 };
+    server({
+      replies: [
+        {
+          cursor: 9,
+          cells: [
+            { ...note, row: "2027-01-05", value: "Dentysta 10:00", seq: 8 },
+            { ...note, row: "2027-01-06", value: "Kino", seq: 9 },
+          ],
+        },
+      ],
+    });
+
+    await syncer(store).flush();
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 10:00");
+    expect(store.unsentCells()).toEqual([]);
+    // The rest comes with the next run, which asks from where the last one ended.
+    expect(store.sheet.get("log", "2027-01-06", "note")).toBe("");
+    expect(store.cursor).toBe(3);
+    const again = await Store.open(name, new Date(2027, 0, 5));
+    expect(again.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 10:00");
+    expect(again.cursor).toBe(3);
+  });
 });

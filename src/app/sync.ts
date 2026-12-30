@@ -126,7 +126,8 @@ export class Syncer {
 
   /**
    * When the page is hidden, and so may be closing, sends what fits in one request that can
-   * outlive it. Its answer only marks those edits as sent; the next run brings the rest.
+   * outlive it. Its answer marks those edits as sent and, for a note that lost to a later text,
+   * shows that one; the next run brings the rest.
    */
   async flush(): Promise<void> {
     if (!this.store.user) return;
@@ -139,6 +140,12 @@ export class Syncer {
       const reply: SyncReply = await res.json();
       const refused = new Set((reply.refused ?? []).map((r) => cellKey(r.page, r.row, r.col)));
       await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
+      // After a put-back the next run starts over. Else only the cells sent are taken in, and
+      // the cursor stays: the next run asks from there for everything else.
+      if (reply.restart || (this.store.epoch !== null && reply.epoch !== this.store.epoch)) return;
+      const keys = new Set(sent.map((cell) => cell.k));
+      const own = reply.cells.filter((c) => keys.has(cellKey(c.page, c.row, c.col)));
+      if (own.length) await this.store.receive(own);
     } catch {
       // The edits stay unsent and go with the next run.
     }
@@ -272,7 +279,8 @@ export class Syncer {
     const { layout, layoutVersion: version } = this.store;
     if (!layout) return;
     const res = await post("/api/layout/resend", { version, layout });
-    // 409: the server has as new a layout by now; the next round brings it.
+    // The next round brings the newest: one saved since the put-back stays the newest when this
+    // one would hide notes in it. 409: the server has as new a layout by now.
     if (!res.ok && res.status !== 409) throw new Error(`Sending the layout failed: ${res.status}`);
   }
 }

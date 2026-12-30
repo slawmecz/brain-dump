@@ -308,7 +308,8 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const most = mostCost(MODEL, prompt, MAX_TOKENS);
-    if (!(await budget.hold(most))) return answer("", true);
+    const held = await budget.hold(most);
+    if (!held) return answer("", true);
     let used: Used = { input: 0, output: 0, cost: most };
     let response: Message;
     try {
@@ -332,7 +333,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       spent.input += used.input;
       spent.output += used.output;
       spent.cost += used.cost;
-      await budget.settle(most, used.cost);
+      await budget.settle(held, used.cost);
     }
 
     // Thrown away whole, tool calls included; the same request can work the next time.

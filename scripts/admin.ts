@@ -808,7 +808,7 @@ async function run() {
         process.exitCode = 1;
         break;
       }
-      sql(`UPDATE ai_month SET held = 0 WHERE month = '${month}'`);
+      sql(`UPDATE ai_month SET held = 0, releases = releases + 1 WHERE month = '${month}'`);
       console.log("Given back: the assistant may spend it again this month.");
       break;
     }

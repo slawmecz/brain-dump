@@ -8,12 +8,12 @@ import {
   projectsLayout,
   starterCells,
 } from "../src/core/starters";
-import { saveLayout } from "./layouts";
+import { keepBoth, saveLayout } from "./layouts";
 import { signIn, signUp, testApp, type TestApp } from "./test-helpers";
 
 interface Reply {
   cursor: number;
-  cells: { page: string; row: string; col: string; value: string; at: number }[];
+  cells: { page: string; row: string; col: string; value: string; at: number; seq: number }[];
   more: boolean;
   epoch: string;
   restart?: true;
@@ -52,7 +52,7 @@ describe("sync", () => {
     const now = t.clock.now;
     await sync(laptop, { cells: [cell("dentist at 9", now - 5000)], now });
     const reply = await sync(phone, {});
-    expect(reply.cells).toEqual([cell("dentist at 9", now - 5000)]);
+    expect(reply.cells).toMatchObject([cell("dentist at 9", now - 5000)]);
     expect(reply.more).toBe(false);
     expect((await sync(phone, { cursor: reply.cursor })).cells).toEqual([]);
   });
@@ -63,9 +63,29 @@ describe("sync", () => {
     const now = t.clock.now;
     await sync(laptop, { cells: [cell("later", now - 1000)], now });
     const reply = await sync(phone, { cells: [cell("earlier", now - 9000)], now });
-    expect(reply.cells).toEqual([cell("later", now - 1000)]);
+    expect(reply.cells).toMatchObject([cell("later", now - 1000)]);
     const stored = await env.DB.prepare(`SELECT value FROM cells`).first<string>("value");
     expect(stored).toBe("later");
+  });
+
+  it("names each cell's change number, also of one that won over a device's", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const first = await sync(laptop, { cells: [cell("x", now - 3000)], now });
+    const second = await sync(laptop, {
+      cells: [cell("later", now - 1000)],
+      cursor: first.cursor,
+      now,
+    });
+    const [kept] = second.cells;
+    expect(kept.seq).toBeGreaterThan(first.cells[0].seq);
+    const lost = await sync(phone, {
+      cells: [cell("earlier", now - 9000)],
+      cursor: second.cursor,
+      now,
+    });
+    expect(lost.cells).toEqual([{ ...cell("later", now - 1000), seq: kept.seq }]);
   });
 
   it("clears a cell with an empty value", async () => {
@@ -74,7 +94,7 @@ describe("sync", () => {
     const now = t.clock.now;
     await sync(laptop, { cells: [cell("x", now - 2000)], now });
     await sync(laptop, { cells: [cell("", now - 1000)], now });
-    expect((await sync(phone, {})).cells).toEqual([cell("", now - 1000)]);
+    expect((await sync(phone, {})).cells).toMatchObject([cell("", now - 1000)]);
   });
 
   it("corrects the time of a device whose clock is behind", async () => {
@@ -339,7 +359,7 @@ describe("sync", () => {
     const { laptop, phone, sync } = await twoDevices(t);
     const now = t.clock.now;
     await sync(laptop, { cells: [cell("a\uD83Db 🙂", now - 1000)], now });
-    expect((await sync(phone, {})).cells).toEqual([cell("a\uFFFDb 🙂", now - 1000)]);
+    expect((await sync(phone, {})).cells).toMatchObject([cell("a\uFFFDb 🙂", now - 1000)]);
     const kept = await env.DB.prepare(`SELECT value FROM history`).first<string>("value");
     expect(kept).toBe("a\uFFFDb 🙂");
   });
@@ -593,6 +613,50 @@ describe("layout", () => {
       version: 7,
       data: english,
     });
+  });
+
+  it("keeps both layouts when a device's would hide a tab added since the database was put back", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const all = starterLayout("en");
+    const fewer = { ...all, pages: all.pages.slice(0, 1) };
+    await laptop.json("/layout", { base: 0, layout: fewer });
+    // Since the database went back to version 1, the laptop added a tab and wrote in it.
+    await laptop.json("/layout", { base: 1, layout: all });
+    const note = { page: all.pages[1].id, row: "2027-01-05", col: "note", value: "Dentist" };
+    await sync(laptop, { layoutVersion: 2, cells: [{ ...note, at: t.clock.now }] });
+
+    // The phone held version 7 from before the database was put back: bigger text, no such tab.
+    const theirs = { ...fewer, fontSize: 24 };
+    expect(await phone.json("/layout/resend", { version: 7, layout: theirs })).toEqual({
+      version: 8,
+    });
+    expect((await sync(phone, { layoutVersion: 7 })).layout).toEqual({ version: 8, data: all });
+    expect((await sync(laptop, { layoutVersion: 2 })).layout).toEqual({ version: 8, data: all });
+    const saved = await env.DB.prepare(
+      `SELECT version, body, restores FROM layouts ORDER BY version`,
+    ).all<{ version: number; body: string; restores: number | null }>();
+    expect(saved.results.map((r) => [r.version, JSON.parse(r.body), r.restores])).toEqual([
+      [1, fewer, null],
+      [2, all, null],
+      [7, theirs, null],
+      [8, all, 2],
+    ]);
+    // The phone's can be brought back.
+    expect(await phone.json("/layout/restore", { base: 8, version: 7 })).toEqual({ version: 9 });
+  });
+
+  it("keeps neither layout when another device changed it first", async () => {
+    const t = testApp();
+    const { laptop, user } = await twoDevices(t);
+    const all = starterLayout("en");
+    await laptop.json("/layout", { base: 0, layout: all });
+    await laptop.json("/layout", { base: 1, layout: { ...all, fontSize: 24 } });
+    // A phone's layout came back just as the laptop saved version 2.
+    const theirs = { ...all, fontSize: 30 };
+    expect(await keepBoth(env.DB, user.id, 1, all, theirs, 7, t.clock.now)).toBeNull();
+    const versions = await env.DB.prepare(`SELECT version FROM layouts ORDER BY version`).all();
+    expect(versions.results.map((r) => r.version)).toEqual([1, 2]);
   });
 
   it("saves no layout beside the newest when another device changed it first", async () => {

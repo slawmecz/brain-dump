@@ -78,26 +78,42 @@ describe("the assistant's budget", () => {
     expect(mostCost("claude-sonnet-5-6", 10_000, 16_000)).toBe(2 * (40_000 + 160_000));
   });
 
+  const total = () => env.DB.prepare(`SELECT spent, held FROM ai_month`).first();
+  // what `npm run admin -- budget release --yes` does
+  const release = () =>
+    env.DB.prepare(`UPDATE ai_month SET held = 0, releases = releases + 1`).run();
+
   it("never lets calls together go over the month's budget", async () => {
     const budget = new Budget(env.DB, "2027-02", 5_000_000);
-    expect(await budget.hold(3_000_000)).toBe(true);
-    expect(await budget.hold(2_000_000)).toBe(true);
-    expect(await budget.hold(1)).toBe(false);
-    await budget.settle(3_000_000, 1_000_000);
-    expect(await budget.hold(2_000_000)).toBe(true);
-    expect(await budget.hold(1)).toBe(false);
-    const row = await env.DB.prepare(`SELECT spent, held FROM ai_month`).first();
-    expect(row).toEqual({ spent: 1_000_000, held: 4_000_000 });
+    const first = await budget.hold(3_000_000);
+    expect(first).not.toBeNull();
+    expect(await budget.hold(2_000_000)).not.toBeNull();
+    expect(await budget.hold(1)).toBeNull();
+    await budget.settle(first!, 1_000_000);
+    expect(await budget.hold(2_000_000)).not.toBeNull();
+    expect(await budget.hold(1)).toBeNull();
+    expect(await total()).toEqual({ spent: 1_000_000, held: 4_000_000 });
   });
 
   it("frees nothing twice when a running call's hold was given back by hand", async () => {
     const budget = new Budget(env.DB, "2027-02", 5_000_000);
-    expect(await budget.hold(4_000_000)).toBe(true);
-    // what `npm run admin -- budget release --yes` does while the call still runs
-    await env.DB.prepare(`UPDATE ai_month SET held = 0`).run();
-    await budget.settle(4_000_000, 1_000_000);
-    expect(await budget.hold(4_000_001)).toBe(false);
-    expect(await budget.hold(4_000_000)).toBe(true);
+    const running = await budget.hold(4_000_000);
+    await release();
+    await budget.settle(running!, 1_000_000);
+    expect(await budget.hold(4_000_001)).toBeNull();
+    expect(await budget.hold(4_000_000)).not.toBeNull();
+  });
+
+  it("keeps what a call holds when one that ran before the release ends", async () => {
+    const budget = new Budget(env.DB, "2027-02", 5_000_000);
+    const before = await budget.hold(2_000_000);
+    await release();
+    const after = await budget.hold(3_000_000);
+    await budget.settle(before!, 500_000);
+    expect(await total()).toEqual({ spent: 500_000, held: 3_000_000 });
+    expect(await budget.hold(1_500_001)).toBeNull();
+    await budget.settle(after!, 1_000_000);
+    expect(await total()).toEqual({ spent: 1_500_000, held: 0 });
   });
 
   it("lets only one of two calls at once take the last of it", async () => {
@@ -108,7 +124,7 @@ describe("the assistant's budget", () => {
 
   it("refuses a first call that costs more than the whole budget", async () => {
     const budget = new Budget(env.DB, "2027-02", 5_000_000);
-    expect(await budget.hold(5_000_001)).toBe(false);
+    expect(await budget.hold(5_000_001)).toBeNull();
     expect(await env.DB.prepare(`SELECT * FROM ai_month`).first()).toBeNull();
   });
 });
