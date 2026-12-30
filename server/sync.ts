@@ -16,9 +16,9 @@ export interface Account {
   seq: number;
   /** Current layout version, 0 while there is none. */
   layout: number;
-  /** Characters kept in the history of its notes and in its layouts. */
+  /** Bytes its notes and layouts take in the database (migrations/0012_stored_bytes.sql). */
   stored: number;
-  /** Characters it may keep, when the owner gave it more than STORED_LIMIT (allowance.ts). */
+  /** Bytes it may keep, when the owner gave it more than STORED_LIMIT (allowance.ts). */
   room?: number | null;
   /** The Google account it signs in with (see migrations/0010), null until the first sign-in. */
   google?: string | null;

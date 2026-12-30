@@ -9,7 +9,15 @@ import { NOTE_LIMIT, wellFormed } from "../src/core/sheet";
 import { giveVersions, noRoom, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
-import { clockifyGet, connect, connection, disconnect, projects, readHours } from "./clockify";
+import {
+  clockifyGet,
+  connect,
+  connection,
+  disconnect,
+  projects,
+  readHours,
+  seal,
+} from "./clockify";
 import type { ClockifyGet } from "./clockify";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
@@ -31,6 +39,8 @@ export interface Bindings {
    * for single months: "5, 2027-01: 20". Not set: the assistant stays off.
    */
   AI_BUDGET?: string;
+  /** Seals the Clockify keys in the database: 32 random bytes in base64. */
+  CLOCKIFY_SECRET?: string;
 }
 
 export interface Deps {
@@ -412,7 +422,9 @@ export function createApp(deps: Deps) {
     }
     // Hours from Clockify, at most every five minutes, come in before the reply, which then
     // brings them along. Clockify failing or slow never fails a sync.
-    await readHours(c.env.DB, account, clockify, time).catch((e) => console.error(e));
+    await readHours(c.env.DB, account, clockify, time, c.env.CLOCKIFY_SECRET).catch((e) =>
+      console.error(e),
+    );
     const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion).catch(
       async (e: unknown) => {
         // Nothing was saved, so the day's allowance gets back what this took: the device sends
@@ -633,12 +645,15 @@ export function createApp(deps: Deps) {
   app.post("/clockify", signedIn, async (c) => {
     const body = await read(c, ClockifyKey);
     if (!body) return c.json({ error: "refused" }, 400);
+    // A key is kept sealed or not at all: without the secret none is taken.
+    const sealed = await seal(body.key, c.env.CLOCKIFY_SECRET);
+    if (!sealed) return c.json({ error: "unavailable" }, 503);
     const account = c.get("account");
     // Each key tried is a request to Clockify: counted as a change of the layout is.
     if (!(await takeLayout(c.env.DB, account.id, now()))) {
       return c.json({ error: "tries" }, 429);
     }
-    const done = await connect(c.env.DB, account.id, body.key, clockify);
+    const done = await connect(c.env.DB, account.id, body.key, sealed, clockify);
     return "name" in done ? c.json(done) : c.json({ error: done.problem }, 502);
   });
 
@@ -648,7 +663,8 @@ export function createApp(deps: Deps) {
   });
 
   app.get("/clockify/projects", signedIn, async (c) => {
-    const list = await projects(c.env.DB, c.get("account").id, clockify, now());
+    const { DB, CLOCKIFY_SECRET } = c.env;
+    const list = await projects(DB, c.get("account").id, clockify, now(), CLOCKIFY_SECRET);
     if (!list) return c.json({ error: "not connected" }, 404);
     return "problem" in list ? c.json({ error: list.problem }, 502) : c.json({ projects: list });
   });

@@ -5,6 +5,9 @@ import { sha256 } from "./tokens";
 export const SITE = "https://notes.test";
 export const DAY = 86_400_000;
 
+/** The tests' CLOCKIFY_SECRET: 32 bytes like the real one, but not random. */
+export const SECRET = btoa("a test secret, thirty-two bytes.");
+
 /**
  * Stands in for Google: the token "google:anna@example.com" signs in anna@example.com, and
  * "google:anna@example.com/2" another Google account with the same address.
@@ -22,7 +25,12 @@ export function testApp(bindings: Partial<Bindings> = {}, deps: Partial<Deps> = 
   return {
     clock,
     app: createApp({ verifyGoogle: fakeGoogle, now: () => clock.now, ...deps }),
-    bindings: { DB: env.DB, GOOGLE_CLIENT_ID: "test-client", ...bindings } as Bindings,
+    bindings: {
+      DB: env.DB,
+      GOOGLE_CLIENT_ID: "test-client",
+      CLOCKIFY_SECRET: SECRET,
+      ...bindings,
+    } as Bindings,
   };
 }
 

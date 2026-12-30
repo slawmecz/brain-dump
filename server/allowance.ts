@@ -11,11 +11,11 @@ export const DAILY_VERSIONS = 3000;
 export const DAILY_LAYOUTS = 200;
 
 /**
- * Characters an account may keep in the history of its notes and in its layouts: about five
- * years of two pages a day. An account at the limit takes about 150 MB of the database, so three
- * of them fit in a free one (500 MB).
+ * Bytes an account may keep in the database: the history of its notes, their current text and
+ * its layouts, counted as migrations/0012_stored_bytes.sql says. Years of daily notes, and three
+ * accounts at the limit fit in a free database (500 MB).
  */
-export const STORED_LIMIT = 100_000_000;
+export const STORED_LIMIT = 150_000_000;
 
 /** True when an account keeps as much as it may: STORED_LIMIT, or the room the owner gave it. */
 export const noRoom = (account: { stored: number; room?: number | null }) =>

@@ -135,6 +135,8 @@ const pl = {
   clockifyProblem: {
     refused: "Clockify nie przyjął tego klucza. Sprawdź, czy został skopiowany w całości.",
     tries: "Na dziś to już za dużo prób. Spróbuj jutro.",
+    unavailable:
+      "Teraz nie da się połączyć z Clockify: serwer nie jest przygotowany do przechowywania kluczy. Klucz nie został zapisany.",
     busy: "Clockify prosi o przerwę (darmowe konto: 30 zapytań na godzinę). Następna próba za kilka minut.",
     failed: "Clockify nie odpowiedział. Następna próba za kilka minut.",
     full: "Notatnik doszedł do dzisiejszego limitu zapisów, więc godziny dopiszą się jutro.",
@@ -429,6 +431,8 @@ const en: typeof pl = {
   clockifyProblem: {
     refused: "Clockify did not accept this key. Check that all of it was copied.",
     tries: "Too many tries for today. Try again tomorrow.",
+    unavailable:
+      "Clockify can't be connected now: the server is not set up to keep keys. The key was not saved.",
     busy: "Clockify asks for a pause (free plan: 30 requests an hour). The next try is in a few minutes.",
     failed: "Clockify did not answer. The next try is in a few minutes.",
     full: "The notebook reached today's limit of saves, so the hours come tomorrow.",

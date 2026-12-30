@@ -3,8 +3,8 @@
 //
 //   npm run admin -- invite [email]          a link for one new account, valid two weeks
 //   npm run admin -- accounts                who has an account, and how much each keeps
-//   npm run admin -- room <email> <millions> lets the account keep more characters than the
-//                                            100 million every account may keep
+//   npm run admin -- room <email> <MB>       lets the account keep more than the 150 MB every
+//                                            account may keep
 //   npm run admin -- export <email> <file.zip>
 //       all notes of an account with their whole history, the same file the app saves
 //   npm run admin -- move <email> <new>      the account signs in with another Google address;
@@ -237,7 +237,6 @@ const partName = (part: Part) =>
 
 const MB = 1_000_000;
 const mb = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
-const millions = (chars: number) => (chars / 1_000_000).toFixed(1);
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** What is wrong with a copy as it is on the disk, or null when it holds exactly the data. */
@@ -618,9 +617,9 @@ async function run() {
       );
       for (const user of results) {
         const since = new Date(Number(user.created)).toISOString().slice(0, 10);
-        // 100 million unless `room` gave it more (STORED_LIMIT in server/allowance.ts).
-        const room = Number(user.room ?? 100_000_000);
-        const kept = `${millions(Number(user.stored))} of ${millions(room)} million characters`;
+        // 150 MB unless `room` gave it more (STORED_LIMIT in server/allowance.ts).
+        const room = Number(user.room ?? 150 * MB);
+        const kept = `${mb(Number(user.stored))} of ${mb(room)}`;
         console.log(`${user.id}  ${user.email}  ${user.name}  since ${since}  keeps ${kept}`);
       }
       break;
@@ -628,13 +627,13 @@ async function run() {
     case "room": {
       const user = account(params[0]);
       const more = Number(params[1]);
-      if (!Number.isInteger(more) || more <= 100) {
-        throw new Error("Give the room in millions of characters, more than 100.");
+      if (!Number.isInteger(more) || more <= 150) {
+        throw new Error("Give the room in MB, more than 150.");
       }
-      sql(`UPDATE users SET room = ${more * 1_000_000} WHERE id = ${user.id}`);
+      sql(`UPDATE users SET room = ${more * MB} WHERE id = ${user.id}`);
       console.log(
-        `${user.email} may now keep ${more} million characters. The free database holds ` +
-          "500 MB for all accounts: `npx wrangler d1 info brain-dump` shows how much it holds.",
+        `${user.email} may now keep ${more} MB. The free database holds 500 MB for all ` +
+          "accounts: `npx wrangler d1 info brain-dump` shows how much it holds.",
       );
       break;
     }
