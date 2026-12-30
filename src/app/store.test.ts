@@ -148,11 +148,47 @@ describe("local store", () => {
     ]);
   });
 
-  it("keeps one earlier version when a typo is fixed, not one per key", async () => {
+  it("keeps no copy of a typo fixed while typing", async () => {
     const store = await Store.open(fresh(), jan);
     const at = retype(store, "", "Dentysta o 9", 1000);
     retype(store, "Dentysta o 9", "Dentysta o 10", at);
+    expect(unsent(store)).toEqual(["Dentysta o 10"]);
+  });
+
+  it("keeps the text from before a change made after a pause", async () => {
+    const store = await Store.open(fresh(), jan);
+    const at = retype(store, "", "Dentysta o 9", 1000);
+    retype(store, "Dentysta o 9", "Dentysta o 10", at + 31_000);
     expect(unsent(store)).toEqual(["Dentysta o 9", "Dentysta o 10"]);
+  });
+
+  it("keeps the text from before a deletion bigger than a typo", async () => {
+    const store = await Store.open(fresh(), jan);
+    const at = retype(store, "", "Zadzwonić do Bena w sprawie auta", 1000);
+    store.set("notes", "a1", "text", "Zadzwonić", at);
+    expect(unsent(store)).toEqual(["Zadzwonić do Bena w sprawie auta", "Zadzwonić"]);
+  });
+
+  it("loses at most 20 characters to backspace before it keeps the text", async () => {
+    const store = await Store.open(fresh(), jan);
+    const at = retype(store, "", "Zadzwonić do Bena w sprawie auta", 1000);
+    retype(store, "Zadzwonić do Bena w sprawie auta", "", at);
+    expect(unsent(store)).toEqual(["Zadzwonić do", ""]);
+  });
+
+  it("keeps a page typed with its typos fixed as it went in a few edits, not one per typo", async () => {
+    const store = await Store.open(fresh(), jan);
+    const sentence = "Dziś policzyłem błędy na nowych scenach. ";
+    let page = "";
+    let at = 1000;
+    for (let i = 0; i < 75; i++) {
+      at = retype(store, page, `${page}q`, at);
+      at = retype(store, `${page}q`, page + sentence, at);
+      page += sentence;
+    }
+    // 75 typos: one edit holds 20 of them, then the text before the next one is kept.
+    expect(unsent(store)).toHaveLength(4);
+    expect(unsent(store).at(-1)).toBe(page);
   });
 
   it("starts a new edit after the server has the last one", async () => {

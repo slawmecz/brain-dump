@@ -29,6 +29,8 @@ export interface Edit {
   at: number;
   /** 0 until the server has it, then 1; 2 when it is too long for the server and stays here. */
   sent: 0 | 1 | 2;
+  /** Characters of typos fixed while typing that are in no edit (see SMALL_FIX in store.ts). */
+  fixed?: number;
   /**
    * A value sent again after the server was restored from a backup. Its time came from the
    * server, so the server must not correct it for this device's clock.

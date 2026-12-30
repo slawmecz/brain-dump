@@ -309,6 +309,21 @@ html.modern .assistant textarea {
   white-space: nowrap;
 }
 
+/* A day may hold paragraphs: today's box starts three lines high. */
+.journal .day.first .box.text .cell {
+  min-height: calc(3.75em + 0.3rem);
+}
+
+/*
+ * A long day takes at most ten lines of a project's page or the desk and scrolls inside its
+ * box; typed in, it opens in full. The journal's own page shows every day in full.
+ */
+.journal:not(.whole) .box.text .cell:not(:focus),
+.today-line .box.text .cell:not(:focus) {
+  max-height: calc(12.5em + 0.3rem);
+  overflow-y: auto;
+}
+
 /* A box to type a journal's value in, its unit inside it: on a project's page and on the desk. */
 .modern-page .box {
   display: flex;

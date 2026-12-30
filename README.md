@@ -12,8 +12,9 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
 - Tables for days, months, yearly items, ledgers and lists grouped by category, with totals,
   averages and running sums where a table asks for them.
 - Notebooks of projects: a desk with the week's hours, one to-do list and today's line of every
-  project, and a tab per project with a journal and sections such as findings, literature and
-  ideas. A project starts from a template (research, sport, blank) or one saved from a project.
+  project, and a tab per project with a journal, whose day holds a line or pages, and sections
+  such as findings, literature and ideas. A project starts from a template (research, sport,
+  blank) or one saved from a project.
 - Hours from Clockify: with the account's own API key, a project can take its journal's hours
   from a Clockify project. The server reads them at most every five minutes while the app is
   open (a free Clockify workspace allows 30 requests an hour) and writes only the days that
@@ -24,8 +25,9 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
   server sends that project only, never the to-do list, and a link can be switched off.
 - Offline first: notes are saved in the browser and sent to the server when there is a
   connection, also after weeks offline.
-- Nothing is lost: every change is a new version, the database refuses to delete or overwrite
-  history, and the History panel brings back any earlier value or table layout.
+- Nothing is lost: every change is a new version (a typo fixed while typing is not a change of
+  its own), the database refuses to delete or overwrite history, and the History panel brings
+  back any earlier value or table layout.
 - Export of all notes to a ZIP with Excel and CSV files.
 - An assistant that changes the tables when asked, typed or spoken. It sees the layout of the
   tables, not the notes.

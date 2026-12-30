@@ -225,7 +225,7 @@ function Journal(props: SectionProps) {
   );
   let month = "";
   return (
-    <section class="journal" style={{ "--columns": columns.join(" ") }}>
+    <section class={all ? "journal whole" : "journal"} style={{ "--columns": columns.join(" ") }}>
       {!all && (
         <h2>
           <a href={address(page, section)}>{section.title}</a>{" "}
@@ -288,7 +288,7 @@ interface DayProps extends SectionProps {
 function DayLine({ page, section, store, lang, numbers, day, first, made }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
   return (
-    <div class="day">
+    <div class={first ? "day first" : "day"}>
       <span class="date">
         {WEEKDAYS[lang][new Date(year, month - 1, date).getDay()]} {date}
       </span>

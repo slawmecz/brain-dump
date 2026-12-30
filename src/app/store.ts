@@ -47,6 +47,24 @@ function within(part: string, whole: string): boolean {
   return i === part.length;
 }
 
+/** The characters of `old` that are gone from `now`: what lies between their common ends. */
+function takenOut(old: string, now: string): number {
+  const most = Math.min(old.length, now.length);
+  let start = 0;
+  while (start < most && old[start] === now[start]) start++;
+  let end = 0;
+  while (end < most - start && old[old.length - 1 - end] === now[now.length - 1 - end]) end++;
+  return old.length - start - end;
+}
+
+/**
+ * Typos fixed while typing are not kept: an edit may lose this many characters in all, and
+ * only within FIX_GAP of the last key. Each kept typo would be one more copy of the whole
+ * note in the history, which for a page of text is a page each.
+ */
+const SMALL_FIX = 20;
+const FIX_GAP = 30_000;
+
 const ACCOUNT = "account";
 
 /** The account whose notes this device opens at start, or null before the first sign-in. */
@@ -167,20 +185,25 @@ export class Store {
   /**
    * The edit that keeps a new value. While someone types on, or deletes back over what was
    * already there, the last unsent edit grows with the text: nothing would be lost, because its
-   * text is still in the new value or in the edit before it. Anything else, such as a note
-   * typed over before the server had it, or a pause of more than VERSION_GAP, starts a new
-   * edit, so the first text stays too.
+   * text is still in the new value or in the edit before it. So does a typo fixed while typing
+   * (see SMALL_FIX). Anything else, such as a note typed over before the server had it, a
+   * deletion after a pause, or a pause of more than VERSION_GAP, starts a new edit, so the
+   * text before it stays too.
    */
   private record(cell: StoredCell): Edit {
     const edits = this.mine.get(cell.k) ?? [];
     const last = edits.at(-1);
     const before = edits.at(-2);
-    const kept = (text: string) =>
-      within(text, cell.value) || (!!before && within(text, before.value));
-    if (last && !last.sent && cell.at - last.at < VERSION_GAP && kept(last.value)) {
-      last.value = cell.value;
-      last.at = cell.at;
-      return last;
+    if (last && !last.sent && cell.at - last.at < VERSION_GAP) {
+      const kept = within(last.value, cell.value) || (!!before && within(last.value, before.value));
+      const fixed = kept ? 0 : takenOut(last.value, cell.value);
+      const typo = cell.at - last.at < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
+      if (kept || typo) {
+        last.value = cell.value;
+        last.at = cell.at;
+        if (fixed) last.fixed = (last.fixed ?? 0) + fixed;
+        return last;
+      }
     }
     const { k, page, row, col, value, at } = cell;
     const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };

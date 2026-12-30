@@ -429,6 +429,33 @@ test("a project kept as a template starts new projects with its shown sections",
   await expect(dayBox(page, "Trening")).toBeVisible();
 });
 
+test("a day holds paragraphs, and a long day stays ten lines high until it is typed in", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const today = dayBox(page, "Notatka");
+  await today.click();
+  await page.keyboard.type("Pierwsza linia");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Druga linia");
+  await expect(today).toHaveValue("Pierwsza linia\nDruga linia");
+
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const day = dayBox(page, "Notatka", yesterday);
+  const paragraphs = Array.from({ length: 30 }, (_, i) => `Akapit ${i + 1}: co dziś wyszło.`);
+  await day.fill(paragraphs.join("\n\n"));
+  await today.click();
+  const heights = () => day.evaluate((box) => [box.clientHeight, box.scrollHeight]);
+  const [shown, all] = await heights();
+  expect(shown).toBeLessThan(all / 3);
+  await day.click();
+  const [open, full] = await heights();
+  expect(open).toBeGreaterThanOrEqual(full - 2);
+});
+
 test("Start again leaves the menu once a journal holds a note", async ({ page, baseURL }) => {
   await projectsNotebook(page, baseURL!);
   await openProject(page, "Badania");
