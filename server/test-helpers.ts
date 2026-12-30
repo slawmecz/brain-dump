@@ -5,11 +5,14 @@ import { sha256 } from "./tokens";
 export const SITE = "https://notes.test";
 export const DAY = 86_400_000;
 
-/** Stands in for Google: the token "google:anna@example.com" signs in anna@example.com. */
+/**
+ * Stands in for Google: the token "google:anna@example.com" signs in anna@example.com, and
+ * "google:anna@example.com/2" another Google account with the same address.
+ */
 async function fakeGoogle(token: string) {
   if (!token.startsWith("google:")) throw new Error("not signed by Google");
-  const email = token.slice("google:".length);
-  return { email, name: email.split("@")[0] };
+  const [email, sub = `id-${email}`] = token.slice("google:".length).split("/");
+  return { email, name: email.split("@")[0], sub };
 }
 
 export type TestApp = ReturnType<typeof testApp>;

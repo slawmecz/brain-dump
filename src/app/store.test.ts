@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { dbName } from "./db";
-import { lastAccount, Store, switchAccount } from "./store";
+import { forgetAccount, lastAccount, Store, switchAccount } from "./store";
 
 const jan = new Date(2027, 0, 5);
 let n = 0;
@@ -335,6 +335,30 @@ describe("local store", () => {
     expect(store.waiting()).toEqual({ count: 2, since: 1000 });
     await store.confirm(store.unsentCells());
     expect(store.waiting()).toBeNull();
+  });
+
+  it("opens no account after signing out, and keeps the account's notes on the device", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    try {
+      const anna = { id: 503, email: "anna@example.com", name: "Anna", ai: false };
+      await switchAccount(anna);
+      const annas = await Store.open(dbName(lastAccount()!), jan);
+      annas.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+
+      forgetAccount();
+
+      expect(lastAccount()).toBeNull();
+      const again = await Store.open(dbName(503), jan);
+      expect(again.user?.email).toBe("anna@example.com");
+      expect(unsent(again)).toEqual(["Dentysta 9:00"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the notes of one account when someone else signs in on the same device", async () => {

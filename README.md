@@ -148,7 +148,9 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
 
 - New accounts need an invite. The first account that opens a link uses it up, also one that
   exists already, so a link can't be passed on. Google ID tokens are checked on the server, and
-  the session is an HttpOnly `__Host-` cookie whose hash is all the server keeps.
+  an account stays with the Google account that first signed in to it, so an address that
+  passes to someone else doesn't open its notes. The session is an HttpOnly `__Host-` cookie
+  whose hash is all the server keeps.
 - Writes are accepted only as JSON from the site's own origin.
 - One account may save 3,000 new versions of notes and 200 layouts a day (UTC) and keep 100
   million characters in all ([server/allowance.ts](server/allowance.ts)), so it can't use up
@@ -162,5 +164,5 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   the key in a header, and the server answers with that one project, read-only, at most 300
   times a day per link ([server/share.ts](server/share.ts)). An account has at most ten live
   links, and one switched off stops at once.
-- No analytics, ads or tracking, and search engines are asked not to index the site. See
-  [the privacy page](public/privacy.html).
+- No analytics, ads or tracking. Search engines may show the start page and the privacy page
+  only, never a page a share link opens. See [the privacy page](public/privacy.html).

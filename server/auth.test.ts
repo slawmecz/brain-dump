@@ -49,6 +49,29 @@ describe("sign-in", () => {
     expect((await browser.json("/me")).user.email).toBe("anna@example.com");
   });
 
+  it("keeps the Google account of the first sign-in and refuses another with the same address", async () => {
+    const t = testApp();
+    await signUp(t, "anna@example.com");
+    const other = await new Browser(t).call("/login", { credential: "google:anna@example.com/2" });
+    expect(other.status).toBe(403);
+    expect(await other.json()).toEqual({ error: "google account" });
+    const same = await new Browser(t).call("/login", { credential: "google:anna@example.com" });
+    expect(same.status).toBe(200);
+  });
+
+  it("takes the Google account of an account made before they were kept at its next sign-in", async () => {
+    const t = testApp();
+    await env.DB.prepare(
+      `INSERT INTO users (email, name, created) VALUES ('anna@example.com', 'Anna', 0)`,
+    ).run();
+    const first = await new Browser(t).call("/login", { credential: "google:anna@example.com/7" });
+    expect(first.status).toBe(200);
+    const row = await env.DB.prepare(`SELECT google FROM users`).first<{ google: string }>();
+    expect(row?.google).toBe("7");
+    const other = await new Browser(t).call("/login", { credential: "google:anna@example.com/8" });
+    expect(other.status).toBe(403);
+  });
+
   it("uses an invite only once", async () => {
     const t = testApp();
     await addInvite("code-1", t.clock.now);

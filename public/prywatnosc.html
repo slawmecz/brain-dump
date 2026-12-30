@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Co Brain Dump, aplikacja do notatek dla zaproszonych osób, przechowuje o Tobie i dlaczego."
+    />
+    <link rel="canonical" href="https://notes.slawek.page/prywatnosc" />
+    <link rel="alternate" hreflang="en" href="https://notes.slawek.page/privacy" />
+    <link rel="alternate" hreflang="pl" href="https://notes.slawek.page/prywatnosc" />
+    <title>Prywatność · Brain Dump</title>
+    <style>
+      body {
+        max-width: 40rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        font:
+          18px/1.55 system-ui,
+          sans-serif;
+        color: #000;
+        background: #fff;
+      }
+      h1 {
+        font-size: 1.6rem;
+      }
+      h2 {
+        margin-top: 1.6rem;
+        font-size: 1.15rem;
+      }
+    </style>
+  </head>
+  <body>
+    <p><a href="/privacy" lang="en">English</a></p>
+    <h1>Prywatność</h1>
+    <p>
+      Brain Dump to mała aplikacja do notatek dla zaproszonych osób. Ta strona mówi, co aplikacja
+      przechowuje o Tobie i dlaczego.
+    </p>
+
+    <h2>Co jest przechowywane</h2>
+    <ul>
+      <li>
+        Adres e-mail, nazwa i identyfikator Twojego konta Google (numer, który Google mu nadaje i
+        który się nie zmienia), żeby wiedzieć, kim jesteś, gdy się logujesz. Nic więcej z konta
+        Google nie jest przechowywane.
+      </li>
+      <li>
+        Twoje notatki i tabele razem z każdą wcześniejszą wersją, żeby nic, co napiszesz, nie
+        zginęło.
+      </li>
+      <li>
+        Sesja logowania: losowy kod w ciasteczku na Twoim urządzeniu. Serwer przechowuje tylko jego
+        odcisk (skrót).
+      </li>
+    </ul>
+    <p>
+      Notatki są zapisane w bazie danych w Europie, prowadzonej przez firmę Cloudflare, a ich kopia
+      zostaje w Twojej przeglądarce, żeby aplikacja działała bez internetu.
+    </p>
+
+    <h2>Asystent</h2>
+    <p>
+      Konta z włączonym asystentem mogą go prosić o zmiany w tabelach. To, co do niego piszesz, oraz
+      układ Twoich tabel (ich nazwy i kolumny, bez Twoich notatek) trafia do firmy Anthropic, która
+      obsługuje model językowy. Jeśli mówisz zamiast pisać, przeglądarka zamienia mowę na tekst;
+      Chrome robi to przez Google.
+    </p>
+
+    <h2>Linki do czytania</h2>
+    <p>
+      Możesz zrobić link, który pokazuje komuś jeden z Twoich projektów, tylko do czytania i bez
+      logowania. Kto ma link, widzi ten projekt w obecnej postaci i nic więcej z Twoich notatek: ani
+      listy zadań, ani innych projektów. Serwer przechowuje odcisk (skrót) linku, nazwę, którą mu
+      nadasz, kiedy go zrobiono i wyłączono, ostatni dzień, w którym go otwarto, i ile razy otwarto
+      go tego dnia. Wyłączony link od razu przestaje działać. Strona, którą otwiera link, niczego
+      nie zapisuje na urządzeniu osoby, która czyta.
+    </p>
+
+    <h2>Clockify</h2>
+    <p>
+      Jeśli połączysz Clockify, serwer przechowuje Twój klucz API Clockify razem z identyfikatorem,
+      nazwą i strefą czasową Twojego użytkownika Clockify oraz jego aktywnym obszarem roboczym. Gdy
+      aplikacja jest otwarta, co kilka minut używa klucza, żeby odczytać Twoje wpisy czasu z
+      ostatnich pięciu tygodni, i wpisuje godziny połączonych projektów do ich dzienników, gdzie są
+      przechowywane jak inne notatki. Klucz nigdy nie wraca do Twojej przeglądarki i nie służy do
+      niczego innego; nic nie jest zapisywane w Clockify. Odłączenie usuwa klucz z serwera, a
+      wpisane już godziny zostają.
+    </p>
+
+    <h2>Czego się nie robi</h2>
+    <p>
+      Nie ma reklam, statystyk odwiedzin ani śledzących ciasteczek. Twoje notatki nie są sprzedawane
+      ani nikomu pokazywane, chyba że zrobisz link do projektu. Wyszukiwarki mogą pokazywać stronę
+      startową i tę stronę, nigdy Twoich notatek ani strony otwieranej przez link.
+    </p>
+
+    <h2>Kopie zapasowe</h2>
+    <p>
+      Cloudflare przechowuje punkty przywracania całej bazy przez 7 dni, żeby można ją było
+      przywrócić, gdyby coś się zepsuło. Raz w tygodniu osoba, która prowadzi aplikację, kopiuje też
+      na swój komputer notatki kont, którymi się opiekuje; innych kont tam nie ma. Ta osoba ma
+      techniczny dostęp do zapisanych danych i używa go tylko do kopii zapasowych i napraw.
+    </p>
+
+    <h2>Usunięcie danych</h2>
+    <p>
+      Aplikacja nigdy nie usuwa notatek, żeby nic nie zginęło przez pomyłkę. Jeśli chcesz, żeby
+      Twoje konto i notatki zostały usunięte, powiedz o tym osobie, która Cię zaprosiła.
+    </p>
+
+    <p>Ostatnia zmiana: 29 grudnia 2026.</p>
+  </body>
+</html>

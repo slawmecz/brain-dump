@@ -17,7 +17,8 @@ interface Options {
 }
 
 function idToken({ claims, issuer, audience, expires, key }: Options = {}) {
-  return new SignJWT({ email: "Anna@Example.com", email_verified: true, name: "Anna", ...claims })
+  const payload = { sub: "1001", email: "Anna@Example.com", email_verified: true, name: "Anna" };
+  return new SignJWT({ ...payload, ...claims })
     .setProtectedHeader({ alg: "RS256", kid: "g1" })
     .setIssuer(issuer ?? "https://accounts.google.com")
     .setAudience(audience ?? "client-1")
@@ -31,6 +32,7 @@ describe("Google ID tokens", () => {
     expect(await verifyGoogle(await idToken(), "client-1", keys)).toEqual({
       email: "anna@example.com",
       name: "Anna",
+      sub: "1001",
     });
   });
 
@@ -61,5 +63,10 @@ describe("Google ID tokens", () => {
 
   it("refuses everything when the client id is missing", async () => {
     await expect(verifyGoogle(await idToken({ audience: "" }), "", keys)).rejects.toThrow();
+  });
+
+  it("refuses a token that names no Google account", async () => {
+    const token = await idToken({ claims: { sub: undefined } });
+    await expect(verifyGoogle(token, "client-1", keys)).rejects.toThrow("no Google account");
   });
 });

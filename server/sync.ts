@@ -18,6 +18,8 @@ export interface Account {
   layout: number;
   /** Characters kept in the history of its notes and in its layouts. */
   stored: number;
+  /** The Google account it signs in with (see migrations/0010), null until the first sign-in. */
+  google?: string | null;
 }
 
 export interface SyncReply {

@@ -156,3 +156,27 @@ test("switching to English leaves every number as it was typed, and History take
   await historyPanel(page).getByRole("button", { name: "Zamknij", exact: true }).click();
   expect(await worked()).toEqual(before);
 });
+
+test("signs out once the server is reached, after sending what waits, and keeps the notes here", async ({
+  page,
+  context,
+}) => {
+  const cell = page.getByRole("textbox", { name: `Godz. 12.${month}.${year}`, exact: true });
+  await context.setOffline(true);
+  await cell.fill("7");
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const signOut = historyPanel(page).getByRole("button", { name: "Wyloguj się", exact: true });
+  await signOut.click();
+  await expect(historyPanel(page)).toContainText("Nie ma połączenia z serwerem.");
+  await expect(cell).toHaveValue("7");
+
+  const sent = sentToServer(page, "7");
+  await context.setOffline(false);
+  await signOut.click();
+  await sent;
+  await expect(page.getByRole("heading", { name: "Brain Dump" })).toBeVisible();
+  await expect(page.locator("main.signin")).toContainText("Zaloguj się kontem Google.");
+  expect(await page.evaluate(() => localStorage.getItem("account"))).toBeNull();
+  const kept = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  expect(kept).toContain("brain-dump-1");
+});

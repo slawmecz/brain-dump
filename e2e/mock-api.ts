@@ -48,6 +48,8 @@ class Account {
   layouts: { version: number; at: number; layout: Layout }[] = [];
   seq = 0;
   clockify: { name: string; checked: number; problem: string } | null = null;
+  /** After "Sign out" /me answers 401, as the real server does for a device with no session. */
+  signedOut = false;
 
   constructor(kind: "tables" | "projects" | "new") {
     if (kind === "new") return;
@@ -186,7 +188,13 @@ export function mockApi(): Plugin {
         const query = (name: string, otherwise: number) =>
           Number(url.searchParams.get(name) ?? otherwise);
 
+        if (url.pathname === "/logout" && req.method === "POST") {
+          account.signedOut = true;
+          res.statusCode = 204;
+          return res.end();
+        }
         if (url.pathname === "/me") {
+          if (account.signedOut) return send(res, 401, {});
           return send(res, 200, {
             user: { id: 1, email: "demo@example.com", name: "Demo", ai: true },
           });

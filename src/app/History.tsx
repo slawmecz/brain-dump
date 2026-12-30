@@ -7,7 +7,7 @@ import { api } from "./api";
 import { useCopy } from "./copy";
 import type { Strings } from "./i18n";
 import { restoreLayout } from "./restore";
-import type { Store } from "./store";
+import { forgetAccount, type Store } from "./store";
 import { Button } from "./ui";
 
 /** A value as the server lists it: long ones are cut, and read whole by their id. */
@@ -75,10 +75,21 @@ export function History(props: Props) {
   const [done, setDone] = useState("");
   const [empty, setEmpty] = useState(false);
   const [languageProblem, setLanguageProblem] = useState("");
+  const [signOutProblem, setSignOutProblem] = useState("");
   const working = useRef(false);
   const copy = useCopy(store, t, sync);
 
   const failed = () => setProblem(navigator.onLine ? t.historyFailed : t.historyOffline);
+
+  /** Sends what waits, ends the session, and shows the sign-in screen; the notes stay here. */
+  async function signOut() {
+    setSignOutProblem("");
+    await sync().catch(() => undefined);
+    const res = await api("/api/logout", { method: "POST" }).catch(() => null);
+    if (!res?.ok) return setSignOutProblem(t.signOutOffline);
+    forgetAccount();
+    location.reload();
+  }
 
   /** One thing at a time, so a double click can't bring something back twice. */
   async function act(job: () => Promise<void>) {
@@ -316,6 +327,13 @@ export function History(props: Props) {
         {languageProblem && (
           <p class="problem" role="alert">
             {languageProblem}
+          </p>
+        )}
+        <p>{t.signOutText}</p>
+        <Button onClick={() => void signOut()}>{t.signOut}</Button>
+        {signOutProblem && (
+          <p class="problem" role="alert">
+            {signOutProblem}
           </p>
         )}
       </div>

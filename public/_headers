@@ -12,7 +12,6 @@
   Referrer-Policy: strict-origin
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
-  X-Robots-Tag: noindex, nofollow, noarchive
 
 # The pages and the files that name the current version are checked on every load.
 /
@@ -21,11 +20,15 @@
 /index.html
   Cache-Control: no-cache
 
+# Search engines may show the start page and the privacy page, never a page a share link opens
+# (the link's key is after the #, which no server sees). robots.txt keeps them out of /api/.
 /share
   Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow, noarchive
 
 /share.html
   Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow, noarchive
 
 /sw.js
   Cache-Control: no-cache

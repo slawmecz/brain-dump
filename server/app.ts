@@ -169,7 +169,7 @@ function publicUser(env: Bindings, account: Account) {
   };
 }
 
-const ACCOUNT = `SELECT id, email, name, seq, layout FROM users`;
+const ACCOUNT = `SELECT id, email, name, seq, layout, google FROM users`;
 
 export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
@@ -303,9 +303,16 @@ export function createApp(deps: Deps) {
       }
     }
     if (!account) return c.json({ error: "invite" }, 403);
+    // An address can pass to another Google account: the notes stay with the first one.
+    if (account.google && account.google !== profile.sub) {
+      return c.json({ error: "google account" }, 403);
+    }
 
     const token = newToken();
     await db.batch([
+      db
+        .prepare(`UPDATE users SET google = ? WHERE id = ? AND google IS NULL`)
+        .bind(profile.sub, account.id),
       db.prepare(`DELETE FROM sessions WHERE user = ? AND expires < ?`).bind(account.id, time),
       db
         .prepare(`INSERT INTO sessions (hash, user, expires) VALUES (?, ?, ?)`)

@@ -25,12 +25,17 @@ const pl = {
     "Serwer przyjął już dziś tyle zmian z tego konta, ile może – resztę wyślę jutro. Notatki są zapisane na tym komputerze.",
   full: "Na serwerze nie ma już miejsca na notatki tego konta – są tylko na tym komputerze. Powiedz o tym osobie, od której masz zaproszenie.",
   signIn: "Zaloguj się",
+  about:
+    "Notatki dzień po dniu, jak w papierowym kalendarzu, albo w projektach z dziennikiem i listą zadań. Działa bez internetu i pamięta każdą wersję. Konto zakłada się z zaproszenia.",
   signInText: "Zaloguj się kontem Google. Potem aplikacja pamięta Cię na tym urządzeniu.",
   inviteNeeded: "To konto nie ma jeszcze zaproszenia. Poproś o link z zaproszeniem.",
+  otherGoogle:
+    "Notatnik tego adresu należy do innego konta Google. Napisz do osoby, która Cię zaprosiła.",
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
   noStorage: "Ta przeglądarka nie pozwala zapisywać notatek.",
   loading: "Wczytuję…",
   privacy: "Prywatność",
+  privacyPage: "/prywatnosc",
   brokenTab:
     "Tej zakładki nie da się pokazać. Notatki są zapisane, a w Historii można przywrócić wcześniejszy układ.",
   close: "Zamknij",
@@ -90,6 +95,10 @@ const pl = {
   startAgain: "Zacznij od nowa",
   languageText: "Język aplikacji: polski. Twoje nazwy, wpisy i liczby zostają takie, jak są.",
   otherLanguage: "English",
+  signOutText:
+    "Po wylogowaniu to urządzenie pokaże logowanie. Notatki zostają na serwerze i tutaj, a to, czego jeszcze nie wysłano, pójdzie, gdy znowu się tu zalogujesz.",
+  signOut: "Wyloguj się",
+  signOutOffline: "Nie ma połączenia z serwerem. Wyloguj się, gdy będzie internet.",
   shareLinks: "Linki do czytania",
   shareText:
     "Link otwiera jeden projekt każdemu, kto go ma: tylko do czytania i bez logowania. Nie pokazuje listy zadań ani innych projektów. Wyłączony link od razu przestaje działać, ale tego, co ktoś już przeczytał, nie da się cofnąć.",
@@ -303,12 +312,17 @@ const en: typeof pl = {
     "The server has taken as many changes from this account today as it can – the rest go out tomorrow. Your notes are saved here.",
   full: "This account has no more room on the server – its notes are only on this device. Tell the person who invited you.",
   signIn: "Sign in",
+  about:
+    "Notes by the day, like in a paper calendar, or in projects with a journal and a to-do list. Works offline and keeps every version. Accounts are by invitation.",
   signInText: "Sign in with Google. The app then remembers you on this device.",
   inviteNeeded: "This account has no invite yet. Ask for an invite link.",
+  otherGoogle:
+    "The notebook of this address belongs to another Google account. Ask the person who invited you.",
   loginFailed: "Sign-in failed. Please try again.",
   noStorage: "This browser does not allow saving notes.",
   loading: "Loading…",
   privacy: "Privacy",
+  privacyPage: "/privacy",
   brokenTab:
     "This tab can't be shown. Its notes are kept, and History can bring back an earlier layout.",
   close: "Close",
@@ -368,6 +382,10 @@ const en: typeof pl = {
   startAgain: "Start again",
   languageText: "App language: English. Your names, notes and numbers stay as they are.",
   otherLanguage: "Polski",
+  signOutText:
+    "After signing out, this device shows the sign-in screen. Your notes stay on the server and here, and anything not sent yet goes out when you sign in here again.",
+  signOut: "Sign out",
+  signOutOffline: "No connection to the server. Sign out when you are online.",
   shareLinks: "Share links",
   shareText:
     "A link opens one project to anyone who has it, read-only and without signing in. It never shows the to-do list or other projects. A link switched off stops working at once, but what was read before can't be taken back.",

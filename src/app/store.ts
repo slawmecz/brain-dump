@@ -88,6 +88,11 @@ export async function switchAccount(user: User): Promise<void> {
   localStorage.setItem(ACCOUNT, String(user.id));
 }
 
+/** After signing out this device opens no account at start. The notes stay in its database. */
+export function forgetAccount(): void {
+  localStorage.removeItem(ACCOUNT);
+}
+
 /** The notes in memory, saved to IndexedDB on every change and sent to the server by the syncer. */
 export class Store {
   readonly sheet = new Sheet();

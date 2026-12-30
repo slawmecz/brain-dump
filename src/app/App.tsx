@@ -460,7 +460,10 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
     const invite = new URLSearchParams(location.search).get("invite") ?? undefined;
     const res = await post("/api/login", { credential, invite }).catch(() => null);
     if (!res) return setMessage(t.offline);
-    if (res.status === 403) return setMessage(t.inviteNeeded);
+    if (res.status === 403) {
+      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+      return setMessage(error === "google account" ? t.otherGoogle : t.inviteNeeded);
+    }
     if (!res.ok) return setMessage(t.loginFailed);
     await signedIn(((await res.json()) as { user: User }).user);
   }
@@ -499,11 +502,12 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
   return (
     <main class="signin">
       <h1>{t.appName}</h1>
+      <p>{t.about}</p>
       <p>{t.signInText}</p>
       <div class="google" ref={button} />
       {message && <p class="message">{message}</p>}
       <p class="privacy">
-        <a href="/privacy">{t.privacy}</a>
+        <a href={t.privacyPage}>{t.privacy}</a>
       </p>
     </main>
   );

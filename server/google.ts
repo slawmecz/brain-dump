@@ -3,6 +3,8 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 export interface GoogleProfile {
   email: string;
   name: string;
+  /** Google's id of the account, which stays when its address changes. */
+  sub: string;
 }
 
 const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
@@ -22,8 +24,10 @@ export async function verifyGoogle(
   if (typeof payload.email !== "string" || payload.email_verified !== true) {
     throw new Error("Google has not confirmed this email address");
   }
+  if (!payload.sub) throw new Error("The token names no Google account");
   return {
     email: payload.email.toLowerCase(),
     name: typeof payload.name === "string" ? payload.name : "",
+    sub: payload.sub,
   };
 }
