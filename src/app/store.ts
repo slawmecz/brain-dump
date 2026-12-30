@@ -1,5 +1,5 @@
 import type { Layout } from "../core/layout";
-import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP } from "../core/sheet";
+import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP, wellFormed } from "../core/sheet";
 import { isStarterCell } from "../core/starters";
 import { showAccount } from "./api";
 import {
@@ -10,11 +10,14 @@ import {
   editId,
   getMeta,
   openDb,
-  putCells,
+  otherDbs,
+  putReceived,
+  markSent,
   putEdits,
   restartSync,
   saveEdit,
   setMeta,
+  sendableCount,
   unsentEdits,
   type Edit,
   type StoredCell,
@@ -33,19 +36,12 @@ export interface CellValue {
   col: string;
   value: string;
   at: number;
+  /** The server's change number (see StoredCell.seq); an older server sends none. */
+  seq?: number;
 }
 
 export const cellKey = (page: string, row: string, col: string) =>
   `${page}\u001f${row}\u001f${col}`;
-
-/** True when every character of `part` is in `whole`, in the same order. */
-function within(part: string, whole: string): boolean {
-  let i = 0;
-  for (let j = 0; j < whole.length && i < part.length; j++) {
-    if (whole[j] === part[i]) i++;
-  }
-  return i === part.length;
-}
 
 /** The characters of `old` that are gone from `now`: what lies between their common ends. */
 function takenOut(old: string, now: string): number {
@@ -88,6 +84,11 @@ export async function switchAccount(user: User): Promise<void> {
   localStorage.setItem(ACCOUNT, String(user.id));
 }
 
+/** After signing out this device opens no account at start. The notes stay in its database. */
+export function forgetAccount(): void {
+  localStorage.removeItem(ACCOUNT);
+}
+
 /** The notes in memory, saved to IndexedDB on every change and sent to the server by the syncer. */
 export class Store {
   readonly sheet = new Sheet();
@@ -97,6 +98,11 @@ export class Store {
   cursor = 0;
   /** The server's database as of the last sync; null before the first one. */
   epoch: string | null = null;
+  /**
+   * Since the database was put back, this device's layout may be one the server lost: it is
+   * offered once before the device takes another from the server, even when a tab closes first.
+   */
+  offerLayout = false;
   /** This device failed to save a note: it is only in memory until the server has it. */
   notSaved = false;
   /** Called after each local edit, so the syncer can send it. */
@@ -114,11 +120,12 @@ export class Store {
 
   static async open(name: string, now = new Date()): Promise<Store> {
     const store = new Store(await openDb(name));
-    const [layout, user, cursor, epoch] = await Promise.all([
+    const [layout, user, cursor, epoch, offerLayout] = await Promise.all([
       getMeta<{ version: number; data: Layout }>(store.db, "layout"),
       getMeta<User>(store.db, "user"),
       getMeta<number>(store.db, "cursor"),
       getMeta<string>(store.db, "epoch"),
+      getMeta<boolean>(store.db, "offerLayout"),
     ]);
     store.layout = layout?.data ?? null;
     store.layoutVersion = layout?.version ?? 0;
@@ -126,10 +133,30 @@ export class Store {
     if (user) showAccount(user.id);
     store.cursor = cursor ?? 0;
     store.epoch = epoch ?? null;
+    store.offerLayout = offerLayout ?? false;
     for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
     const year = now.getFullYear();
-    await store.loadYears(["", String(year), String(year - 1)]);
+    // The next year too: a device or Clockify in a time zone ahead may have written in it.
+    await store.loadYears(["", String(year + 1), String(year), String(year - 1)]);
     return store;
+  }
+
+  /**
+   * Other accounts that signed in on this device and have notes here that the server lacks.
+   * Those go out only when that account signs in here again, so whoever is here now is told.
+   */
+  async othersWaiting(): Promise<{ email: string; count: number }[]> {
+    const found: { email: string; count: number }[] = [];
+    for (const name of await otherDbs(this.db.name)) {
+      const db = await openDb(name);
+      try {
+        const [count, user] = await Promise.all([sendableCount(db), getMeta<User>(db, "user")]);
+        if (count && user) found.push({ email: user.email, count });
+      } finally {
+        db.close();
+      }
+    }
+    return found;
   }
 
   subscribe(listener: () => void): () => void {
@@ -147,9 +174,16 @@ export class Store {
     if (!missing.length) return;
     for (const y of missing) this.years.add(y);
     const found = await Promise.all(missing.map((y) => cellsOfYear(this.db, y)));
-    for (const cell of found.flat()) {
+    // What this device typed last, while it waits: another tab, which knew nothing of it, may
+    // have stored an older value from the server over it. Its next sync settles which one won.
+    const waiting = new Map<string, Edit>();
+    for (const edit of this.outbox.values()) {
+      if (edit.at >= (waiting.get(edit.k)?.at ?? -Infinity)) waiting.set(edit.k, edit);
+    }
+    for (const stored of found.flat()) {
       // Typed or received while the year was loading: newer than what was read from disk.
-      if (this.shown.has(cell.k)) continue;
+      if (this.shown.has(stored.k)) continue;
+      const cell = waiting.get(stored.k) ?? stored;
       this.sheet.set(cell.page, cell.row, cell.col, cell.value);
       this.shown.set(cell.k, cell.at);
     }
@@ -160,14 +194,15 @@ export class Store {
    * Something the user typed. It is stamped later than the value it replaces, even when this
    * device's clock is behind, so an edit made while looking at a value always wins over it.
    */
-  set(page: string, row: string, col: string, value: string, now = Date.now()): void {
+  set(page: string, row: string, col: string, typed: string, now = Date.now()): void {
+    const value = wellFormed(typed);
     if (this.sheet.get(page, row, col) === value) return;
     const k = cellKey(page, row, col);
     const at = Math.max(now, (this.shown.get(k) ?? 0) + 1);
     this.sheet.set(page, row, col, value);
     this.shown.set(k, at);
     const cell: StoredCell = { k, page, row, col, value, at, y: cellYear(row, col) };
-    const edit = this.record(cell);
+    const edit = this.record(cell, now);
     try {
       saveEdit(this.db, cell, edit).catch(() => this.saveFailed());
     } catch {
@@ -190,23 +225,28 @@ export class Store {
    * deletion after a pause, or a pause of more than VERSION_GAP, starts a new edit, so the
    * text before it stays too.
    */
-  private record(cell: StoredCell): Edit {
+  private record(cell: StoredCell, now: number): Edit {
     const edits = this.mine.get(cell.k) ?? [];
     const last = edits.at(-1);
-    const before = edits.at(-2);
-    if (last && !last.sent && cell.at - last.at < VERSION_GAP) {
-      const kept = within(last.value, cell.value) || (!!before && within(last.value, before.value));
+    // By this device's clock: a stamp may run ahead of it, a millisecond after the one before.
+    const pause = last ? Math.abs(now - (last.typed ?? last.at)) : Infinity;
+    if (last && !last.sent && pause < VERSION_GAP) {
+      // Typed on: the new value is the last one with text put in at one place.
+      const kept = takenOut(last.value, cell.value) === 0 || !!last.cut;
       const fixed = kept ? 0 : takenOut(last.value, cell.value);
-      const typo = cell.at - last.at < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
+      const typo = pause < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
       if (kept || typo) {
+        if (takenOut(cell.value, last.value) > 0) delete last.cut;
         last.value = cell.value;
         last.at = cell.at;
+        last.typed = now;
         if (fixed) last.fixed = (last.fixed ?? 0) + fixed;
         return last;
       }
     }
     const { k, page, row, col, value, at } = cell;
-    const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };
+    const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0, typed: now };
+    if (last && takenOut(value, last.value) === 0) edit.cut = true;
     this.mine.set(k, [...edits.slice(-1), edit]);
     this.hold(k);
     this.outbox.set(edit.n, edit);
@@ -289,32 +329,66 @@ export class Store {
       this.notSaved = false;
       this.changed();
     }
-    if (confirmed.length) await putEdits(this.db, confirmed);
+    if (!confirmed.length) return;
+    // Another tab typed on in one of them: this tab sends that text too, and shows it unless
+    // something typed later is on the screen.
+    for (const edit of await markSent(this.db, confirmed)) {
+      this.outbox.set(edit.n, edit);
+      if (this.years.has(cellYear(edit.row, edit.col)) && !this.showsLater(edit)) {
+        this.sheet.set(edit.page, edit.row, edit.col, edit.value);
+        this.shown.set(edit.k, edit.at);
+      }
+      this.changed();
+    }
+  }
+
+  /**
+   * Whether the screen shows a text later than `edit`, which another tab typed. When this tab
+   * typed the one shown, the times of the last keys tell, both by this device's clock: stamps
+   * can't, as on a clock that is behind they count up from the server's value (see set).
+   */
+  private showsLater(edit: Edit): boolean {
+    const own = this.mine.get(edit.k)?.at(-1);
+    const onScreen = own && this.sheet.get(own.page, own.row, own.col) === own.value;
+    if (onScreen && own.typed !== undefined && edit.typed !== undefined) {
+      return own.typed > edit.typed;
+    }
+    return (this.shown.get(edit.k) ?? 0) > edit.at;
   }
 
   /**
    * Values from the server (other devices, the assistant). An edit here that is not sent yet
-   * stays: the server compares the two when it gets it and sends back the one that won.
+   * stays: the server compares the two when it gets it and sends back the one that won. So does
+   * a later answer that another tab took in. Without a cursor (the answer to what was sent as
+   * the page closed) the position stays as it is. `sent`: the edits the answered request carried.
    */
-  async receive(cells: CellValue[], cursor: number): Promise<void> {
-    const stored: StoredCell[] = [];
+  async receive(cells: CellValue[], cursor?: number, sent: Edit[] = []): Promise<void> {
+    // A year later than this tab's (it was left open over New Year, or a date ahead) is loaded
+    // first, so what comes in shows and is never typed over unseen. Older years wait on disk.
+    const newest = Math.max(...[...this.years].map(Number));
+    const ahead = new Set(cells.map((c) => cellYear(c.row, c.col)).filter((y) => +y > newest));
+    if (ahead.size) await this.loadYears([...ahead]);
     const waiting = new Set([...this.outbox.values()].map((edit) => edit.k));
-    for (const c of cells) {
-      const k = cellKey(c.page, c.row, c.col);
-      if (waiting.has(k)) continue;
-      const cell: StoredCell = { k, ...c, y: cellYear(c.row, c.col) };
-      stored.push(cell);
-      if (this.years.has(cell.y)) {
-        this.sheet.set(c.page, c.row, c.col, c.value);
-        this.shown.set(k, c.at);
-      }
+    const fresh = cells
+      .map((c): StoredCell => ({
+        k: cellKey(c.page, c.row, c.col),
+        ...c,
+        y: cellYear(c.row, c.col),
+      }))
+      .filter((cell) => !waiting.has(cell.k));
+    const held = fresh.length ? await putReceived(this.db, fresh, sent) : [];
+    // Typed here while the disk was busy: that stays on the screen.
+    const typed = new Set([...this.outbox.values()].map((edit) => edit.k));
+    for (const cell of held) {
+      if (typed.has(cell.k) || !this.years.has(cell.y)) continue;
+      this.sheet.set(cell.page, cell.row, cell.col, cell.value);
+      this.shown.set(cell.k, cell.at);
     }
-    if (stored.length) await putCells(this.db, stored);
-    if (cursor !== this.cursor) {
+    if (cursor !== undefined && cursor !== this.cursor) {
       this.cursor = cursor;
       await setMeta(this.db, "cursor", cursor);
     }
-    if (stored.length) this.changed();
+    if (held.length) this.changed();
   }
 
   async setEpoch(epoch: string): Promise<void> {
@@ -342,10 +416,16 @@ export class Store {
         sent: 0,
         resent: 1,
       }));
-    await restartSync(this.db, again, epoch);
+    await restartSync(this.db, again, epoch, this.layout !== null);
     for (const edit of again) this.outbox.set(edit.n, edit);
     this.epoch = epoch;
     this.cursor = 0;
+    this.offerLayout = this.layout !== null;
+  }
+
+  async layoutOffered(): Promise<void> {
+    this.offerLayout = false;
+    await setMeta(this.db, "offerLayout", false);
   }
 
   async setLayout(layout: Layout, version: number): Promise<void> {

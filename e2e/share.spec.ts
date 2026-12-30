@@ -66,7 +66,7 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
     "Link dla: Promotor. Skopiuj go teraz, bo widać go tylko ten jeden raz.",
   );
   const address = await panel.getByRole("textbox", { name: "Promotor", exact: true }).inputValue();
-  expect(address).toMatch(new RegExp(`^${baseURL}/share#[\\w-]{43}$`));
+  expect(address).toMatch(new RegExp(`^${baseURL}/share#[\\w-]{22}$`));
   const key = address.split("#")[1];
   const thisYear = new Date().getFullYear();
   const today = shortDate(Date.now(), "pl", thisYear);

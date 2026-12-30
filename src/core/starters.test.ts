@@ -116,7 +116,7 @@ describe("project templates", () => {
   it("give research a journal of hours, and sport a run summed and a weight averaged", () => {
     const [research, sport] = builtInTemplates("en");
     expect(projectFrom(research, "thesis").sections.map((s) => [s.id, s.kind])).toEqual([
-      ["journal", "journal"],
+      ["daily_log", "journal"],
       ["findings", "notes"],
       ["literature", "notes"],
       ["understanding", "notes"],

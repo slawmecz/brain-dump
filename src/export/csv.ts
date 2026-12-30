@@ -1,9 +1,10 @@
 // A semicolon is quoted too: some programs guess it as the separator (Polish Excel uses it).
 const QUOTED = /[",;\r\n]|^\s|\s$/;
 
-// Excel runs a field that starts with = + - or @ as a formula. Such text gets an apostrophe in
-// front, Excel's own mark for text; a number such as -20 stays a number.
-const FORMULA = /^[=+\-@]/;
+// Excel runs a field that starts with = + - or @ as a formula, and some programs do so after a
+// tab or a carriage return in front of them. Such text gets an apostrophe in front, Excel's own
+// mark for text; a number such as -20 stays a number.
+const FORMULA = /^[\t\r]*[=+\-@]/;
 const NUMBER = /^[+-]?\d+(\.\d+)?$/;
 
 function field(value: string): string {

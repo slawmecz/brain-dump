@@ -5,15 +5,31 @@ import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { appFor, checkLayout, hasDesk } from "../src/core/layout";
-import { NOTE_LIMIT } from "../src/core/sheet";
-import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
+import { sameLayout } from "../src/core/place";
+import { NOTE_LIMIT, wellFormed } from "../src/core/sheet";
+import { giveVersions, noRoom, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
-import { clockifyGet, connect, connection, disconnect, projects, readHours } from "./clockify";
+import {
+  clockifyGet,
+  connect,
+  connection,
+  disconnect,
+  projects,
+  readHours,
+  seal,
+} from "./clockify";
 import type { ClockifyGet } from "./clockify";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
-import { holdsNotes, layoutsBefore, layoutVersion, saveLayout } from "./layouts";
+import {
+  hiddenNotes,
+  holdsNotes,
+  keepBoth,
+  layoutsBefore,
+  layoutVersion,
+  saveLayout,
+} from "./layouts";
 import { listLinks, makeLink, openLink, switchOff } from "./share";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
@@ -31,6 +47,8 @@ export interface Bindings {
    * for single months: "5, 2027-01: 20". Not set: the assistant stays off.
    */
   AI_BUDGET?: string;
+  /** Seals the Clockify keys in the database: 32 random bytes in base64. */
+  CLOCKIFY_SECRET?: string;
 }
 
 export interface Deps {
@@ -40,10 +58,12 @@ export interface Deps {
   now?: () => number;
 }
 
-type AppEnv = { Bindings: Bindings; Variables: { account: Account } };
+type AppEnv = { Bindings: Bindings; Variables: { account: Account; session: number } };
 
 const DAY = 86_400_000;
 const SESSION_DAYS = 365;
+/** Devices signed in to one account at a time: far more than anyone has. */
+const MOST_SESSIONS = 20;
 const INVITE_DAYS = 14;
 
 const Login = v.object({
@@ -60,9 +80,24 @@ const Cell = v.object({
   col: v.string(),
   value: v.string(),
   at: v.number(),
+  /** When its last key was pressed, by the device's clock: before `at` if that was moved. */
+  typed: v.optional(v.number()),
   /** Sent again after a restore: `at` is this server's own time, not the device's. */
   resent: v.optional(v.literal(true)),
 });
+
+/**
+ * When a cell was typed, by this server's clock. A device whose clock is behind stamps an edit a
+ * millisecond after the value it replaces, which is the server's time already; but it may have
+ * been typed much later than that, so the time of its last key is corrected instead. A stamp at
+ * most a second past the last key is mostly a cell changed twice in one millisecond, the
+ * device's own time: on a clock that is ahead, that is corrected as before.
+ */
+function typedAt({ at, typed }: { at: number; typed?: number }, skew: number): number {
+  if (typed === undefined || typed >= at) return at + skew;
+  const key = Math.max(at, typed + skew);
+  return at - typed <= 1000 ? Math.min(at + skew, key) : key;
+}
 
 /**
  * Why a cell can't be saved, or null. Cells are checked one by one, so one bad cell (a pasted
@@ -93,6 +128,8 @@ const Sync = v.object({
 const SaveLayout = v.object({
   base: v.pipe(v.number(), v.integer(), v.minValue(0)),
   layout: v.unknown(),
+  /** Chosen on the first screen, which replaces the whole notebook. */
+  fresh: v.optional(v.boolean()),
 });
 
 const RestoreLayout = v.object({
@@ -126,7 +163,16 @@ const Ask = v.object({
     v.minLength(1),
     v.maxLength(40),
   ),
+  /** The device's date, so "today" means the owner's day and not the server's. */
+  today: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
 });
+
+/** The owner's date: the device's when it is a day or less from the server's (time zones). */
+function ownersDay(today: string | undefined, now: number): string {
+  const server = new Date(now).toISOString().slice(0, 10);
+  const days = today ? Math.abs(Date.parse(today) - Date.parse(server)) / 86_400_000 : NaN;
+  return days <= 1 ? today! : server;
+}
 
 async function read<S extends v.GenericSchema>(c: Context, schema: S) {
   const parsed = v.safeParse(schema, await c.req.json().catch(() => null));
@@ -169,7 +215,7 @@ function publicUser(env: Bindings, account: Account) {
   };
 }
 
-const ACCOUNT = `SELECT id, email, name, seq, layout FROM users`;
+const ACCOUNT = `SELECT id, email, name, seq, layout, google FROM users`;
 
 export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
@@ -207,13 +253,16 @@ export function createApp(deps: Deps) {
     const hash = await sha256(token);
     const time = now();
     const row = await c.env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.seq, u.layout, u.stored, s.expires
+      `SELECT u.id, u.email, u.name, u.seq, u.layout, u.stored, u.room, s.expires
        FROM sessions AS s JOIN users AS u ON u.id = s.user
        WHERE s.hash = ? AND s.expires > ?`,
     )
       .bind(hash, time)
       .first<Account & { expires: number }>();
     if (!row) return null;
+    // The browser as a number, for telling whose text a cell holds (see SAVE in sync.ts). From
+    // the hash, not the row's number: that of a row deleted on sign-out is given out again.
+    c.set("session", parseInt(hash.slice(0, 11), 16));
     // A session in use stays valid for another year. Renewed about once a month, not on every
     // request, to save database writes.
     if (row.expires < time + (SESSION_DAYS - 30) * DAY) {
@@ -228,26 +277,31 @@ export function createApp(deps: Deps) {
 
   /** The answer when the account may not save another layout now, or null. */
   async function overLimit(c: Context<AppEnv>, account: Account) {
-    if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+    if (noRoom(account)) return c.json({ error: "full" }, 507);
     if (!(await takeLayout(c.env.DB, account.id, now()))) {
       return c.json({ error: "allowance" }, 429);
     }
     return null;
   }
 
-  const signedIn = createMiddleware<AppEnv>(async (c, next) => {
-    const account = await signedInAccount(c);
-    if (!account) return c.json({ error: "signed out" }, 401);
-    // A tab still showing another account, after this one signed in on the same browser: for
-    // that account the browser is signed out. Older versions of the app name no account here,
-    // and /sync checks theirs in the body.
-    const shown = c.req.header("x-account");
-    if (shown !== undefined && shown !== String(account.id)) {
-      return c.json({ error: "other account" }, 401);
-    }
-    c.set("account", account);
-    await next();
-  });
+  // A tab still showing another account, after this one signed in on the same browser: for
+  // that account the browser is signed out. An app from before the tabs named their account
+  // can't be told from such a tab, so it is asked to update; only its sync goes on, as the
+  // notes it sends name their account (checked there).
+  function signedInAs(mustName: boolean) {
+    return createMiddleware<AppEnv>(async (c, next) => {
+      const account = await signedInAccount(c);
+      if (!account) return c.json({ error: "signed out" }, 401);
+      const shown = c.req.header("x-account");
+      if (shown === undefined && mustName) return c.json({ error: "update" }, 426);
+      if (shown !== undefined && shown !== String(account.id)) {
+        return c.json({ error: "other account" }, 401);
+      }
+      c.set("account", account);
+      await next();
+    });
+  }
+  const signedIn = signedInAs(true);
 
   app.get("/me", async (c) => {
     const account = await signedInAccount(c);
@@ -303,13 +357,27 @@ export function createApp(deps: Deps) {
       }
     }
     if (!account) return c.json({ error: "invite" }, 403);
+    // An address can pass to another Google account: the notes stay with the first one.
+    if (account.google && account.google !== profile.sub) {
+      return c.json({ error: "google account" }, 403);
+    }
 
     const token = newToken();
     await db.batch([
+      db
+        .prepare(`UPDATE users SET google = ? WHERE id = ? AND google IS NULL`)
+        .bind(profile.sub, account.id),
       db.prepare(`DELETE FROM sessions WHERE user = ? AND expires < ?`).bind(account.id, time),
       db
         .prepare(`INSERT INTO sessions (hash, user, expires) VALUES (?, ?, ?)`)
         .bind(await sha256(token), account.id, time + SESSION_DAYS * DAY),
+      // The devices signed in longest ago without use go first.
+      db
+        .prepare(
+          `DELETE FROM sessions WHERE user = ?1 AND hash NOT IN
+             (SELECT hash FROM sessions WHERE user = ?1 ORDER BY expires DESC LIMIT ?2)`,
+        )
+        .bind(account.id, MOST_SESSIONS),
     ]);
     setSession(c, token);
     return c.json({ user: publicUser(c.env, account) });
@@ -326,7 +394,7 @@ export function createApp(deps: Deps) {
     return c.body(null, 204);
   });
 
-  app.post("/sync", signedIn, async (c) => {
+  app.post("/sync", signedInAs(false), async (c) => {
     const body = await read(c, Sync);
     if (!body) return c.json({ error: "bad request" }, 400);
     const client = body.app ?? 0;
@@ -342,25 +410,50 @@ export function createApp(deps: Deps) {
     // Correct for a device clock that is off, using the time the device says it sent this.
     const time = now();
     const skew = body.now === undefined ? 0 : time - body.now;
-    const cells = [];
+    const cells: v.InferOutput<typeof Cell>[] = [];
     const refused = [];
-    for (const { resent, ...cell } of body.cells) {
+    for (const { resent, typed, ...cell } of body.cells) {
       const reason = problem(cell);
       if (reason)
         refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
-      else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time)) });
+      else {
+        const at = Math.max(
+          0,
+          Math.min(resent ? cell.at : typedAt({ ...cell, typed }, skew), time),
+        );
+        cells.push({
+          ...cell,
+          value: wellFormed(cell.value),
+          at,
+          // By the device's own clock, which puts the texts of one browser in order (see SAVE).
+          // A value sent again has the server's time and none of the device's.
+          typed: resent ? undefined : (typed ?? cell.at),
+        });
+      }
     }
     // Over the account's limits nothing is saved; the device keeps its edits and says why.
     if (cells.length) {
-      if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+      if (noRoom(account)) return c.json({ error: "full" }, 507);
       if (!(await takeVersions(c.env.DB, account.id, cells, time))) {
         return c.json({ error: "allowance" }, 429);
       }
     }
     // Hours from Clockify, at most every five minutes, come in before the reply, which then
     // brings them along. Clockify failing or slow never fails a sync.
-    await readHours(c.env.DB, account, clockify, time).catch((e) => console.error(e));
-    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
+    await readHours(c.env.DB, account, clockify, time, c.env.CLOCKIFY_SECRET).catch((e) =>
+      console.error(e),
+    );
+    const from = { session: c.get("session"), time };
+    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion, from).catch(
+      async (e: unknown) => {
+        // Nothing was saved, so the day's allowance gets back what this took: the device sends
+        // the same notes again, and they must not be refused for a save that failed.
+        if (cells.length) {
+          await giveVersions(c.env.DB, account.id, cells, time).catch((err) => console.error(err));
+        }
+        throw e;
+      },
+    );
     return c.json(refused.length ? { ...reply, refused } : reply);
   });
 
@@ -373,11 +466,11 @@ export function createApp(deps: Deps) {
     if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
     // Tables or projects are chosen when a notebook is made, and again only while it is empty.
     const current = await layoutVersion(c.env.DB, account.id, account.layout);
-    if (
-      current &&
-      hasDesk(current) !== hasDesk(checked.layout) &&
-      (await holdsNotes(c.env.DB, account.id))
-    ) {
+    const kind = !!current && hasDesk(current) !== hasDesk(checked.layout);
+    if ((kind || (current && body.fresh)) && (await holdsNotes(c.env.DB, account.id))) {
+      // Started again on a device that looked empty only because it hadn't synced yet: it
+      // syncs now and gets the notes.
+      if (body.fresh) return c.json({ version: account.layout }, 409);
       return c.json({ errors: ["a notebook that holds notes keeps tables or projects"] }, 400);
     }
     const over = await overLimit(c, account);
@@ -400,6 +493,12 @@ export function createApp(deps: Deps) {
     if (!old) return c.json({ error: "not found" }, 404);
     const checked = checkLayout(old);
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    // As when a layout is saved: tables or projects change only while the notebook is empty.
+    const current = await layoutVersion(c.env.DB, account.id, account.layout);
+    const kind = !!current && hasDesk(current) !== hasDesk(checked.layout);
+    if (kind && (await holdsNotes(c.env.DB, account.id))) {
+      return c.json({ errors: ["a notebook that holds notes keeps tables or projects"] }, 400);
+    }
     const over = await overLimit(c, account);
     if (over) return over;
     const saved = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
@@ -413,12 +512,34 @@ export function createApp(deps: Deps) {
     const body = await read(c, ResendLayout);
     if (!body) return c.json({ error: "bad request" }, 400);
     const account = c.get("account");
-    if (body.version <= account.layout) return c.json({ version: account.layout }, 409);
+    const { id, layout: base } = account;
+    // The account's number has reached the device's since the database was put back.
+    const behind = body.version <= base;
     const checked = checkLayout(body.layout);
-    if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    if (!checked.ok) {
+      return behind ? c.json({ version: base }, 409) : c.json({ errors: checked.errors }, 400);
+    }
+    const current = await layoutVersion(c.env.DB, id, base);
+    if (behind) {
+      // One the server keeps under that number, as the newest, or just before it (sent once
+      // already, when the answer was lost) goes no further.
+      const kept = await Promise.all(
+        [body.version, base - 1].map((version) => layoutVersion(c.env.DB, id, version)),
+      );
+      const known = [...kept, current].some((l) => l && sameLayout(l, checked.layout));
+      if (known || !current) return c.json({ version: base }, 409);
+    }
     const over = await overLimit(c, account);
     if (over) return over;
-    const { id, layout: base } = account;
+    // Saved since the database was put back, such as a project added on another device: when
+    // the layout sent would hide notes in it, or the account reached its number meanwhile, that
+    // one stays the newest, and the one sent is kept before it, where History brings it back.
+    if (current && (behind || (await hiddenNotes(c.env.DB, id, current, checked.layout)).length)) {
+      const version = behind ? base + 1 : body.version;
+      const newest = await keepBoth(c.env.DB, id, base, current, checked.layout, version, now());
+      if (newest === null) return c.json({ version: base }, 409);
+      return c.json({ version: newest });
+    }
     const saved = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);
     if (saved === null) return c.json({ version: account.layout }, 409);
     return c.json({ version: saved.version });
@@ -499,6 +620,7 @@ export function createApp(deps: Deps) {
           version: account.layout,
           layout: await layoutVersion(db, account.id, account.layout),
           chat,
+          today: ownersDay(body.today, now()),
           now,
           budget,
           spent,
@@ -518,7 +640,9 @@ export function createApp(deps: Deps) {
     keepGoing(c, turn);
     try {
       const answer = await turn;
-      if (answer.budget && !answer.changed) return c.json({ error: "budget" }, 429);
+      if (answer.budget && !answer.changed && !answer.notes) {
+        return c.json({ error: "budget" }, 429);
+      }
       return c.json(answer);
     } catch (e) {
       if (!(e instanceof APIError)) throw e;
@@ -562,7 +686,15 @@ export function createApp(deps: Deps) {
   app.post("/clockify", signedIn, async (c) => {
     const body = await read(c, ClockifyKey);
     if (!body) return c.json({ error: "refused" }, 400);
-    const done = await connect(c.env.DB, c.get("account").id, body.key, clockify);
+    // A key is kept sealed or not at all: without the secret none is taken.
+    const sealed = await seal(body.key, c.env.CLOCKIFY_SECRET);
+    if (!sealed) return c.json({ error: "unavailable" }, 503);
+    const account = c.get("account");
+    // Each key tried is a request to Clockify: counted as a change of the layout is.
+    if (!(await takeLayout(c.env.DB, account.id, now()))) {
+      return c.json({ error: "tries" }, 429);
+    }
+    const done = await connect(c.env.DB, account.id, body.key, sealed, clockify);
     return "name" in done ? c.json(done) : c.json({ error: done.problem }, 502);
   });
 
@@ -572,7 +704,8 @@ export function createApp(deps: Deps) {
   });
 
   app.get("/clockify/projects", signedIn, async (c) => {
-    const list = await projects(c.env.DB, c.get("account").id, clockify, now());
+    const { DB, CLOCKIFY_SECRET } = c.env;
+    const list = await projects(DB, c.get("account").id, clockify, now(), CLOCKIFY_SECRET);
     if (!list) return c.json({ error: "not connected" }, 404);
     return "problem" in list ? c.json({ error: list.problem }, 502) : c.json({ projects: list });
   });

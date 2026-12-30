@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
-import { checkLayout, type Layout } from "../core/layout";
+import { checkLayout, hasDesk, type Layout } from "../core/layout";
 import { cellPlace, layoutChanges, momentText, sameLayout } from "../core/place";
 import { cellYear } from "../core/sheet";
 import { api } from "./api";
 import { useCopy } from "./copy";
 import type { Strings } from "./i18n";
 import { restoreLayout } from "./restore";
-import type { Store } from "./store";
+import { forgetAccount, type Store } from "./store";
 import { Button } from "./ui";
 
 /** A value as the server lists it: long ones are cut, and read whole by their id. */
@@ -75,10 +75,21 @@ export function History(props: Props) {
   const [done, setDone] = useState("");
   const [empty, setEmpty] = useState(false);
   const [languageProblem, setLanguageProblem] = useState("");
+  const [signOutProblem, setSignOutProblem] = useState("");
   const working = useRef(false);
   const copy = useCopy(store, t, sync);
 
   const failed = () => setProblem(navigator.onLine ? t.historyFailed : t.historyOffline);
+
+  /** Sends what waits, ends the session, and shows the sign-in screen; the notes stay here. */
+  async function signOut() {
+    setSignOutProblem("");
+    await sync().catch(() => undefined);
+    const res = await api("/api/logout", { method: "POST" }).catch(() => null);
+    if (!res?.ok) return setSignOutProblem(t.signOutOffline);
+    forgetAccount();
+    location.reload();
+  }
 
   /** One thing at a time, so a double click can't bring something back twice. */
   async function act(job: () => Promise<void>) {
@@ -227,21 +238,24 @@ export function History(props: Props) {
               {changes.map((change) => {
                 const was = change.before?.value ?? "";
                 const now = store.sheet.get(change.page, change.row, change.col);
+                // A line a change, its place and time; a click opens what it was and is.
                 return (
                   <li key={change.id}>
-                    <p>
-                      <b>{cellPlace(store.layout, store.sheet, change, lang)}</b>
-                    </p>
-                    <p>{momentText(change.at, lang)}</p>
-                    <p class="value">
-                      <b>{t.before}</b> {text(change.before)}
-                    </p>
-                    <p class="value">
-                      <b>{t.after}</b> {text(change)}
-                    </p>
-                    {(change.before?.cut || now !== was) && (
-                      <Button onClick={() => void bringBack(change)}>{t.bringBack}</Button>
-                    )}
+                    <details>
+                      <summary>
+                        <b>{cellPlace(store.layout, store.sheet, change, lang)}</b>{" "}
+                        <span>{momentText(change.at, lang)}</span>
+                      </summary>
+                      <p class="value">
+                        <b>{t.before}</b> {text(change.before)}
+                      </p>
+                      <p class="value">
+                        <b>{t.after}</b> {text(change)}
+                      </p>
+                      {(change.before?.cut || now !== was) && (
+                        <Button onClick={() => void bringBack(change)}>{t.bringBack}</Button>
+                      )}
+                    </details>
                   </li>
                 );
               })}
@@ -267,7 +281,9 @@ export function History(props: Props) {
                     ? layoutChanges(before, after, lang)
                     : [t.unreadable];
                 const current = store.layout;
-                const back = before && current && !sameLayout(before, current);
+                // Tables or projects change only while the notebook is empty (as the server says).
+                const kind = !!before && !!current && hasDesk(before) !== hasDesk(current);
+                const back = before && current && !sameLayout(before, current) && (empty || !kind);
                 return (
                   <li key={saved.version}>
                     <p>
@@ -316,6 +332,13 @@ export function History(props: Props) {
         {languageProblem && (
           <p class="problem" role="alert">
             {languageProblem}
+          </p>
+        )}
+        <p>{t.signOutText}</p>
+        <Button onClick={() => void signOut()}>{t.signOut}</Button>
+        {signOutProblem && (
+          <p class="problem" role="alert">
+            {signOutProblem}
           </p>
         )}
       </div>

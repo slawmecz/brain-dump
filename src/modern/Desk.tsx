@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
 import { CellInput } from "../app/ui";
-import { dayKey, WEEKDAYS, type Lang } from "../core/dates";
+import { dayKey, shortDate, WEEKDAYS, type Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { tasksOf, weekHours, weekNumber, type Task } from "../core/desk";
 import type { Layout, PageOf, Template } from "../core/layout";
@@ -103,14 +103,19 @@ function Clock({ lang }: { lang: Lang }) {
   );
 }
 
-/** NOW, the rest still to do with a line that adds a task, and what was ticked off today. */
-function Tasks({ page, store, numbers, today, t }: Parts) {
+/**
+ * NOW, the rest still to do with a line that adds a task, what was ticked off today, and under
+ * a heading that opens them, the tasks ticked off on other days.
+ */
+function Tasks({ page, store, lang, numbers, today, t }: Parts) {
   // The task in the add line: its row is made by its first key, and it stays there, with the
   // cursor, until Enter or until the cursor leaves.
   const adding = useRef("");
   const [, moved] = useState(0);
   // The task the cursor is in keeps its place even while it is cleared to be typed again.
   const [held, setHeld] = useState("");
+  // Years of them are kept: they are drawn only while their heading is open.
+  const [earlier, setEarlier] = useState(false);
   const addLine = useRef<HTMLDivElement>(null);
   const day = dayKey(today.year, today.month, today.day);
   const tasks = tasksOf(store.sheet, page.id, today, held);
@@ -225,6 +230,36 @@ function Tasks({ page, store, numbers, today, t }: Parts) {
           </ul>
         </>
       )}
+      {tasks.doneEarlier.length > 0 && (
+        <details class="done-earlier" onToggle={(e) => setEarlier(e.currentTarget.open)}>
+          <summary>
+            <h2>
+              {t.doneEarlier} <span>{tasks.doneEarlier.length}</span>
+            </h2>
+          </summary>
+          {earlier && (
+            <ul class="done">
+              {tasks.doneEarlier.map((task) => {
+                const [year, month, date] = task.done.split("-").map(Number);
+                return (
+                  <li key={task.row} class="task">
+                    <button
+                      class="tick"
+                      aria-pressed="true"
+                      aria-label={t.tick(task.task)}
+                      onClick={() => set(task.row, "done", "")}
+                    />
+                    <span class="done-text">{task.task}</span>
+                    <span class="done-day">
+                      {shortDate(new Date(year, month - 1, date).getTime(), lang, today.year)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </details>
+      )}
     </section>
   );
 }
@@ -233,7 +268,8 @@ function Tasks({ page, store, numbers, today, t }: Parts) {
 function TodayLines({ store, numbers, today, t }: Parts) {
   const day = dayKey(today.year, today.month, today.day);
   const lines = store.layout!.pages.flatMap((page) => {
-    if (page.kind !== "project" || page.hidden) return [];
+    // A project that starts later has no line before its first day.
+    if (page.kind !== "project" || page.hidden || (page.starts ?? "") > day) return [];
     const journal = page.sections.find((s) => s.kind === "journal" && !s.hidden);
     return journal ? [{ page, journal }] : [];
   });

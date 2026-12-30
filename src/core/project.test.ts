@@ -46,14 +46,16 @@ describe("a project's notes", () => {
     expect(rowTime("a1")).toBe(0);
   });
 
-  it("shows every day of this week and the last, and older days only when they hold something", () => {
+  it("shows every day of this week and the last, and other days only when they hold something", () => {
     const sheet = new Sheet();
     sheet.set("sport", "2026-12-01", "training", "legs");
     sheet.set("sport", "2026-11-30", "weight", "82");
     sheet.set("sport", "2026-11-03", "run", "5K");
     sheet.set("sport", "2026-12-30", "run", "10");
+    sheet.set("sport", "2027-01-02", "weight", "81");
 
     expect(journalDays(sheet, "sport", ["training", "run"], today)).toEqual({
+      later: ["2026-12-30"],
       recent: [
         "2026-12-29",
         "2026-12-28",
@@ -69,6 +71,29 @@ describe("a project's notes", () => {
     });
     expect(weekOf(today)).toEqual(
       monthDays(2026, 12).slice(27).concat("2027-01-01", "2027-01-02", "2027-01-03"),
+    );
+  });
+
+  it("leaves out the empty days before the first day, but not days that hold something", () => {
+    const sheet = new Sheet();
+    sheet.set("thesis", "2026-12-23", "text", "read two papers");
+    sheet.set("thesis", "2027-01-02", "hours", "2");
+    const columns = ["hours", "text"];
+
+    expect(journalDays(sheet, "thesis", columns, today, "2027-01-01")).toEqual({
+      later: ["2027-01-02"],
+      recent: [],
+      older: ["2026-12-23"],
+    });
+    const newYear = { year: 2027, month: 1, day: 1 };
+    expect(journalDays(sheet, "thesis", columns, newYear, "2027-01-01")).toEqual({
+      later: ["2027-01-02"],
+      recent: ["2027-01-01"],
+      older: ["2026-12-23"],
+    });
+    // A first day more than a week back changes nothing.
+    expect(journalDays(sheet, "thesis", columns, today, "2026-12-01")).toEqual(
+      journalDays(sheet, "thesis", columns, today),
     );
   });
 
@@ -106,5 +131,15 @@ describe("a project's notes", () => {
     const unsafe = "javascript:alert(1) data:text/html,x ftp://example.org file:///c:/x";
     expect(withLinks(unsafe)).toEqual([unsafe]);
     expect(withLinks("")).toEqual([]);
+  });
+
+  it("cuts a note of 100,000 characters into parts at once, whatever it holds", () => {
+    for (const tail of [".".repeat(99_990) + "b", ").".repeat(49_995)]) {
+      const start = performance.now();
+      const parts = withLinks(`https://a${tail}`);
+      expect(performance.now() - start).toBeLessThan(200);
+      expect(parts[0]).toEqual({ href: "https://a" });
+      expect(parts.slice(1).join("")).toBe(tail);
+    }
   });
 });

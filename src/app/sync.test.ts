@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { starterLayout } from "../core/layout";
+import { starterLayout, type Layout } from "../core/layout";
 import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { Store } from "./store";
 import { Syncer, type SyncState } from "./sync";
@@ -19,6 +19,9 @@ interface Sent {
   keepalive: boolean;
 }
 
+/** The layouts this device offered the server after its database was put back. */
+let offered: { version: number; layout: Layout }[] = [];
+
 /**
  * A server, signed in to `account` on this browser, that takes requests up to 1 MiB and keeps
  * notes up to 100,000 characters, like the real one. The first requests get the given failures
@@ -30,14 +33,25 @@ function server({
   epoch = "e1",
   onLine = true,
   account = 1,
+  narrow = Infinity,
+  offerAnswer = 409,
 } = {}) {
   const sent: Sent[] = [];
+  offered = [];
   vi.stubGlobal("navigator", { onLine });
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url === "/api/layout/resend") {
+      offered.push(JSON.parse(init.body as string));
+      return new Response(null, { status: offerAnswer });
+    }
     const { cells } = JSON.parse(init.body as string) as { cells: SentCell[] };
     sent.push({ cells, keepalive: !!init.keepalive });
     if (new Headers(init.headers).get("x-account") !== String(account)) {
       return new Response(null, { status: 401 });
+    }
+    // A connection that can't carry a request of more than `narrow` characters in time.
+    if ((init.body as string).length > narrow) {
+      throw new DOMException("The operation timed out.", "TimeoutError");
     }
     const failure = failures.shift();
     if (failure instanceof Error) throw failure;
@@ -141,6 +155,20 @@ describe("syncer", () => {
     expect(store.unsentCells()).toEqual([]);
   });
 
+  it("sends the notes typed after one that can't get through, which waits", async () => {
+    const store = await signedIn("syncer-stuck");
+    store.set("notes", "long", "text", "x".repeat(30_000), 1000);
+    store.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    store.set("log", "2027-01-06", "note", "Milk", 3000);
+    server({ narrow: 20_000 });
+    const sync = syncer(store);
+
+    for (let i = 0; i < 12; i++) await sync.run();
+
+    expect(sync.state).toBe("failed");
+    expect(store.unsentCells().map((edit) => edit.row)).toEqual(["long"]);
+  });
+
   it("waits with what the server takes no more today, and sends less at a time", async () => {
     const store = await signedIn("syncer-allowance");
     for (const day of ["05", "06", "07"]) {
@@ -155,7 +183,8 @@ describe("syncer", () => {
     await sync.run();
 
     expect(sync.state).toBe("ok");
-    expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
+    // After the refusal one request without notes, for what other devices wrote.
+    expect(sent.map(({ cells }) => cells.length)).toEqual([3, 0, 1, 2]);
     expect(store.unsentCells()).toEqual([]);
   });
 
@@ -168,6 +197,28 @@ describe("syncer", () => {
     await sync.run();
 
     expect(sync.state).toBe("full");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
+  });
+
+  it.each([
+    [507, "full"],
+    [429, "limit"],
+  ] as const)("at %i still gets what other devices wrote", async (status, state) => {
+    const store = await signedIn(`syncer-over-${status}`);
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    const phone = { page: "log", row: "2027-01-04", col: "note", value: "z telefonu", at: 500 };
+    const sent = server({
+      failures: [new Response(null, { status })],
+      replies: [{ cursor: 7, cells: [phone] }],
+    });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe(state);
+    expect(rows(sent)).toEqual([["2027-01-05"], []]);
+    expect(store.sheet.get("log", "2027-01-04", "note")).toBe("z telefonu");
+    expect(store.cursor).toBe(7);
     expect(unsentRows(store)).toEqual(["2027-01-05"]);
   });
 
@@ -229,10 +280,43 @@ describe("syncer", () => {
         ["Kup mleko", false],
         ["Dentysta 9:00", true],
       ],
+      // After it offered its layout, for the newest one.
+      [],
     ]);
+    expect(offered).toEqual([{ version: 1, layout: starterLayout("pl") }]);
     expect(store.sheet.get("log", "2027-01-04", "note")).toBe("Dentysta 9:00");
     expect(store.epoch).toBe("e2");
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("offers its layout once after the server was put back, before it takes the server's", async () => {
+    const store = await signedIn("syncer-offer");
+    await store.setEpoch("e1");
+    const mine = store.layout;
+    const newer = { ...starterLayout("pl"), fontSize: 24 };
+    const layout = { version: 5, data: newer };
+    server({ epoch: "e2", replies: [{ restart: true }, { layout }, { layout }] });
+
+    await syncer(store).run();
+
+    expect(offered).toEqual([{ version: 1, layout: mine }]);
+    expect([store.layoutVersion, store.layout]).toEqual([5, newer]);
+  });
+
+  it("still offers its layout when the tab closed after the start over", async () => {
+    const store = await signedIn("syncer-offer-closed");
+    await store.setEpoch("e1");
+    const mine = store.layout;
+    server({ epoch: "e2", replies: [{ restart: true }], offerAnswer: 503 });
+    await syncer(store).run();
+
+    const reopened = await Store.open("syncer-offer-closed", new Date(2027, 0, 5));
+    const layout = { version: 5, data: { ...starterLayout("pl"), fontSize: 24 } };
+    server({ epoch: "e2", replies: [{ layout }, { layout }] });
+    await syncer(reopened).run();
+
+    expect(offered).toEqual([{ version: 1, layout: mine }]);
+    expect(reopened.layoutVersion).toBe(5);
   });
 
   it("asks what the notebook starts with when neither this device nor the server has a layout", async () => {
@@ -245,6 +329,19 @@ describe("syncer", () => {
 
     expect(states).toEqual(["choose"]);
     expect(store.layout).toBeNull();
+  });
+
+  it("sends when each note was last typed by this device's clock, beside its stamp", async () => {
+    const store = await signedIn("syncer-typed");
+    // From the server, whose clock is ahead of this device's: the edit is stamped after it.
+    const dentist = { page: "log", row: "2027-01-05", col: "note", value: "Dentysta" };
+    await store.receive([{ ...dentist, at: 5000 }], 1);
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    const sent = server();
+
+    await syncer(store).run();
+
+    expect(sent[0].cells).toEqual([{ ...dentist, value: "Dentysta 9:00", at: 5001, typed: 1000 }]);
   });
 
   it("saves the layout chosen for a new notebook, then sends the rows it starts with", async () => {
@@ -262,10 +359,10 @@ describe("syncer", () => {
     const starter = starterCells(paperRows("pl"));
     const sync = syncer(store);
 
-    expect(await sync.saveLayout(layout, starter)).toBe(true);
+    expect(await sync.saveLayout(layout, starter, true)).toBe(true);
     await sync.run();
 
-    expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout } });
+    expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout, fresh: true } });
     expect(store.layout).toEqual(layout);
     expect(store.layoutVersion).toBe(1);
     const sent = requests.flatMap(({ body }) => body.cells ?? []);
@@ -355,5 +452,56 @@ describe("syncer", () => {
     expect(rows(sent)).toEqual([["2027-01-06"]]);
     expect(sent[0].keepalive).toBe(true);
     expect(store.unsentCells().map((c) => c.row)).toEqual(["2027-01-05"]);
+  });
+
+  it("shows the value that a text it sent lost to, though that value was there before", async () => {
+    const store = await signedIn("syncer-lost-to-replaced");
+    const note = { page: "log", row: "2027-01-05", col: "note" };
+    await store.receive([{ ...note, value: "Dentysta 9:00", at: 1000, seq: 4 }], 4);
+    store.set("log", "2027-01-05", "note", "Dentysta 10:00", 2000);
+    // Stamped before the value it replaced (the clock was put forward meanwhile), so it lost.
+    const lost = { ...note, value: "Dentysta 9:00", at: 1000, seq: 4 };
+    server({ replies: [{ cursor: 4, cells: [lost] }] });
+
+    await syncer(store).run();
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 9:00");
+    expect(store.unsentCells()).toEqual([]);
+
+    // The same when the text goes as the page is hidden.
+    store.set("log", "2027-01-05", "note", "Dentysta 10:00", 3000);
+    server({ replies: [{ cells: [lost] }] });
+    await syncer(store).flush();
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 9:00");
+  });
+
+  it("shows the text that won over one sent as the page was hidden", async () => {
+    const name = "syncer-hidden-lost";
+    const store = await signedIn(name);
+    await store.receive([], 3);
+    store.set("log", "2027-01-05", "note", "Dentysta", 1000);
+    const note = { page: "log", col: "note", at: 5000 };
+    server({
+      replies: [
+        {
+          cursor: 9,
+          cells: [
+            { ...note, row: "2027-01-05", value: "Dentysta 10:00", seq: 8 },
+            { ...note, row: "2027-01-06", value: "Kino", seq: 9 },
+          ],
+        },
+      ],
+    });
+
+    await syncer(store).flush();
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 10:00");
+    expect(store.unsentCells()).toEqual([]);
+    // The rest comes with the next run, which asks from where the last one ended.
+    expect(store.sheet.get("log", "2027-01-06", "note")).toBe("");
+    expect(store.cursor).toBe(3);
+    const again = await Store.open(name, new Date(2027, 0, 5));
+    expect(again.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 10:00");
+    expect(again.cursor).toBe(3);
   });
 });

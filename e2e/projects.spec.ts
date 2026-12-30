@@ -63,6 +63,29 @@ test("a journal adds up the month, reads words after a number and marks what it 
   await expect(page.getByText(/^Na czerwono: nie dodane do miesiąca/)).toBeVisible();
 });
 
+test("a line dated after today, as from a time zone ahead, shows above today's", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2027, 0, 1, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const sent = sentToServer(page, "5 km");
+  await box(page, "Bieg 1.1.2027").fill("5 km");
+  await sent;
+
+  // This computer is still in the old year.
+  await page.clock.setFixedTime(new Date(2026, 11, 31, 20));
+  await page.reload();
+  const days = section(page, "Dziennik").getByRole("textbox", { name: /^Bieg / });
+  await expect(days.first()).toHaveAccessibleName("Bieg 1.1.2027");
+  await expect(days.first()).toHaveValue("5 km");
+  await expect(days.nth(1)).toHaveAccessibleName("Bieg 31.12.2026");
+  await expect(section(page, "Dziennik").getByRole("heading", { level: 3 }).first()).toHaveText(
+    /^Grudzień/,
+  );
+});
+
 test("a Sport project sums up the weeks and months, the parts trained and the newest records", async ({
   page,
   baseURL,
@@ -557,4 +580,47 @@ test("switching to English leaves every number of a notebook of projects as it w
   expect(await shown()).toEqual(numbers);
   await page.reload();
   expect(await shown()).toEqual(numbers);
+});
+
+/** Gives a project a first day, as the admin tool does through the server, and opens it again. */
+async function startsOn(page: Page, title: string, starts: string) {
+  await page.evaluate(
+    async ({ title, starts }) => {
+      const post = (url: string, body: unknown) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-account": "1" },
+          body: JSON.stringify(body),
+        }).then((res) => res.json());
+      const { layout } = await post("/api/sync", { cursor: 0, layoutVersion: 0, cells: [] });
+      const pages = layout.data.pages.map((p: { title: string }) =>
+        p.title === title ? { ...p, starts } : p,
+      );
+      await post("/api/layout", { base: layout.version, layout: { ...layout.data, pages } });
+    },
+    { title, starts },
+  );
+  await page.reload();
+}
+
+test("a project that starts later shows its first day, not the empty days before it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 10, 0));
+  await projectsNotebook(page, baseURL!);
+  await startsOn(page, "Badania", "2027-01-01");
+  await openProject(page, "Badania");
+  await expect(section(page, "Dziennik")).toContainText("Zaczyna się 1 sty 2027.");
+  await expect(dayBox(page, "Godziny", new Date(2026, 11, 30))).toHaveCount(0);
+  await tabLink(page, "Biurko").click();
+  await expect(box(page, "Badania: Godziny")).toHaveCount(0);
+
+  await page.clock.setFixedTime(new Date(2027, 0, 1, 10, 0));
+  await page.reload();
+  await expect(box(page, "Badania: Godziny")).toBeVisible();
+  await openProject(page, "Badania");
+  await expect(dayBox(page, "Godziny", new Date(2027, 0, 1))).toBeVisible();
+  await expect(dayBox(page, "Godziny", new Date(2026, 11, 31))).toHaveCount(0);
+  await expect(section(page, "Dziennik")).not.toContainText("Zaczyna się");
 });

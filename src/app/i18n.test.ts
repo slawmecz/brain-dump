@@ -36,4 +36,11 @@ describe("texts", () => {
       }
     }
   });
+
+  it("say why Clockify was not connected or read, whatever the server answered", () => {
+    const answers = ["refused", "tries", "unavailable", "busy", "failed", "full", "many"];
+    for (const lang of ["pl", "en"] as const) {
+      for (const answer of answers) expect(STRINGS[lang].clockifyProblem[answer]).toBeTruthy();
+    }
+  });
 });

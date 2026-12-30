@@ -28,7 +28,7 @@ function place() {
 
 /** Asks for the project with the key, and nothing else: no cookie goes with it. */
 async function load(key: string): Promise<Answer> {
-  if (!/^[\w-]{43}$/.test(key)) return { problem: "gone" };
+  if (!/^([\w-]{22}|[\w-]{43})$/.test(key)) return { problem: "gone" };
   try {
     const res = await fetch("/api/share", {
       headers: { "share-key": key },

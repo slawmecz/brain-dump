@@ -11,11 +11,14 @@ import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { hasDesk, numbersOf, type Page } from "../core/layout";
 import { momentText } from "../core/place";
-import { Assistant, type ChatLine } from "./Assistant";
+import { cellYear } from "../core/sheet";
+import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
+import { inviteCode, withoutInvite } from "./invite";
 import { setLook } from "./look";
+import type { Restored } from "./restore";
 import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
 import { Tables } from "./Tables";
@@ -55,6 +58,7 @@ function Notebook({ store }: { store: Store }) {
   const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
   const today = useToday();
   const hash = useHash();
+  const others = useOthersWaiting(store);
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
@@ -103,7 +107,11 @@ function Notebook({ store }: { store: Store }) {
     };
     // Hidden may mean closing: what was just typed goes out in a request that outlives the page.
     const shown = () => (document.visibilityState === "hidden" ? void syncer.flush() : again());
-    const timer = setInterval(again, 60_000);
+    // Every minute as well, but like after an edit, once typing pauses: a text sent half typed
+    // could arrive late enough to win over the finished one.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") syncer.soon();
+    }, 60_000);
     addEventListener("online", again);
     document.addEventListener("visibilitychange", shown);
     return () => {
@@ -127,8 +135,25 @@ function Notebook({ store }: { store: Store }) {
   useEffect(() => {
     document.documentElement.style.fontSize = `${layout?.fontSize ?? 20}px`;
     document.documentElement.lang = lang;
-    document.title = page ? `${page.title} · ${t.appName}` : t.appName;
+    document.title = page ? `${page.title} · ${t.appName}` : t.appTitle;
   }, [layout?.fontSize, lang, page?.title]);
+
+  /**
+   * Takes back notes the assistant wrote: each cell that still says what it wrote gets its
+   * earlier text again, as a new edit, so both stay in the history.
+   */
+  async function takeBack(notes: WrittenNote[]): Promise<Restored> {
+    // The assistant's notes reach this device by sync, so it must have them before comparing.
+    await syncer.run();
+    if (syncer.state !== "ok") return syncer.state === "offline" ? "offline" : "failed";
+    await store.loadYears([...new Set(notes.map((n) => cellYear(n.row, n.col)))]);
+    let moved = false;
+    for (const n of notes) {
+      if (store.sheet.get(n.page, n.row, n.col) === n.value) store.set(n.page, n.row, n.col, n.was);
+      else moved = true;
+    }
+    return moved ? "moved" : "ok";
+  }
 
   if (!store.user || signingIn) {
     return <SignIn store={store} t={t} lang={lang} onDone={() => setSigningIn(false)} />;
@@ -146,7 +171,7 @@ function Notebook({ store }: { store: Store }) {
         setLang={setChooseLang}
         again={again}
         onChoose={async (chosen, rows) => {
-          await syncer.saveLayout(chosen, rows);
+          await syncer.saveLayout(chosen, rows, true);
           setAgain(false);
         }}
         onBack={() => setAgain(false)}
@@ -213,12 +238,13 @@ function Notebook({ store }: { store: Store }) {
           </span>
         </nav>
       )}
-      {((syncState !== "ok" && syncState !== "choose") || store.notSaved) && (
+      {((syncState !== "ok" && syncState !== "choose") || store.notSaved || others.length > 0) && (
         <Status
           store={store}
           t={t}
           lang={lang}
           state={syncState}
+          others={others}
           sync={() => syncer.run()}
           onSignIn={() => setSigningIn(true)}
         />
@@ -269,9 +295,11 @@ function Notebook({ store }: { store: Store }) {
           <Assistant
             t={t}
             lang={lang}
+            projects={modern}
             chat={chat}
             setChat={setChat}
             onAnswer={() => void syncer.run()}
+            takeBack={takeBack}
             onClose={() => setPanel(null)}
           />
         )}
@@ -316,12 +344,14 @@ interface StatusProps {
   t: Strings;
   lang: Lang;
   state: SyncState;
+  /** Other accounts whose notes wait on this device until they sign in here again. */
+  others: { email: string; count: number }[];
   sync: () => Promise<void>;
   onSignIn: () => void;
 }
 
 /** Why the notes are not on the server now, how many wait for it, and a way to keep a copy. */
-function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
+function Status({ store, t, lang, state, others, sync, onSignIn }: StatusProps) {
   const copy = useCopy(store, t, sync);
   const waiting = store.waiting();
   const messages: Record<SyncState, string> = {
@@ -339,11 +369,21 @@ function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
     <p class="status" role="status">
       {store.notSaved ? t.notSaved : messages[state]}
       {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
+      {others.map((other) => ` ${t.othersUnsent(other.count, other.email)}`)}
       {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
       {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}
       {copy.result && ` ${copy.result.text}`}
     </p>
   );
+}
+
+/** Notes of other accounts that wait on this device; only a sign-in here changes them. */
+function useOthersWaiting(store: Store) {
+  const [others, setOthers] = useState<{ email: string; count: number }[]>([]);
+  useEffect(() => {
+    store.othersWaiting().then(setOthers, (error) => console.warn(error));
+  }, [store]);
+  return others;
 }
 
 /** The modern look's code and styles, fetched only for a notebook that needs them. */
@@ -430,18 +470,19 @@ interface SignInProps {
   onDone: () => void;
 }
 
-/** Google sign-in. A first sign-in needs an invite link (?invite=...). */
+/** Google sign-in. A first sign-in needs an invite link (#invite=...). */
 function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
 
   async function signedIn(user: User) {
-    const withoutInvite = () => {
-      if (location.search) history.replaceState(null, "", location.pathname + location.hash);
+    const leaveInvite = () => {
+      const address = withoutInvite(location);
+      if (address !== null) history.replaceState(null, "", address);
     };
     if (store?.user?.id === user.id) {
       await store.setUser(user);
-      withoutInvite();
+      leaveInvite();
       return onDone();
     }
     // Every account keeps its notes in a database of its own on this device, so the notes of
@@ -451,16 +492,19 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
     } catch {
       return setMessage(t.noStorage);
     }
-    withoutInvite();
+    leaveInvite();
     location.reload();
   }
 
   async function login(credential: string) {
     setMessage(t.loading);
-    const invite = new URLSearchParams(location.search).get("invite") ?? undefined;
+    const invite = inviteCode(location);
     const res = await post("/api/login", { credential, invite }).catch(() => null);
     if (!res) return setMessage(t.offline);
-    if (res.status === 403) return setMessage(t.inviteNeeded);
+    if (res.status === 403) {
+      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+      return setMessage(error === "google account" ? t.otherGoogle : t.inviteNeeded);
+    }
     if (!res.ok) return setMessage(t.loginFailed);
     await signedIn(((await res.json()) as { user: User }).user);
   }
@@ -498,14 +542,32 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
 
   return (
     <main class="signin">
+      <WeekPicture />
       <h1>{t.appName}</h1>
-      <p>{t.signInText}</p>
+      <p>{t.about}</p>
+      <p>{inviteCode(location) === undefined ? t.signInText : t.signInInvited}</p>
       <div class="google" ref={button} />
       {message && <p class="message">{message}</p>}
       <p class="privacy">
-        <a href="/privacy">{t.privacy}</a>
+        <a href={t.privacyPage}>{t.privacy}</a>
       </p>
     </main>
+  );
+}
+
+/** The sign-in page's picture: a week of hours as the desk shows it, today's in yellow. */
+function WeekPicture() {
+  const today = (new Date().getDay() + 6) % 7;
+  return (
+    <div class="week-picture" aria-hidden="true">
+      {[55, 80, 35, 90, 65, 25, 45].map((height, i) => (
+        <span
+          key={i}
+          class={i === today ? "today" : undefined}
+          style={{ "--h": `${height}%`, "--i": String(i) }}
+        />
+      ))}
+    </div>
   );
 }
 

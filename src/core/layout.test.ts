@@ -10,6 +10,7 @@ import {
   numbersOf,
   starterLayout,
   type Layout,
+  type Page,
   type PageOf,
   type Part,
 } from "./layout";
@@ -160,6 +161,25 @@ describe("layout checks", () => {
     expect(hiddenParts(before, before)).toEqual([]);
     expect(hiddenParts(after, before)).toEqual([{ page: "notes" }, { page: "new" }]);
   });
+
+  it("counts a list made monthly, or a column given a formula, as hidden", () => {
+    const before = starterLayout("pl");
+    const change = (id: string, page: (p: Page) => Page): Layout => ({
+      ...before,
+      pages: before.pages.map((p) => (p.id === id ? page(p) : p)),
+    });
+    const monthly = change("notes", (p) => ({ ...p, monthly: true }) as Page);
+    expect(hiddenParts(before, monthly)).toEqual([{ page: "notes" }]);
+    expect(hiddenParts(monthly, before)).toEqual([{ page: "notes" }]);
+    const computed = change("log", (p) => ({
+      ...(p as PageOf<"days">),
+      fields: (p as PageOf<"days">).fields.map((f) =>
+        f.id === "note" ? { ...f, formula: "1" } : f,
+      ),
+    }));
+    expect(hiddenParts(before, computed)).toEqual([{ page: "log", column: "note" }]);
+    expect(hiddenParts(computed, before)).toEqual([]);
+  });
 });
 
 const thesis: PageOf<"project"> = {
@@ -205,6 +225,15 @@ describe("notebooks of projects", () => {
     expect(appFor(projects)).toBe(2);
     expect(hasDesk(starterLayout("pl"))).toBe(false);
     expect(appFor(starterLayout("pl"))).toBe(1);
+  });
+
+  it("take a project's first day only as a real day, which needs the fifth app", () => {
+    const from = (starts: string) => ({ ...projects, pages: [desk, { ...thesis, starts }] });
+    expect(errorsOf(from("2027-01-01"))).toEqual([]);
+    expect(appFor(from("2027-01-01"))).toBe(5);
+    for (const day of ["2027-02-29", "2027-13-01", "2027-01-00", "1.1.2027", "2027-1-1", ""]) {
+      expect(errorsOf(from(day))).not.toEqual([]);
+    }
   });
 
   it("keep tables and projects apart, with the desk first", () => {

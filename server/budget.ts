@@ -93,6 +93,12 @@ export function dailyLimit(setting: string | undefined): number {
   return 0;
 }
 
+/** What one call set aside, and how many times the month's holds had been given back by then. */
+export interface Hold {
+  amount: number;
+  releases: number;
+}
+
 /** What all accounts together may spend on the assistant in one month. */
 export class Budget {
   constructor(
@@ -106,24 +112,32 @@ export class Budget {
    * next to what was spent and what other calls have set aside. One statement, so two requests
    * at once can't both take the last of it.
    */
-  async hold(amount: number): Promise<boolean> {
+  async hold(amount: number): Promise<Hold | null> {
     const row = await this.db
       .prepare(
         `INSERT INTO ai_month (month, held) SELECT ?1, ?2 WHERE ?2 <= ?3
          ON CONFLICT (month) DO UPDATE SET held = held + excluded.held
            WHERE spent + held + excluded.held <= ?3
-         RETURNING month`,
+         RETURNING releases`,
       )
       .bind(this.month, amount, this.limit)
-      .first();
-    return row !== null;
+      .first<{ releases: number }>();
+    return row && { amount, releases: row.releases };
   }
 
-  /** The call is over: what it cost takes the place of what was set aside for it. */
-  async settle(held: number, cost: number): Promise<void> {
+  /**
+   * The call is over: what it cost takes the place of what was set aside for it. When `budget
+   * release` gave the holds back while the call ran, its hold is gone already, and what is held
+   * now belongs to calls that began after.
+   */
+  async settle(hold: Hold, cost: number): Promise<void> {
     await this.db
-      .prepare(`UPDATE ai_month SET held = held - ?2, spent = spent + ?3 WHERE month = ?1`)
-      .bind(this.month, held, cost)
+      .prepare(
+        `UPDATE ai_month SET spent = spent + ?3,
+           held = CASE WHEN releases = ?4 THEN max(0, held - ?2) ELSE held END
+         WHERE month = ?1`,
+      )
+      .bind(this.month, hold.amount, cost, hold.releases)
       .run();
   }
 }

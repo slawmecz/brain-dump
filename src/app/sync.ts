@@ -36,9 +36,9 @@ interface SyncReply {
 
 /**
  * What this version of the app can draw: 2 is notebooks of projects too, 3 numbers read in the
- * language they were typed in, 4 hours from Clockify (see appFor).
+ * language they were typed in, 4 hours from Clockify, 5 a project's first day (see appFor).
  */
-const APP = 4;
+const APP = 5;
 const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;
@@ -126,7 +126,8 @@ export class Syncer {
 
   /**
    * When the page is hidden, and so may be closing, sends what fits in one request that can
-   * outlive it. Its answer only marks those edits as sent; the next run brings the rest.
+   * outlive it. Its answer marks those edits as sent and, for a note that lost to a later text,
+   * shows that one; the next run brings the rest.
    */
   async flush(): Promise<void> {
     if (!this.store.user) return;
@@ -139,6 +140,12 @@ export class Syncer {
       const reply: SyncReply = await res.json();
       const refused = new Set((reply.refused ?? []).map((r) => cellKey(r.page, r.row, r.col)));
       await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
+      // After a put-back the next run starts over. Else only the cells sent are taken in, and
+      // the cursor stays: the next run asks from there for everything else.
+      if (reply.restart || (this.store.epoch !== null && reply.epoch !== this.store.epoch)) return;
+      const keys = new Set(sent.map((cell) => cell.k));
+      const own = reply.cells.filter((c) => keys.has(cellKey(c.page, c.row, c.col)));
+      if (own.length) await this.store.receive(own, undefined, sent);
     } catch {
       // The edits stay unsent and go with the next run.
     }
@@ -151,8 +158,8 @@ export class Syncer {
       cursor: this.store.cursor,
       layoutVersion: this.store.layoutVersion,
       now: Date.now(),
-      cells: cells.map(({ page, row, col, value, at, resent }) =>
-        resent ? { page, row, col, value, at, resent: true } : { page, row, col, value, at },
+      cells: cells.map(({ page, row, col, value, at, typed, resent }) =>
+        resent ? { page, row, col, value, at, resent: true } : { page, row, col, value, at, typed },
       ),
     };
   }
@@ -174,22 +181,41 @@ export class Syncer {
     let restarted = false;
     // Refused cells stay unsent on this device and are left out until the next round.
     const refused = new Set<string>();
+    // Over the account's limits this device's notes wait, but what others wrote still comes in.
+    let over: "full" | "limit" | null = null;
+    // A note whose request failed when it went alone (too long for this connection, say) waits
+    // for the next run, so that the notes typed after it still go out.
+    let stuck: string | null = null;
     try {
       for (;;) {
         const waiting = this.store.unsentCells();
-        const unsent = waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k));
+        const unsent = over
+          ? []
+          : waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k) && cell.k !== stuck);
         const sent = nextBatch(unsent, this.batch, this.chars);
-        const res = await post("/api/sync", this.body(sent));
+        const res = await post("/api/sync", this.body(sent)).catch((e: Error) => {
+          if (e.name === "TimeoutError") return null;
+          throw e;
+        });
         // 409: the browser is signed in to another account than the one these notes belong to.
-        if (res.status === 401 || res.status === 409) return "signedOut";
-        if (res.status === 426) return "update";
-        if (res.status === 507) return "full";
-        if (res.status === 429) {
+        if (res?.status === 401 || res?.status === 409) return "signedOut";
+        if (res?.status === 426) return "update";
+        if (res?.status === 507 || res?.status === 429) {
           // Less at a time, so what still fits in today's allowance goes out.
-          this.shrink();
-          return "limit";
+          if (res.status === 429) this.shrink();
+          if (over || !sent.length) return res.status === 507 ? "full" : "limit";
+          over = res.status === 507 ? "full" : "limit";
+          continue;
         }
-        if (res.status === 413 || res.status >= 500) this.shrink();
+        if (!res || res.status === 413 || res.status >= 500) {
+          this.shrink();
+          if (sent.length === 1 && !stuck && unsent.length > 1) {
+            stuck = sent[0].k;
+            continue;
+          }
+          if (res) return "failed";
+          return navigator.onLine ? "failed" : "offline";
+        }
         if (!res.ok) return "failed";
         if (sent.length) this.grow();
         const reply: SyncReply = await res.json();
@@ -203,17 +229,21 @@ export class Syncer {
         if (this.store.epoch === null) await this.store.setEpoch(reply.epoch);
         for (const r of reply.refused ?? []) refused.add(cellKey(r.page, r.row, r.col));
         await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
-        await this.store.receive(reply.cells, reply.cursor);
-        if (reply.layout) await this.store.setLayout(reply.layout.data, reply.layout.version);
+        await this.store.receive(reply.cells, reply.cursor, sent);
+        if (reply.layout && !this.store.offerLayout) {
+          await this.store.setLayout(reply.layout.data, reply.layout.version);
+        }
         if (reply.more || sent.length < unsent.length) continue;
         // The server has no layout either, or it would have sent it.
         if (!this.store.layout) return "choose";
-        if (reply.layoutAhead && !triedLayout) {
+        if (over) return over;
+        if ((reply.layoutAhead || this.store.offerLayout) && !triedLayout) {
           triedLayout = true;
           await this.resendLayout();
           continue;
         }
-        return refused.size || waiting.some(tooLong) ? "refused" : "ok";
+        if (refused.size || waiting.some(tooLong)) return "refused";
+        return stuck ? "failed" : "ok";
       }
     } catch (e) {
       if ((e as Error).name === "TimeoutError") this.shrink();
@@ -229,8 +259,10 @@ export class Syncer {
   async saveLayout(
     layout: Layout,
     rows: [string, string, string, string][] = [],
+    fresh = false,
   ): Promise<boolean> {
-    const res = await post("/api/layout", { base: this.store.layoutVersion, layout });
+    const base = this.store.layoutVersion;
+    const res = await post("/api/layout", fresh ? { base, layout, fresh } : { base, layout });
     if (res.status === 409) {
       void this.run();
       return false;
@@ -247,9 +279,13 @@ export class Syncer {
   /** The server was put back to an older layout than this device's: this one goes back up. */
   private async resendLayout(): Promise<void> {
     const { layout, layoutVersion: version } = this.store;
-    if (!layout) return;
-    const res = await post("/api/layout/resend", { version, layout });
-    // 409: the server has as new a layout by now; the next round brings it.
-    if (!res.ok && res.status !== 409) throw new Error(`Sending the layout failed: ${res.status}`);
+    if (layout) {
+      const res = await post("/api/layout/resend", { version, layout });
+      // The next round brings the newest: one saved since the put-back stays the newest when
+      // this one would hide notes in it. 409: the server holds this one or a newer one by now.
+      if (!res.ok && res.status !== 409)
+        throw new Error(`Sending the layout failed: ${res.status}`);
+    }
+    if (this.store.offerLayout) await this.store.layoutOffered();
   }
 }

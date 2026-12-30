@@ -20,7 +20,8 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
   open (a free Clockify workspace allows 30 requests an hour) and writes only the days that
   changed, with their history. Nothing is written to Clockify.
 - Sport: a line a day (what was trained, the run, the weight) and a summary of this and last
-  week and month, with the parts trained and the newest record of each exercise.
+  week and month, with the parts trained and the newest record of each exercise. A day written
+  as a rest ("REST", "odpoczynek") is not counted as a day of training.
 - Read-only share links: one project for someone without an account, such as a supervisor. The
   server sends that project only, never the to-do list, and a link can be switched off.
 - Offline first: notes are saved in the browser and sent to the server when there is a
@@ -29,8 +30,10 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
   its own), the database refuses to delete or overwrite history, and the History panel brings
   back any earlier value or table layout.
 - Export of all notes to a ZIP with Excel and CSV files.
-- An assistant that changes the tables when asked, typed or spoken. It sees the layout of the
-  tables, not the notes.
+- An assistant that changes the tables or the projects, or writes a note when asked, typed or
+  spoken: in a table, or in a project a line of its journal, an entry or a to-do. It sees the
+  layout of the notebook; of the notes, only one it would write over (it asks first) and the names
+  of the items in a yearly table it writes in. What it writes is a new version like any other.
 - Tables can also be changed by hand: a new tab of one of four kinds, new columns, and tabs,
   columns and the rows of a yearly table moved or hidden. Hiding keeps what was written.
 - English or Polish, per account.
@@ -74,7 +77,7 @@ npm run dev         # the app; /api goes to port 8788
 Google sign-in only works from the origins of the OAuth client. For local work, put the ID of a
 client that allows `http://localhost:5173` into `.dev.vars` as `GOOGLE_CLIENT_ID`, make an invite
 with `npm run admin -- invite --local`, and open its link with `http://localhost:5173` in place of
-the hosted address.
+the hosted address. Connecting Clockify needs a `CLOCKIFY_SECRET` there too (see Deploying).
 
 Tests:
 
@@ -97,8 +100,8 @@ On a free Cloudflare account:
    `wrangler.jsonc` as `GOOGLE_CLIENT_ID`.
 3. `npx wrangler pages project create brain-dump --production-branch main`.
 4. Set the secrets with `npx wrangler pages secret put <name> --project-name brain-dump`:
-   `ANTHROPIC_API_KEY`, and `AI_EMAILS` (the accounts that may use the assistant, comma
-   separated).
+   `ANTHROPIC_API_KEY`, `AI_EMAILS` (the accounts that may use the assistant, comma separated)
+   and `CLOCKIFY_SECRET` (see below).
 5. `npm run deploy`, then add the custom domain to the Pages project.
 
 To update, apply new migrations first (`npx wrangler d1 migrations apply brain-dump --remote`),
@@ -108,6 +111,16 @@ then `npm run deploy`: the new code may read columns that only the migration add
 `5, 2027-01: 20` means 5 a month and 20 in January 2027. `AI_DAILY_LIMIT` sets the requests per
 account a day (40 when not set).
 
+`CLOCKIFY_SECRET` is what the Clockify keys in the database are encrypted with: 32 random bytes
+in base64. This makes it and sets it without showing it:
+
+```sh
+openssl rand -base64 32 | npx wrangler pages secret put CLOCKIFY_SECRET --project-name brain-dump
+```
+
+Without it no Clockify key is taken. If it is lost or replaced, the keys kept can no longer be
+read, and each account connects Clockify again.
+
 ## Admin
 
 The site has no admin pages. Admin work goes through Wrangler, with the Cloudflare login of the
@@ -115,7 +128,8 @@ account that owns the database:
 
 ```sh
 npm run admin -- invite <email>                # a link for one new account, valid two weeks
-npm run admin -- accounts                      # who has an account
+npm run admin -- accounts                      # who has an account, and how much each keeps
+npm run admin -- room <email> <MB>             # lets one account keep more than 150 MB
 npm run admin -- export <email> <file.zip>     # all notes of an account, with their history
 npm run admin -- backup <folder> [email ...]   # a checked copy, see below
 npm run admin -- import <copy.zip> <email>     # sends a copy's notes back, see below
@@ -130,37 +144,53 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   plan).
 - `npm run admin -- backup <folder>` makes a dated folder with a copy of every account (the same
   ZIP the app exports) and the database as SQL. Every copy is read back and checked, and the
-  command fails when any count went down since the copy before. With emails, only those accounts
-  are copied and the SQL file is not kept. Run it on a schedule (Task Scheduler, cron), from a
-  checkout of its own that you update at each release, so it never runs half-finished changes.
-  One account that can't be copied is reported, and the others are still copied.
+  command fails when any count went down since the copy before. The SQL file holds all of the
+  database, so keep it where only you can read it; the Clockify keys in it are encrypted, and
+  reading them takes `CLOCKIFY_SECRET`. With emails, only those accounts are copied and the SQL
+  file is not kept. Run it on a schedule (Task Scheduler, cron), from a checkout of its own that
+  you update at each release, so it never runs half-finished changes. One account that can't be
+  copied is reported, and the others are still copied.
 - `npm run admin -- import <copy.zip> <email>` sends the notes of a copy back through the API,
   as a device would: nothing newer is overwritten and nothing is deleted. Without `--yes` it only
   says what it would send. It sends at most a day's allowance of the account; run it again the
   next day for the rest.
-- After the database is put back to an earlier state, `npm run admin -- epoch --yes` makes every
-  device send all its notes again, so nothing typed since is lost. A device that finds the
-  database behind it does the same for its account by itself, and gives back its layout when
-  that is newer than the database's. Versions typed since the copy stay in each device's own
-  history; a copy saved on the device and `import` bring them back.
+- After the database is put back to an earlier state, apply the migrations again
+  (`npx wrangler d1 migrations apply brain-dump --remote` runs only those it is missing), then
+  run `npm run admin -- epoch --yes` at once, before the app is used again. It makes every device
+  send all its notes again, so nothing typed since is lost. It also signs everyone out and
+  switches off every share link and open invite and removes Clockify keys, since the old state
+  would open them again; a `move` made since has to be made again. A device that finds the
+  database behind it does the same for its account by itself, but only until other devices have
+  written more than the put-back took away; that is why `epoch` can't wait. Each device then
+  offers its layout once. When it is newer than the database's, it becomes the newest again.
+  When it would hide notes in a layout saved since, or the database has reached its number with
+  another layout, it is kept in History instead, where it can be brought back.
+  Versions typed since the copy stay in each device's own history; a copy saved on the device
+  and `import` bring them back.
 
 ## Security and privacy
 
 - New accounts need an invite. The first account that opens a link uses it up, also one that
   exists already, so a link can't be passed on. Google ID tokens are checked on the server, and
-  the session is an HttpOnly `__Host-` cookie whose hash is all the server keeps.
+  an account stays with the Google account that first signed in to it, so an address that
+  passes to someone else doesn't open its notes. The session is an HttpOnly `__Host-` cookie
+  whose hash is all the server keeps.
 - Writes are accepted only as JSON from the site's own origin.
-- One account may save 3,000 new versions of notes and 200 layouts a day (UTC) and keep 100
-  million characters in all ([server/allowance.ts](server/allowance.ts)), so it can't use up
-  the free database's daily writes or its space for the others. Past that, the device keeps its
-  edits and says why.
+- One account may save 3,000 new versions of notes and 200 layouts a day (UTC) and keep 150 MB
+  of the database in all ([server/allowance.ts](server/allowance.ts)), so it can't use up the
+  free database's daily writes or its space for the others. Past that, the device keeps its
+  edits and says why; `admin room` gives one account more room without a new release.
 - Only the accounts in `AI_EMAILS` can use the assistant, within the daily limit and the monthly
   cap. The API key never leaves the server.
 - A Clockify key stays on the server: it is never sent back to a browser, a copy or a share
-  link, and disconnecting removes it.
+  link, and disconnecting removes it. The database holds it encrypted (AES-GCM) with
+  `CLOCKIFY_SECRET`, which is not in the database, so a copy of the database gives no key away
+  ([server/clockify.ts](server/clockify.ts)). A key connected before keys were encrypted is
+  encrypted the next time it is used.
 - A share link's key is random and only its hash is kept. The page asks for the project with
   the key in a header, and the server answers with that one project, read-only, at most 300
-  times a day per link ([server/share.ts](server/share.ts)). An account has at most ten live
-  links, and one switched off stops at once.
-- No analytics, ads or tracking, and search engines are asked not to index the site. See
-  [the privacy page](public/privacy.html).
+  times a day for all of an account's links together ([server/share.ts](server/share.ts)), so
+  a flood can't use up the database's reads of the day. An account has at most ten live links,
+  and one switched off stops at once.
+- No analytics, ads or tracking. Search engines may show the start page and the privacy page
+  only, never a page a share link opens. See [the privacy page](public/privacy.html).

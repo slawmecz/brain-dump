@@ -8,9 +8,11 @@ import { builtInTemplates, projectFrom } from "./starters";
 const today = { year: 2026, month: 12, day: 29 };
 
 describe("the desk", () => {
-  it("splits the tasks into NOW, still to do and ticked off today, oldest first", () => {
+  it("splits the tasks into NOW, still to do, ticked off today and ticked off before", () => {
     const sheet = new Sheet();
-    const [a, b, c, d, e, f] = [1, 2, 3, 4, 5, 6].map((h) => newRowId(Date.UTC(2026, 11, 20, h)));
+    const [a, b, c, d, e, f, g] = [1, 2, 3, 4, 5, 6, 7].map((h) =>
+      newRowId(Date.UTC(2026, 11, 20, h)),
+    );
     sheet.set("desk", b, "task", "Ask about GPU hours");
     sheet.set("desk", a, "task", "Read the aliasing paper");
     sheet.set("desk", c, "task", "Run the ablation");
@@ -19,9 +21,11 @@ describe("the desk", () => {
     sheet.set("desk", d, "task", "Fix the loader");
     sheet.set("desk", d, "now", "2026-12-29");
     sheet.set("desk", d, "done", "2026-12-29");
-    // Ticked off on an earlier day: off the desk.
+    // Ticked off on earlier days: the latest day first.
     sheet.set("desk", e, "task", "Renew the library card");
     sheet.set("desk", e, "done", "2026-12-21");
+    sheet.set("desk", g, "task", "Send the draft");
+    sheet.set("desk", g, "done", "2026-12-28");
     // Its text was cleared: no task.
     sheet.set("desk", f, "now", "2026-12-29");
     sheet.set("thesis", a, "task", "Another page");
@@ -34,6 +38,10 @@ describe("the desk", () => {
     ]);
     expect(tasks.doneToday).toEqual([
       { row: d, task: "Fix the loader", now: "2026-12-29", done: "2026-12-29" },
+    ]);
+    expect(tasks.doneEarlier.map((t) => t.task)).toEqual([
+      "Send the draft",
+      "Renew the library card",
     ]);
 
     // The task being typed again keeps its place, even with no cells left.

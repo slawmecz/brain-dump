@@ -1,10 +1,12 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JournalField, Layout } from "../src/core/layout";
-import { CHECK_EVERY, clock, dayIn, minutesByDay } from "./clockify";
-import { signUp, testApp } from "./test-helpers";
+import { DAILY_LAYOUTS } from "./allowance";
+import { CHECK_EVERY, clock, dayIn, minutesByDay, seal, unseal } from "./clockify";
+import { count, SECRET, signUp, testApp } from "./test-helpers";
 
 const KEY = "key-of-anna-1234";
+const OTHER_SECRET = btoa("another secret, thirty-two bytes");
 
 const hours: JournalField = { id: "hours", label: "Hours", type: "number", total: "sum" };
 const text: JournalField = { id: "text", label: "Note", type: "text" };
@@ -58,8 +60,11 @@ function fakeClockify() {
       }
       if (path.startsWith("/workspaces/w1/projects?")) return Response.json(fake.projects);
       if (path.startsWith("/workspaces/w1/user/u1/time-entries?")) {
+        const query = new URLSearchParams(path.split("?")[1]);
+        const size = Number(query.get("page-size"));
+        const from = (Number(query.get("page")) - 1) * size;
         return Response.json(
-          fake.entries.map((e, i) => ({
+          fake.entries.slice(from, from + size).map((e, i) => ({
             id: `e${i}`,
             projectId: e.projectId,
             type: e.type ?? "REGULAR",
@@ -243,6 +248,99 @@ describe("hours from Clockify", () => {
     expect(hoursIn(reply.cells)).toEqual({ "thesis 2026-11-01": "7", "thesis 2027-01-05": "1:00" });
   });
 
+  it("writes no hours before the first day of a project that starts later", async () => {
+    const linked = notebook({ thesis: "p1" });
+    const pages = linked.pages.map((p) => (p.id === "thesis" ? { ...p, starts: "2027-01-05" } : p));
+    const { fake, browser, sync } = await setup({ ...linked, pages });
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T09:30:00Z" },
+      { projectId: "p1", start: "2027-01-04T08:00:00Z", end: "2027-01-04T10:00:00Z" },
+    ];
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-05": "1:30" });
+  });
+
+  it("keeps hours typed by hand on days with nothing in Clockify", async () => {
+    const { t, fake, browser, user, sync } = await setup();
+    const typed = (row: string, value: string) => ({
+      page: "thesis",
+      row,
+      col: "hours",
+      value,
+      at: t.clock.now,
+    });
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [typed("2027-01-02", "6"), typed("2027-01-03", "7,5"), typed("2027-01-04", "8")],
+      now: t.clock.now,
+    });
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-04T08:00:00Z", end: "2027-01-04T09:00:00Z" },
+    ];
+    t.clock.now += 1000;
+    expect(hoursIn((await sync()).cells)).toEqual({
+      "thesis 2027-01-02": "6",
+      "thesis 2027-01-03": "7,5",
+      "thesis 2027-01-04": "1:00",
+    });
+    const kept = await env.DB.prepare(
+      `SELECT value FROM history WHERE page = 'thesis' AND row = '2027-01-04' ORDER BY at`,
+    ).all<{ value: string }>();
+    expect(kept.results.map((r) => r.value)).toEqual(["8", "1:00"]);
+  });
+
+  it("reads no hours into a column of text, even one called hours", async () => {
+    const layout = notebook({ thesis: "p1" });
+    const thesis = layout.pages[1];
+    if (thesis.kind === "project")
+      thesis.sections[0].fields = [{ id: "hours", label: "Hours", type: "text" }, text];
+    const { t, fake, browser, user, sync } = await setup(layout);
+    const note = "3 h on chapter two, 2 h on figures";
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [{ page: "thesis", row: "2027-01-04", col: "hours", value: note, at: t.clock.now }],
+      now: t.clock.now,
+    });
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T09:00:00Z" },
+    ];
+    t.clock.now += 1000;
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-04": note });
+    expect(fake.calls.filter((p) => p.includes("time-entries"))).toEqual([]);
+  });
+
+  it("asks Clockify about no more keys a day than the day's changes of the layout", async () => {
+    const { t, fake, browser, user } = await setup();
+    const day = new Date(t.clock.now).toISOString().slice(0, 10);
+    await env.DB.prepare(
+      `INSERT INTO saves (user, day, layouts) VALUES (?, ?, ?)
+       ON CONFLICT (user, day) DO UPDATE SET layouts = excluded.layouts`,
+    )
+      .bind(user.id, day, DAILY_LAYOUTS)
+      .run();
+    const res = await browser.call("/clockify", { key: KEY });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "tries" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("writes no hours when Clockify has more entries than it reads", async () => {
+    const { fake, browser, sync } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    const minute = { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T08:01:00Z" };
+    fake.entries = Array.from({ length: 2000 }, () => minute);
+    expect(hoursIn((await sync()).cells)).toEqual({});
+    expect(await browser.json("/clockify")).toMatchObject({ problem: "many" });
+  });
+
   it("keeps syncing when Clockify fails, and says what went wrong", async () => {
     const { t, fake, browser, sync } = await setup();
     await browser.json("/clockify", { key: KEY });
@@ -314,5 +412,147 @@ describe("hours from Clockify", () => {
       cells: [],
     });
     expect(res.status).toBe(426);
+  });
+});
+
+const kept = () => env.DB.prepare(`SELECT key FROM clockify`).first<string>("key");
+
+/** The key as the table held it before keys were sealed. */
+const keepAsTyped = () => env.DB.prepare(`UPDATE clockify SET key = ?`).bind(KEY).run();
+
+const anHour = { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T09:00:00Z" };
+
+describe("a Clockify key in the database", () => {
+  it("is sealed with a new IV each time, and opens only with the secret that sealed it", async () => {
+    const one = (await seal(KEY, SECRET))!;
+    const two = (await seal(KEY, SECRET))!;
+    for (const sealed of [one, two]) {
+      expect(sealed).toMatch(/^v1\.[\w-]{16}\.[\w-]+$/);
+      expect(sealed).not.toContain(KEY);
+      expect(await unseal(sealed, SECRET)).toBe(KEY);
+    }
+    expect(one.split(".")[1]).not.toBe(two.split(".")[1]);
+    expect(one.split(".")[2]).not.toBe(two.split(".")[2]);
+
+    expect(await unseal(one, OTHER_SECRET)).toBeNull();
+    expect(await unseal(one, undefined)).toBeNull();
+    const [version, iv, text] = one.split(".");
+    const damaged = (text[0] === "A" ? "B" : "A") + text.slice(1);
+    expect(await unseal(`${version}.${iv}.${damaged}`, SECRET)).toBeNull();
+    expect(await unseal(`${version}.${iv}`, SECRET)).toBeNull();
+    expect(await unseal(KEY, SECRET)).toBeNull();
+  });
+
+  it("is not sealed with a secret that is missing or not 32 bytes, which the log says", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const secret of [undefined, ""]) expect(await seal(KEY, secret)).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+    // The last as `openssl rand -hex 32` makes it.
+    const wrong = [btoa("too short"), "not base64", "ab".repeat(32)];
+    for (const secret of wrong) expect(await seal(KEY, secret)).toBeNull();
+    expect(log.mock.calls).toEqual(
+      wrong.map(() => ["CLOCKIFY_SECRET can't be read: it takes 32 bytes in base64"]),
+    );
+    log.mockRestore();
+  });
+
+  it("is kept sealed when connected, never as typed", async () => {
+    const { browser } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    const first = (await kept())!;
+    expect(first).toMatch(/^v1\./);
+    expect(first).not.toContain(KEY);
+    expect(await unseal(first, SECRET)).toBe(KEY);
+    await browser.json("/clockify", { key: KEY });
+    expect(await kept()).not.toBe(first);
+  });
+
+  it("still reads the hours when it was kept as typed, and is sealed from then on", async () => {
+    const { t, fake, browser, sync } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    await keepAsTyped();
+    fake.entries = [{ ...anHour }];
+    const first = await sync();
+    expect(hoursIn(first.cells)).toEqual({ "thesis 2027-01-05": "1:00" });
+    const sealed = (await kept())!;
+    expect(sealed).toMatch(/^v1\./);
+    expect(await unseal(sealed, SECRET)).toBe(KEY);
+
+    fake.entries[0].end = "2027-01-05T10:00:00Z";
+    t.clock.now += CHECK_EVERY;
+    expect(hoursIn((await sync(first.cursor)).cells)).toEqual({ "thesis 2027-01-05": "2:00" });
+    expect(await kept()).toBe(sealed);
+  });
+
+  it("is sealed when the projects are listed with it as typed", async () => {
+    const { browser } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    await keepAsTyped();
+    expect((await browser.json("/clockify/projects")).projects).toHaveLength(2);
+    const sealed = (await kept())!;
+    expect(sealed).toMatch(/^v1\./);
+    expect(await unseal(sealed, SECRET)).toBe(KEY);
+  });
+
+  it("goes on working as typed while the server has no secret", async () => {
+    const { t, fake, browser, sync } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    await keepAsTyped();
+    t.bindings.CLOCKIFY_SECRET = undefined;
+    fake.entries = [{ ...anHour }];
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-05": "1:00" });
+    expect((await browser.json("/clockify/projects")).projects).toHaveLength(2);
+    expect(await kept()).toBe(KEY);
+  });
+
+  it("has to be given again when the secret no longer opens it, and nothing else changes", async () => {
+    const { t, fake, browser, sync } = await setup();
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [{ ...anHour }];
+    const first = await sync();
+    expect(hoursIn(first.cells)).toEqual({ "thesis 2027-01-05": "1:00" });
+    const sealed = await kept();
+    const versions = await count("history");
+    const asked = fake.calls.length;
+
+    t.bindings.CLOCKIFY_SECRET = OTHER_SECRET;
+    fake.entries = [];
+    t.clock.now += CHECK_EVERY;
+    expect((await sync(first.cursor)).cells).toEqual([]);
+    expect(await browser.json("/clockify")).toEqual({
+      connected: true,
+      name: "Anna A",
+      checked: t.clock.now,
+      problem: "refused",
+    });
+    const list = await browser.call("/clockify/projects");
+    expect(list.status).toBe(502);
+    expect(await list.json()).toEqual({ error: "refused" });
+    expect(fake.calls.length).toBe(asked);
+    expect(await kept()).toBe(sealed);
+    expect(await count("history")).toBe(versions);
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-05": "1:00" });
+
+    await browser.json("/clockify/off", {});
+    await browser.json("/clockify", { key: KEY });
+    expect(await unseal((await kept())!, OTHER_SECRET)).toBe(KEY);
+    expect(await browser.json("/clockify")).toMatchObject({ connected: true, problem: "" });
+  });
+
+  it("is not taken while the server has no secret to seal it with", async () => {
+    const { t, fake, browser, user } = await setup();
+    const tries = () =>
+      env.DB.prepare(`SELECT layouts FROM saves WHERE user = ?`).bind(user.id).first("layouts");
+    const before = await tries();
+    for (const secret of [undefined, "", btoa("too short")]) {
+      t.bindings.CLOCKIFY_SECRET = secret;
+      const res = await browser.call("/clockify", { key: KEY });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "unavailable" });
+    }
+    expect(await count("clockify")).toBe(0);
+    expect(await browser.json("/clockify")).toEqual({ connected: false });
+    expect(fake.calls).toEqual([]);
+    expect(await tries()).toBe(before);
   });
 });

@@ -73,6 +73,39 @@ test("a task is added with Enter, lifted into NOW, ticked off, and all of it is 
   ]);
 });
 
+test("a task ticked off on another day is kept under a heading that opens it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!);
+  await addTasks(page, "Renew the library card");
+  const ticked = sentToServer(page, "2026-12-29");
+  await page.getByRole("button", { name: "Zrobione: Renew the library card" }).click();
+  await ticked;
+
+  // The next day it is no longer among today's, and its heading is shut.
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 9));
+  await page.reload();
+  const earlier = page.locator(".done-earlier summary");
+  await expect(earlier).toHaveText("Zrobione wcześniej 1");
+  await expect(page.getByRole("heading", { level: 2, name: /^Zrobione dziś/ })).toHaveCount(0);
+  await expect(page.locator(".tasks .done-text")).toHaveCount(0);
+
+  await earlier.click();
+  await expect(page.locator(".done-earlier .done-text")).toHaveText(["Renew the library card"]);
+  await expect(page.locator(".done-earlier .done-day")).toHaveText(["29 gru"]);
+
+  // Ticked off by mistake: its circle brings it back.
+  const back = sentToServer(page, "");
+  await page.getByRole("button", { name: "Zrobione: Renew the library card" }).click();
+  await expect(earlier).toHaveCount(0);
+  expect(await tasks(page, "open")).toEqual(["Renew the library card"]);
+  await back;
+  await page.reload();
+  await expect.poll(() => tasks(page, "open")).toEqual(["Renew the library card"]);
+});
+
 test("a task typed again keeps its place, Enter goes on to the add line, an empty one goes", async ({
   page,
   baseURL,

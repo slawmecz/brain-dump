@@ -23,8 +23,9 @@ const matches = (pattern: RegExp) =>
 
 describe("the code", () => {
   it("never deletes, replaces or rewrites notes", () => {
+    // Of the triggers, only those that count what an account keeps may be made anew.
     const forbidden =
-      /DELETE\s+FROM\s+(cells|history|layouts)\b|DROP\s+(TABLE|TRIGGER)|REPLACE\s+INTO|INSERT\s+OR\s+REPLACE|UPDATE\s+(cells|layouts)\b/gi;
+      /DELETE\s+FROM\s+(cells|history|layouts)\b|DROP\s+TABLE|DROP\s+TRIGGER\s+(?!(history|layouts)_stored(_grow)?;)|REPLACE\s+INTO|INSERT\s+OR\s+REPLACE|UPDATE\s+(cells|layouts)\b/gi;
     expect(matches(forbidden)).toEqual([]);
   });
 

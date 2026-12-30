@@ -6,4 +6,9 @@ export const AFTER_PUT_BACK = [
   // A link switched off after that state would work again: every link goes off, and the
   // owner makes new ones.
   `UPDATE share_links SET revoked = strftime('%s', 'now') * 1000 WHERE revoked IS NULL`,
+  // So would a device signed out, an invite used and a Clockify key removed since then:
+  // everyone signs in again, open invites are made again, and keys are put in again.
+  `DELETE FROM sessions`,
+  `UPDATE invites SET used = strftime('%s', 'now') * 1000 WHERE used IS NULL`,
+  `DELETE FROM clockify`,
 ];

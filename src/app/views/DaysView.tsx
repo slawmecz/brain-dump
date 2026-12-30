@@ -1,3 +1,4 @@
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { addMonths, compareMonths, MONTH_NAMES, WEEKDAYS, type YearMonth } from "../../core/dates";
 import { monthTable, type Day } from "../../core/days";
@@ -53,6 +54,10 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
   const showsToday = months.some((m) => compareMonths(m, today) === 0);
   const fields = page.fields;
   const empty = () => fields.map((f) => <td key={f.id} class="none" />);
+  // A row's cells of each month go together under the month: when the months shown change, as
+  // in a wider window or at midnight at a month's end, the cell being typed in stays on its day.
+  const byMonth = (cells: (tb: (typeof tables)[number]) => ComponentChildren) =>
+    tables.map((tb) => <Fragment key={`${tb.year}-${tb.month}`}>{cells(tb)}</Fragment>);
 
   return (
     <div class="page" ref={ref}>
@@ -65,18 +70,9 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
         <table class="grid days">
           <colgroup>
             <col class="daynum" style={{ width: colWidth(3, true) }} />
-            {tables.map((tb) => [
-              <col
-                class="wd"
-                key={`${tb.year}-${tb.month}`}
-                style={{ width: colWidth(1.8, true) }}
-              />,
-              ...fields.map((f) => (
-                <col
-                  key={`${tb.year}-${tb.month}-${f.id}`}
-                  style={{ width: colWidth(fieldEm(f)) }}
-                />
-              )),
+            {byMonth(() => [
+              <col class="wd" key="wd" style={{ width: colWidth(1.8, true) }} />,
+              ...fields.map((f) => <col key={f.id} style={{ width: colWidth(fieldEm(f)) }} />),
             ])}
           </colgroup>
           <thead>
@@ -92,14 +88,14 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
             </tr>
             {tables[0].top.map((_, level) => (
               <tr class="summary" key={level}>
-                {tables.map((tb) => [
+                {byMonth((tb) => [
                   <th class="wd first" key="wd" />,
                   ...tb.top[level].map((text, i) => <th key={fields[i].id}>{text}</th>),
                 ])}
               </tr>
             ))}
             <tr class="labels">
-              {tables.map(() => [
+              {byMonth(() => [
                 <th class="wd first" key="wd" />,
                 ...fields.map((f) => <th key={f.id}>{f.label}</th>),
               ])}
@@ -109,7 +105,7 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
             {Array.from({ length: 31 }, (_, d) => (
               <tr key={d}>
                 <th class="daynum">{d + 1}</th>
-                {tables.map((tb) => {
+                {byMonth((tb) => {
                   const row = tb.rows[d];
                   if (!row) return [<td class="wd first none" key="wd" />, ...empty()];
                   const isToday =
@@ -146,7 +142,7 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
               {tables[0].bottom.map((_, level) => (
                 <tr class="summary" key={level}>
                   <th class="daynum" />
-                  {tables.map((tb) => [
+                  {byMonth((tb) => [
                     <td class="wd first" key="wd" />,
                     ...tb.bottom[level].map((text, i) => <td key={fields[i].id}>{text}</td>),
                   ])}

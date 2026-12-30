@@ -6,6 +6,8 @@ export interface Cell {
   col: string;
   value: string;
   at: number;
+  /** From a device: when it was typed by that device's own clock. Not in a reply. */
+  typed?: number;
 }
 
 export interface Account {
@@ -16,13 +18,21 @@ export interface Account {
   seq: number;
   /** Current layout version, 0 while there is none. */
   layout: number;
-  /** Characters kept in the history of its notes and in its layouts. */
+  /** Bytes its notes and layouts take in the database (migrations/0012_stored_bytes.sql). */
   stored: number;
+  /** Bytes it may keep, when the owner gave it more than STORED_LIMIT (allowance.ts). */
+  room?: number | null;
+  /** The Google account it signs in with (see migrations/0010), null until the first sign-in. */
+  google?: string | null;
 }
+
+/** A cell as the server holds it, with its change number: a later change has a higher one. */
+export type Changed = Cell & { seq: number };
 
 export interface SyncReply {
   cursor: number;
-  cells: Cell[];
+  /** With their change numbers, so a device can tell which of two answers is the later one. */
+  cells: Changed[];
   more: boolean;
   /** Changes when the database is restored from a backup: devices then send all their notes. */
   epoch: string;
@@ -41,24 +51,36 @@ const PAGE_CHARS = 1_000_000;
 // cells it carries. ?1 is the account id. Every statement starts from the JSON and finds rows
 // by their keys, so a save reads a few rows per cell however big the account is.
 
+// The time an edit was saved with. SAVE may have moved it, so it is read from the cell when the
+// cell holds that edit, which its change number tells.
+const SAVED = `
+    LEFT JOIN cells AS c ON c.user = ?1
+      AND c.page = j.value ->> 'page'
+      AND c.row = j.value ->> 'row'
+      AND c.col = j.value ->> 'col'
+      AND c.seq = (SELECT seq FROM users WHERE id = ?1) + j.key + 1`;
+const AT = `coalesce(c.at, j.value ->> 'at')`;
+
 // The history keeps every text. The version just before an edit grows into it only when the
 // edit starts with its text (typing on) and came within VERSION_GAP; any other edit is added
-// as a version of its own. An edit that was already saved adds nothing.
+// as a version of its own. An edit that was already saved adds nothing. MATERIALIZED keeps the
+// edits as the outer loop: with the cell joined in, the planner would read the whole history.
 const GROW_VERSION = `
-  UPDATE history SET value = n.value, at = n.at, seq = n.seq
-  FROM (
-    SELECT j.value ->> 'value' AS value, j.value ->> 'at' AS at,
+  WITH n AS MATERIALIZED (
+    SELECT j.value ->> 'value' AS value, ${AT} AS at,
       (SELECT seq FROM users WHERE id = ?1) + j.key + 1 AS seq,
       (SELECT h.id FROM history AS h
        WHERE h.user = ?1
          AND h.page = j.value ->> 'page'
          AND h.row = j.value ->> 'row'
          AND h.col = j.value ->> 'col'
-         AND h.at <= j.value ->> 'at'
+         AND h.at <= ${AT}
        ORDER BY h.at DESC
        LIMIT 1) AS id
-    FROM json_each(?2) AS j
-  ) AS n
+    FROM json_each(?2) AS j${SAVED}
+  )
+  UPDATE history SET value = n.value, at = n.at, seq = n.seq
+  FROM n
   WHERE history.id = n.id
     AND history.at > n.at - ?3
     AND substr(n.value, 1, length(history.value)) = history.value
@@ -67,27 +89,39 @@ const GROW_VERSION = `
 const ADD_VERSION = `
   INSERT INTO history (user, page, row, col, value, at, seq)
   SELECT ?1, j.value ->> 'page', j.value ->> 'row', j.value ->> 'col', j.value ->> 'value',
-    j.value ->> 'at', (SELECT seq FROM users WHERE id = ?1) + j.key + 1
-  FROM json_each(?2) AS j
+    ${AT}, (SELECT seq FROM users WHERE id = ?1) + j.key + 1
+  FROM json_each(?2) AS j${SAVED}
   WHERE NOT EXISTS (
     SELECT 1 FROM history AS h
     WHERE h.user = ?1
       AND h.page = j.value ->> 'page'
       AND h.row = j.value ->> 'row'
       AND h.col = j.value ->> 'col'
-      AND h.at = j.value ->> 'at'
+      AND h.at = ${AT}
       AND h.value = j.value ->> 'value')`;
 
 // The later edit wins. Every saved cell gets a new change number.
+//
+// The times of two texts from one browser can come out in the wrong order: each is set right by
+// its own request, and that includes how long the request took to arrive. So a cell keeps which
+// browser sent its text (?3, null for the server's own) and when it was typed by that browser's
+// clock. A text the same browser typed later is saved as later, a millisecond at least, but
+// never past the server's time (?4): then it is compared as any other.
+const TYPED_LATER = `cells.session = excluded.session AND cells.typed < excluded.typed
+      AND cells.at < ?4`;
+
 const SAVE = `
-  INSERT INTO cells (user, page, row, col, value, at, seq)
+  INSERT INTO cells (user, page, row, col, value, at, seq, session, typed)
   SELECT ?1, j.value ->> 'page', j.value ->> 'row', j.value ->> 'col', j.value ->> 'value',
-    j.value ->> 'at', (SELECT seq FROM users WHERE id = ?1) + j.key + 1
+    j.value ->> 'at', (SELECT seq FROM users WHERE id = ?1) + j.key + 1, ?3, j.value ->> 'typed'
   FROM json_each(?2) AS j
   WHERE true
   ON CONFLICT (user, page, row, col) DO UPDATE
-    SET value = excluded.value, at = excluded.at, seq = excluded.seq
-    WHERE excluded.at > cells.at OR (excluded.at = cells.at AND excluded.value <> cells.value)`;
+    SET value = excluded.value, seq = excluded.seq, session = excluded.session,
+      typed = excluded.typed,
+      at = max(excluded.at, CASE WHEN ${TYPED_LATER} THEN cells.at + 1 ELSE 0 END)
+    WHERE excluded.at > cells.at OR (excluded.at = cells.at AND excluded.value <> cells.value)
+      OR (${TYPED_LATER})`;
 
 const COUNT = `UPDATE users SET seq = seq + json_array_length(?2) WHERE id = ?1`;
 
@@ -129,14 +163,21 @@ const EPOCH = `
 // also one whose position is below the database's after the first one sent everything again.
 const NEW_EPOCH = `UPDATE users SET epoch = lower(hex(randomblob(8))) WHERE id = ?1`;
 
-type Row = Cell & { seq: number };
+/** Where cells come from: the browser, as a number from its session, and the server's time. */
+export interface Sender {
+  session: number;
+  time: number;
+}
 
-/** Saving cells, `json` being their array: the history first, then the cells, then the count. */
-function saving(db: D1Database, user: number, json: string) {
+/**
+ * Saving cells, `json` being their array: the cells first, then the history, which takes its
+ * times from them, then the count. Cells the server writes itself have no sender.
+ */
+function saving(db: D1Database, user: number, json: string, from?: Sender) {
   return [
+    db.prepare(SAVE).bind(user, json, from?.session ?? null, from?.time ?? null),
     db.prepare(GROW_VERSION).bind(user, json, VERSION_GAP),
     db.prepare(ADD_VERSION).bind(user, json),
-    db.prepare(SAVE).bind(user, json),
     db.prepare(COUNT).bind(user, json),
   ];
 }
@@ -153,6 +194,7 @@ export async function sync(
   cells: Cell[],
   cursor: number,
   layoutVersion: number,
+  from: Sender,
 ): Promise<SyncReply> {
   // A cursor past the last change means the database was restored from a backup: start over.
   const restart = cursor > account.seq;
@@ -163,7 +205,7 @@ export async function sync(
   const epochAt = statements.push(db.prepare(EPOCH).bind(id)) - 1;
   let lostAt = -1;
   if (cells.length) {
-    statements.push(...saving(db, id, json));
+    statements.push(...saving(db, id, json, from));
     lostAt = statements.push(db.prepare(LOST).bind(id, json)) - 1;
   }
   const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE, PAGE_CHARS)) - 1;
@@ -171,12 +213,12 @@ export async function sync(
   if (withLayout) statements.push(db.prepare(LAYOUT).bind(id, account.layout));
 
   const results = await db.batch(statements);
-  const rows = (i: number) => (i < 0 ? [] : ((results[i].results ?? []) as Row[]));
+  const rows = (i: number) => (i < 0 ? [] : ((results[i].results ?? []) as Changed[]));
   const newer = rows(newerAt);
 
-  const out = new Map<string, Cell>();
-  for (const { page, row, col, value, at } of [...newer, ...rows(lostAt)]) {
-    out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at });
+  const out = new Map<string, Changed>();
+  for (const { page, row, col, value, at, seq } of [...newer, ...rows(lostAt)]) {
+    out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at, seq });
   }
   // A full page may be the last one; the device then asks once more and gets nothing.
   const chars = newer.reduce((sum, cell) => sum + cell.value.length, 0);

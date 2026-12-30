@@ -72,6 +72,16 @@ test("a table made by hand takes notes; its columns and its tab change, hide and
   await expect(page.getByText("Zmieniasz tabele: nazwy, kolejność i kolumny.")).toBeVisible();
   await expect(part(page, "Ta zakładka").getByRole("textbox")).toHaveValue("Praca");
   await expect(button(page, "W lewo: Praca")).toBeDisabled();
+  // Black text also on a button that does nothing here and in the hints of empty boxes.
+  const looks = await page.evaluate(() => {
+    const idle = document.querySelector(".build button:disabled")!;
+    const box = document.querySelector(".build input[placeholder]")!;
+    return {
+      button: getComputedStyle(idle).color,
+      hint: getComputedStyle(box, "::placeholder").color,
+    };
+  });
+  expect(looks).toEqual({ button: "rgb(0, 0, 0)", hint: "rgb(0, 0, 0)" });
   await saveScreen(page, "tables-open");
 
   // A column that another one is worked out from stays, and the view says why.

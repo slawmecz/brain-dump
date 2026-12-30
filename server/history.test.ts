@@ -108,7 +108,7 @@ describe("history", () => {
     await push(laptop, [cell("laptop at 10:30", start + 30 * MIN)]);
     const reply = await push(phone, [cell("phone at 10:03", start + 3 * MIN)]);
     expect(await versions()).toEqual(["laptop at 10:00", "phone at 10:03", "laptop at 10:30"]);
-    expect(reply.cells).toEqual([cell("laptop at 10:30", start + 30 * MIN)]);
+    expect(reply.cells).toMatchObject([cell("laptop at 10:30", start + 30 * MIN)]);
   });
 
   it("keeps three versions when three devices edit within ten minutes", async () => {

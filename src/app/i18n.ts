@@ -3,6 +3,7 @@ import type { Hidden } from "./Assistant";
 
 const pl = {
   appName: "Brain Dump",
+  appTitle: "Brain Dump – notatki dzień po dniu i projekty, także bez internetu",
   day: "Dzień",
   year: "Rok",
   previous: "Wcześniej",
@@ -25,18 +26,27 @@ const pl = {
     "Serwer przyjął już dziś tyle zmian z tego konta, ile może – resztę wyślę jutro. Notatki są zapisane na tym komputerze.",
   full: "Na serwerze nie ma już miejsca na notatki tego konta – są tylko na tym komputerze. Powiedz o tym osobie, od której masz zaproszenie.",
   signIn: "Zaloguj się",
-  signInText: "Zaloguj się kontem Google. Potem aplikacja pamięta Cię na tym urządzeniu.",
+  about:
+    "Notatki dzień po dniu, jak w papierowym kalendarzu, albo w projektach z dziennikiem i listą zadań. Działa bez internetu i pamięta każdą wersję.",
+  signInText:
+    "Zaloguj się kontem Google, aby otworzyć swoje notatki. Nowe konto zakłada się z linku z zaproszeniem.",
+  signInInvited: "Masz zaproszenie. Zaloguj się kontem Google, aby założyć konto.",
   inviteNeeded: "To konto nie ma jeszcze zaproszenia. Poproś o link z zaproszeniem.",
+  otherGoogle:
+    "Notatnik tego adresu należy do innego konta Google. Napisz do osoby, która Cię zaprosiła.",
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
   noStorage: "Ta przeglądarka nie pozwala zapisywać notatek.",
   loading: "Wczytuję…",
   privacy: "Prywatność",
+  privacyPage: "/prywatnosc",
   brokenTab:
     "Tej zakładki nie da się pokazać. Notatki są zapisane, a w Historii można przywrócić wcześniejszy układ.",
   close: "Zamknij",
   assistant: "Asystent",
   assistantIntro:
-    "Napisz albo powiedz, co zmienić w tabelach, na przykład: „dodaj kolumnę Uwagi w zakładce Sen” albo „większe litery”. Asystent nie widzi Twoich notatek.",
+    "Napisz albo powiedz, co zmienić w tabelach albo co w nich wpisać, na przykład: „dodaj kolumnę Uwagi w zakładce Sen” albo „wpisz na jutro: dentysta 9:00”. Asystent nie przegląda Twoich notatek i wpisuje tylko to, o co poprosisz.",
+  assistantIntroProjects:
+    "Napisz albo powiedz, co zmienić w projektach albo co w nich wpisać, na przykład: „dodaj sekcję Wyniki do Badań”, „wpisz w dzienniku na dziś: przeczytałem dwa artykuły” albo „dodaj zadanie: wysłać raport”. Asystent nie przegląda Twoich notatek i wpisuje tylko to, o co poprosisz.",
   you: "Ty",
   yourMessage: "Twoja wiadomość",
   send: "Wyślij",
@@ -90,6 +100,10 @@ const pl = {
   startAgain: "Zacznij od nowa",
   languageText: "Język aplikacji: polski. Twoje nazwy, wpisy i liczby zostają takie, jak są.",
   otherLanguage: "English",
+  signOutText:
+    "Po wylogowaniu to urządzenie pokaże logowanie. Notatki zostają na serwerze i tutaj, a to, czego jeszcze nie wysłano, pójdzie, gdy znowu się tu zalogujesz.",
+  signOut: "Wyloguj się",
+  signOutOffline: "Nie ma połączenia z serwerem. Wyloguj się, gdy będzie internet.",
   shareLinks: "Linki do czytania",
   shareText:
     "Link otwiera jeden projekt każdemu, kto go ma: tylko do czytania i bez logowania. Nie pokazuje listy zadań ani innych projektów. Wyłączony link od razu przestaje działać, ale tego, co ktoś już przeczytał, nie da się cofnąć.",
@@ -121,13 +135,17 @@ const pl = {
   clockifyConnect: "Połącz",
   clockifyConnected: (name: string) => `Połączono z Clockify: ${name}.`,
   clockifyHowTo:
-    "W „Zmień układ” wybierz przy projekcie, z którego projektu w Clockify brać godziny. Pojawiają się w ciągu kilku minut.",
+    "W „Zmień układ” wybierz przy projekcie, z którego projektu w Clockify brać godziny. Pojawiają się w ciągu kilku minut, także za ostatnie pięć tygodni: w dniu z godzinami w Clockify zastępują godziny wpisane ręcznie, które zostają w Historii.",
   clockifyChecked: (time: string) => `Ostatnio sprawdzono: ${time}.`,
   clockifyProblem: {
     refused: "Clockify nie przyjął tego klucza. Sprawdź, czy został skopiowany w całości.",
+    tries: "Na dziś to już za dużo prób. Spróbuj jutro.",
+    unavailable:
+      "Teraz nie da się połączyć z Clockify: serwer nie jest przygotowany do przechowywania kluczy. Klucz nie został zapisany.",
     busy: "Clockify prosi o przerwę (darmowe konto: 30 zapytań na godzinę). Następna próba za kilka minut.",
     failed: "Clockify nie odpowiedział. Następna próba za kilka minut.",
     full: "Notatnik doszedł do dzisiejszego limitu zapisów, więc godziny dopiszą się jutro.",
+    many: "Clockify ma z ostatnich pięciu tygodni więcej wpisów, niż aplikacja odczytuje (2000), więc godziny nie zostały wpisane.",
   } as Record<string, string>,
   clockifyOff: "Odłącz Clockify",
   clockifyOffText: "Wpisane już godziny zostaną. Klucz zostanie usunięty z serwera.",
@@ -188,11 +206,12 @@ const pl = {
   notPossible: "Tej zmiany nie da się zrobić.",
   more: "Więcej",
   newEntry: (section: string) => `Nowy wpis: ${section}`,
-  entryHint: "Nowy wpis: tytuł, a pod nim treść",
+  entryHint: "Dodaj wpis",
   entryTitle: "Tytuł",
   entryText: "Treść",
   allEntries: (count: number) => `Wszystkie wpisy (${count})`,
   wholeJournal: "Cały dziennik",
+  startsOn: (day: string) => `Zaczyna się ${day}.`,
   average: "śr.",
   uncountedHint:
     "Na czerwono: nie dodane do miesiąca. Na początku pola ma być jedna liczba, na przykład „5 km wolno”.",
@@ -206,6 +225,7 @@ const pl = {
   nowTasks: "Teraz",
   toDo: "Do zrobienia",
   doneToday: "Zrobione dziś",
+  doneEarlier: "Zrobione wcześniej",
   newTask: "Nowe zadanie",
   task: "Zadanie",
   lift: "teraz",
@@ -257,6 +277,7 @@ const pl = {
   historyOffline: "Historia działa tylko z internetem. Notatki zapisują się jak zwykle.",
   historyFailed: "Nie udało się wczytać historii. Spróbuj za chwilę.",
   changedLayout: "Zmieniłem układ tabel.",
+  wroteNotes: "Wpisałem notatki.",
   hiddenNotes: ({ page, section, column, notes }: Hidden) => {
     const what = column
       ? `Ukryto kolumnę »${column}« w ${section ? `sekcji »${section}«` : `zakładce »${page}«`}`
@@ -269,6 +290,8 @@ const pl = {
   undone: "Cofnięto tę zmianę. Obie wersje są zapisane w historii.",
   undoMoved:
     "Nie cofnięto, bo układ zmienił się w międzyczasie. Wcześniejsze wersje są w Historii.",
+  notesMoved:
+    "Nie cofnięto wpisów, które zmieniły się w międzyczasie. Wcześniejsze wersje są w Historii.",
   copyIntro:
     "Możesz też zapisać na dysku kopię wszystkich notatek z całą historią. Tabele z kopii otwierają się w Excelu, bez tej aplikacji.",
   saveCopy: "Zapisz kopię na dysk",
@@ -278,10 +301,13 @@ const pl = {
     "Nie było połączenia z serwerem, więc jest w niej tylko to, co jest na tym komputerze.",
   copyFailed: "Nie udało się zapisać kopii. Spróbuj jeszcze raz.",
   unsent: (count: number, since: string) => `Niewysłane zmiany: ${count}, najstarsza z ${since}.`,
+  othersUnsent: (count: number, email: string) =>
+    `Niewysłane zmiany konta ${email} na tym urządzeniu: ${count}. Pójdą, gdy to konto znowu się tu zaloguje.`,
 };
 
 const en: typeof pl = {
   appName: "Brain Dump",
+  appTitle: "Brain Dump – daily notes and projects that work offline",
   day: "Day",
   year: "Year",
   previous: "Earlier",
@@ -303,18 +329,26 @@ const en: typeof pl = {
     "The server has taken as many changes from this account today as it can – the rest go out tomorrow. Your notes are saved here.",
   full: "This account has no more room on the server – its notes are only on this device. Tell the person who invited you.",
   signIn: "Sign in",
-  signInText: "Sign in with Google. The app then remembers you on this device.",
+  about:
+    "Notes by the day, like in a paper calendar, or in projects with a daily log and a to-do list. Works offline and keeps every version.",
+  signInText: "Sign in with Google to open your notes. A new account needs an invitation link.",
+  signInInvited: "You have an invitation. Sign in with Google to make your account.",
   inviteNeeded: "This account has no invite yet. Ask for an invite link.",
+  otherGoogle:
+    "The notebook of this address belongs to another Google account. Ask the person who invited you.",
   loginFailed: "Sign-in failed. Please try again.",
   noStorage: "This browser does not allow saving notes.",
   loading: "Loading…",
   privacy: "Privacy",
+  privacyPage: "/privacy",
   brokenTab:
     "This tab can't be shown. Its notes are kept, and History can bring back an earlier layout.",
   close: "Close",
   assistant: "Assistant",
   assistantIntro:
-    "Write or say what to change in the tables, for example “add a Remarks column to Sleep” or “bigger letters”. The assistant can't see your notes.",
+    "Write or say what to change in the tables or what to write in them, for example “add a Remarks column to Sleep” or “write for tomorrow: dentist at 9”. The assistant doesn't look through your notes and writes only what you ask for.",
+  assistantIntroProjects:
+    "Write or say what to change in the projects or what to write in them, for example “add a Results section to Research”, “write in today's log: read two papers” or “add a to-do: send the report”. The assistant doesn't look through your notes and writes only what you ask for.",
   you: "You",
   yourMessage: "Your message",
   send: "Send",
@@ -356,9 +390,9 @@ const en: typeof pl = {
       "Paper calendar",
       "Black on white, like a paper planner: big tables for days, months and lists",
     ],
-    research: ["Research", "A project: journal, findings, literature"],
+    research: ["Research", "A project: daily log, findings, literature"],
     sport: ["Sport", "A line a day: training, run, weight"],
-    blank: ["Blank project", "A journal and notes"],
+    blank: ["Blank project", "A daily log and notes"],
   },
   language: "Language",
   chooseFailed: "Could not save the choice. Check the internet and try again.",
@@ -368,6 +402,10 @@ const en: typeof pl = {
   startAgain: "Start again",
   languageText: "App language: English. Your names, notes and numbers stay as they are.",
   otherLanguage: "Polski",
+  signOutText:
+    "After signing out, this device shows the sign-in screen. Your notes stay on the server and here, and anything not sent yet goes out when you sign in here again.",
+  signOut: "Sign out",
+  signOutOffline: "No connection to the server. Sign out when you are online.",
   shareLinks: "Share links",
   shareText:
     "A link opens one project to anyone who has it, read-only and without signing in. It never shows the to-do list or other projects. A link switched off stops working at once, but what was read before can't be taken back.",
@@ -393,18 +431,22 @@ const en: typeof pl = {
   linksOffline: "Links work only with the internet. Try again when it is back.",
   clockify: "Clockify",
   clockifyText:
-    "Hours from Clockify can fill a project's journal by themselves. Make an API key in Clockify: Preferences → Advanced → Manage API keys. It stays on this app's server and is used only to read your hours.",
+    "Hours from Clockify can fill a project's daily log by themselves. Make an API key in Clockify: Preferences → Advanced → Manage API keys. It stays on this app's server and is used only to read your hours.",
   clockifyKey: "API key from Clockify",
   clockifyConnect: "Connect",
   clockifyConnected: (name: string) => `Connected to Clockify: ${name}.`,
   clockifyHowTo:
-    "In “Edit structure”, choose for a project which Clockify project its hours come from. They appear within a few minutes.",
+    "In “Edit structure”, choose for a project which Clockify project its hours come from. They appear within a few minutes, for the last five weeks too: on a day with hours in Clockify they take the place of hours typed by hand, which stay in the History.",
   clockifyChecked: (time: string) => `Last checked: ${time}.`,
   clockifyProblem: {
     refused: "Clockify did not accept this key. Check that all of it was copied.",
+    tries: "Too many tries for today. Try again tomorrow.",
+    unavailable:
+      "Clockify can't be connected now: the server is not set up to keep keys. The key was not saved.",
     busy: "Clockify asks for a pause (free plan: 30 requests an hour). The next try is in a few minutes.",
     failed: "Clockify did not answer. The next try is in a few minutes.",
     full: "The notebook reached today's limit of saves, so the hours come tomorrow.",
+    many: "Clockify holds more entries of the last five weeks than the app reads (2,000), so no hours were written.",
   } as Record<string, string>,
   clockifyOff: "Disconnect Clockify",
   clockifyOffText: "Hours already written stay. The key is removed from the server.",
@@ -465,11 +507,12 @@ const en: typeof pl = {
   notPossible: "This change can't be made.",
   more: "More",
   newEntry: (section: string) => `New entry: ${section}`,
-  entryHint: "New entry: a title, then the text below it",
+  entryHint: "Add an entry",
   entryTitle: "Title",
   entryText: "Text",
   allEntries: (count: number) => `All entries (${count})`,
-  wholeJournal: "The whole journal",
+  wholeJournal: "All days",
+  startsOn: (day: string) => `Starts on ${day}.`,
   average: "avg",
   uncountedHint:
     "In red: not added to the month. Start the box with one number, such as “5K slow pace”.",
@@ -483,6 +526,7 @@ const en: typeof pl = {
   nowTasks: "Now",
   toDo: "To do",
   doneToday: "Done today",
+  doneEarlier: "Done earlier",
   newTask: "New task",
   task: "Task",
   lift: "now",
@@ -506,7 +550,7 @@ const en: typeof pl = {
   sectionName: "Name of the new section",
   addAs: "Add as:",
   entriesKind: "entries",
-  journalKind: "a journal, a line a day",
+  journalKind: "a daily log, a line a day",
   template: "Template",
   keepTemplate: "Save as a template",
   templateKept: (title: string) =>
@@ -535,6 +579,7 @@ const en: typeof pl = {
   historyOffline: "The history needs the internet. Notes save as usual.",
   historyFailed: "Could not load the history. Try again in a moment.",
   changedLayout: "I changed the layout of the tables.",
+  wroteNotes: "I wrote the notes.",
   hiddenNotes: ({ page, section, column, notes }: Hidden) => {
     const what = column
       ? `The column »${column}« in »${section ?? page}«`
@@ -547,6 +592,8 @@ const en: typeof pl = {
   undone: "This change was undone. Both versions are kept in the history.",
   undoMoved:
     "Not undone: the layout changed again in the meantime. Earlier versions are in the History.",
+  notesMoved:
+    "Entries that changed in the meantime were not undone. Earlier versions are in the History.",
   copyIntro:
     "You can also save a copy of all notes with their whole history. The tables in it open in Excel, without this app.",
   saveCopy: "Save a copy to disk",
@@ -556,6 +603,8 @@ const en: typeof pl = {
   copyFailed: "Could not save the copy. Please try again.",
   unsent: (count: number, since: string) =>
     `Changes not sent yet: ${count}, the oldest from ${since}.`,
+  othersUnsent: (count: number, email: string) =>
+    `Changes of ${email} not sent yet on this device: ${count}. They go out when that account signs in here again.`,
 };
 
 export type Strings = typeof pl;

@@ -4,6 +4,7 @@ import type { Plugin } from "vite";
 import { dayKey } from "../src/core/dates.ts";
 import { keepNumbers, numbersOf, type Layout } from "../src/core/layout.ts";
 import { sharedView } from "../src/core/share.ts";
+import { newRowId } from "../src/core/sheet.ts";
 import { isStarterCell } from "../src/core/starters.ts";
 import { demoNotebook, demoProjects } from "./demo.ts";
 
@@ -48,6 +49,8 @@ class Account {
   layouts: { version: number; at: number; layout: Layout }[] = [];
   seq = 0;
   clockify: { name: string; checked: number; problem: string } | null = null;
+  /** After "Sign out" /me answers 401, as the real server does for a device with no session. */
+  signedOut = false;
 
   constructor(kind: "tables" | "projects" | "new") {
     if (kind === "new") return;
@@ -83,6 +86,8 @@ class Account {
       for (let ago = 0; ago < 35; ago++) {
         const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago);
         const day = dayKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
+        // Nothing before the first day of a project that starts later.
+        if (page.starts && day < page.starts) continue;
         const minutes = CLOCKIFY_MINUTES[page.clockify]?.[ago] ?? 0;
         const clock = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
         const value = minutes ? clock : "";
@@ -186,13 +191,19 @@ export function mockApi(): Plugin {
         const query = (name: string, otherwise: number) =>
           Number(url.searchParams.get(name) ?? otherwise);
 
+        if (url.pathname === "/logout" && req.method === "POST") {
+          account.signedOut = true;
+          res.statusCode = 204;
+          return res.end();
+        }
         if (url.pathname === "/me") {
+          if (account.signedOut) return send(res, 401, {});
           return send(res, 200, {
             user: { id: 1, email: "demo@example.com", name: "Demo", ai: true },
           });
         }
-        // Stricter than the real server, which still answers older versions of the app: here a
-        // request that does not name the account of its tab fails, so the tests notice.
+        // Every request must name the account of its tab, so the tests notice one that doesn't.
+        // (The real server asks an app that names none to update, and still takes its sync.)
         if (req.headers["x-account"] !== "1") return send(res, 401, { error: "other account" });
         if (url.pathname === "/sync" && req.method === "POST") {
           const body = JSON.parse(await read(req)) as {
@@ -226,11 +237,42 @@ export function mockApi(): Plugin {
           return send(res, 200, { version: saved.version, layout: saved.layout });
         }
         if (url.pathname === "/assistant" && req.method === "POST") {
-          // A stand-in that knows one request, enough to try the panel without an API key.
-          const { chat } = JSON.parse(await read(req)) as { chat: { text: string }[] };
-          if (!/większe|bigger/i.test(chat.at(-1)?.text ?? "")) {
+          // A stand-in that knows two requests, enough to try the panel without an API key.
+          const { chat, today } = JSON.parse(await read(req)) as {
+            chat: { text: string }[];
+            today: string;
+          };
+          const said = chat.at(-1)?.text ?? "";
+          const pages = account.layout?.layout.pages ?? [];
+          const project = pages.find((p) => p.kind === "project");
+          if (/wpisz|write/i.test(said) && project) {
+            // In a notebook of projects: today's note in the first project, and a to-do.
+            const notes = [
+              { page: project.id, row: today, col: "text", value: "Pomiary" },
+              { page: pages[0].id, row: newRowId(), col: "task", value: "Oddać raport" },
+            ].map((note) => ({
+              ...note,
+              was: account.cells.get(`${note.page}|${note.row}|${note.col}`)?.value ?? "",
+            }));
+            for (const { was: _, ...note } of notes) account.put({ ...note, at: Date.now() });
             return send(res, 200, {
-              reply: "W wersji pokazowej umiem tylko powiększyć litery.",
+              reply: "Wpisałem notatkę na dziś i dopisałem zadanie.",
+              changed: false,
+              notes,
+            });
+          }
+          if (/wpisz|write/i.test(said)) {
+            const was = account.cells.get(`log|${today}|hours`)?.value ?? "";
+            account.put({ page: "log", row: today, col: "hours", value: "7", at: Date.now() });
+            return send(res, 200, {
+              reply: "Wpisałem 7 godzin na dziś.",
+              changed: false,
+              notes: [{ page: "log", row: today, col: "hours", value: "7", was }],
+            });
+          }
+          if (!/większe|bigger/i.test(said)) {
+            return send(res, 200, {
+              reply: "W wersji pokazowej umiem tylko powiększyć litery i wpisać godziny na dziś.",
               changed: false,
             });
           }
@@ -286,7 +328,7 @@ export function mockApi(): Plugin {
           if (mine.filter((l) => !l.link.revoked).length >= 10) {
             return send(res, 429, { error: "too many" });
           }
-          const key = randomBytes(32).toString("base64url");
+          const key = randomBytes(16).toString("base64url");
           const id = createHash("sha256").update(key).digest("hex");
           const link = { id, page: body.page, label, made: Date.now(), revoked: null, opened: "" };
           links.set(key, { account, link });

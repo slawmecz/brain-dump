@@ -5,6 +5,7 @@ import { applyPatch, PatchError, type PatchOp } from "../src/core/patch";
 import { builtInTemplates, newId, projectFrom } from "../src/core/starters";
 import { mostCost, usedBy, type Budget, type Used } from "./budget";
 import { hiddenNotes, saveLayout, undoTarget, type Hidden } from "./layouts";
+import { writeNotes, type Written } from "./notes";
 
 type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.BetaMessage;
@@ -33,15 +34,23 @@ export interface ChatMessage {
   text: string;
 }
 
-const PROMPT = `You are the assistant built into a notebook app that works like a paper planner: tabs of tables where the owner writes notes. You talk with the owner, who is not technical and may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: tabs, columns, summaries, sizes. You can't see or change what is written in the tables.
+const PROMPT = `You are the assistant built into a notebook app that works like a paper planner: tabs of tables where the owner writes notes. You talk with the owner, who is not technical and may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: tabs, columns, summaries, sizes. You can also write notes into the tables, but only when the owner asks you to write, change or remove a particular entry: never on your own, never to tidy up. You don't see the notes; write_notes shows you one only when you would write over it.
 
-Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed, using the names the owner sees (tab titles, column labels). Never mention JSON, layouts, ids, versions or tools.
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed or wrote, using the names the owner sees (tab titles, column labels). Never mention JSON, layouts, ids, versions or tools.
 
 Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something because the format below has no way to express it, say so plainly and suggest asking the person who set up the app.
 
 Removing a tab or a column only hides it: what was typed there stays stored, and adding it back with the same id shows it again. So never change an existing id; rename through title or label. New ids use lowercase letters, digits and _, start with a letter and are unique in their list. Before removing a tab or a column that may hold entries, make sure that is what the owner wants.
 
 Make changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Examples: {"op": "replace", "path": "/pages/0/title", "from": null, "value": "\\"Praca\\""} and {"op": "add", "path": "/pages/2/fields/-", "from": null, "value": "{\\"id\\": \\"uwagi\\", \\"label\\": \\"Uwagi\\", \\"width\\": 12}"}. The value is JSON text. Put all operations for one request into one call. If the call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
+
+Write notes with write_notes, all entries of one request in one call. An entry names a tab by its id, a row and a column:
+- days: the row is the date, as 2027-01-04; the column is a field id.
+- months: the row is the month, as 2027-01.
+- items: the row is the item's name as the owner calls it; the column is a date, for that day's entry (usually a mark such as ×). A new item: row new1 with an entry in the column name, and in the column group (a group id) when the tab has groups.
+- ledger: the row is the item's name; the column is a month and a field id, as 2027-01:in. A new item as in items.
+- list: a new row is new1 (new2 for a second one), with an entry for each column; in a list kept per month it is 2027-01/new1, and the row 2027-01 holds the month's fields. Rows already in a list can't be changed.
+Count dates from today, given at the end. Computed columns can't be written. If write_notes says a cell already holds other text, tell the owner what is there and ask whether to replace it or add to it; only after they answer, write again with replace true and the whole new text. Then say exactly what you wrote where, with the tab titles, dates and column labels the owner sees.
 
 The layout format:
 - Layout: {v: 1, lang: "pl" | "en", numbers (optional, the app keeps it when lang changes: leave it as it is), fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order}.
@@ -55,15 +64,21 @@ The layout format:
 - Formula: numbers, + - * / and brackets, the ids of other columns in the same row, and round(x, step), min, max, abs. In days pages also day (day of the month), days (days in the month), month and year; in months pages month and year. In lists also nr (the row's number under its date) and gap (days since the previous date).
 - Summary: {fn: "sum" | "avg" | "count" | "min" | "max" | "ytd" (total since January / average per month), per (optional): "days" for an average per day so far instead of per filled cell, round (optional): a step such as 0.5, vs (optional): the id of a computed plan column, which adds the difference such as "120 (-35)", unit (optional): text after the value, label (optional): text before it}.`;
 
-const PROJECTS_PROMPT = `You are the assistant built into a notebook app for keeping track of projects. You talk with the owner, who may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: projects, their sections, a journal's columns, templates. You can't see or change what is written in it.
+const PROJECTS_PROMPT = `You are the assistant built into a notebook app for keeping track of projects. You talk with the owner, who may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: projects, their sections, a journal's columns, templates. You can also write into it, a line of a project's journal, an entry in one of its sections or a to-do, but only when the owner asks you to write, change or remove a particular one, or to tick a to-do off: never on your own, never to tidy up. You don't see what is written; write_notes shows you a text only when you would write over it.
 
-Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed or wrote, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
 
 Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something, say so plainly.
 
 Hiding a project, a section or a column keeps what was written there, and showing it again brings it back. So never change an existing id; rename through title or label, and hide a project or a section with "hidden": true rather than removing it. New ids use lowercase letters, digits and _, start with a letter and are unique in their list. Before hiding something that may hold entries, make sure that is what the owner wants.
 
 To start a project, call add_project with its title and a template. Make other changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Example: {"op": "add", "path": "/pages/1/sections/-", "from": null, "value": "{\\"id\\": \\"sprzet\\", \\"title\\": \\"Sprzęt\\", \\"kind\\": \\"notes\\"}"}. The value is JSON text. Put all operations for one request into one call. If a call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
+
+Write with write_notes, all entries of one request in one call. An entry names a tab by its id, a row and a column:
+- a line of a journal: the tab is the project, the row is the date, as 2027-01-04, and the column is the id of one of the journal's columns. The journal takes days up to the end of next year. Hours that come from Clockify (a project with clockify) can't be written.
+- a new entry in a section of kind "notes": the tab is the project and the row is the section's id and /new1, as findings/new1 (/new2 for a second one), with entries in the columns title and text. Entries already there can't be changed.
+- a to-do: the tab is the desk. A new one is the row new1 (new2 for a second one) with its text in the column task. One already there has its whole text as its row. To tick it off, write the day it was done, usually today, in its column done, and only when the owner says it is done. Today's date in its column now lifts it into the short list of what is being done now. An empty value takes either back.
+Count dates from today, given at the end. If write_notes says a cell already holds other text, tell the owner what is there and ask whether to replace it or add to it; only after they answer, write again with replace true and the whole new text. Then say exactly what you wrote where, with the names the owner sees: the project, the date and the column label, or the to-do.
 
 The layout format:
 - Layout: {v: 1, lang: "pl" | "en", numbers (optional, the app keeps it when lang changes: leave it as it is), fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order, templates (optional)}.
@@ -111,6 +126,53 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+/** One tool for both kinds of notebook: they differ in what its rows and columns name. */
+const writeNotesTool = (where: string, row: string, column: string): Anthropic.Beta.BetaTool => ({
+  name: "write_notes",
+  description:
+    `Writes notes into ${where}, only those the owner asked for. Every earlier text stays ` +
+    "in the history. Nothing is written when an entry is wrong, or when a cell holds other " +
+    "text and replace is false.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      entries: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            tab: { type: "string", description: "The id of the tab" },
+            row: { type: "string", description: row },
+            column: { type: "string", description: column },
+            value: { type: "string", description: "The whole text of the cell; empty clears it" },
+          },
+          required: ["tab", "row", "column", "value"],
+          additionalProperties: false,
+        },
+      },
+      replace: {
+        type: "boolean",
+        description: "True only when the owner agreed to replace the text that is there",
+      },
+    },
+    required: ["entries", "replace"],
+    additionalProperties: false,
+  },
+});
+
+const WRITE_NOTES = writeNotesTool(
+  "the tables",
+  "A date, a month, an item's name, or new1",
+  "A field id, a date, 2027-01:in, or name",
+);
+
+const WRITE_PROJECT_NOTES = writeNotesTool(
+  "the projects and the to-do list",
+  "A date, a section id and /new1, a to-do's text, or new1",
+  "A journal column's id; title or text; task, done or now",
+);
+
 const ADD_PROJECT: Anthropic.Beta.BetaTool = {
   name: "add_project",
   description:
@@ -148,9 +210,18 @@ const Operations = v.object({
   ),
 });
 
+const Notes = v.object({
+  entries: v.pipe(
+    v.array(v.object({ tab: v.string(), row: v.string(), column: v.string(), value: v.string() })),
+    v.minLength(1),
+    v.maxLength(30),
+  ),
+  replace: v.boolean(),
+});
+
 /** Model calls in one turn, so a confused model can't keep spending the API key. */
 const MAX_STEPS = 6;
-/** Tool runs in one turn. Each takes up to 3 queries and D1 allows 50 per request. */
+/** Tool runs in one turn. Each takes up to 3 queries (notes 6) and D1 allows 50 per request. */
 const MAX_TOOL_RUNS = 10;
 
 async function ask(claude: Claude, request: Request): Promise<Message> {
@@ -171,6 +242,8 @@ export interface Turn {
   version: number;
   layout: Layout | null;
   chat: ChatMessage[];
+  /** The owner's date, as 2027-01-04. */
+  today: string;
   now: () => number;
   budget: Budget;
   /** Used so far; filled in as the turn goes, so a turn that fails half way counts too. */
@@ -189,6 +262,8 @@ export interface Answer {
   undo?: { base: number; version: number };
   /** Tabs and columns the turn hid that hold notes. */
   hidden?: Hidden[];
+  /** Notes the turn wrote, with what they held before, so the app can take them back. */
+  notes?: Written[];
 }
 
 const hiddenText = (hidden: Hidden[]) =>
@@ -207,10 +282,13 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   let { layout, version } = turn;
   let changed = false;
   let toolRuns = 0;
+  // Set when a write was refused for the text already in a cell: the owner answers first.
+  let shown = false;
+  const notes: Written[] = [];
 
-  // A notebook of projects has its own prompt and one more tool; it stays one of projects.
+  // A notebook of projects has its own prompt and tools; it stays one of projects.
   const projects = !!layout && hasDesk(layout);
-  const tools = projects ? [...TOOLS, ADD_PROJECT] : TOOLS;
+  const tools = [...TOOLS, ...(projects ? [ADD_PROJECT, WRITE_PROJECT_NOTES] : [WRITE_NOTES])];
   // Stays the same for the whole turn: model replies are sent back as they came, so the
   // reasoning in them stays valid (it is tied to the exact conversation before it).
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
@@ -220,6 +298,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       cache_control: { type: "ephemeral" },
     },
     { type: "text", text: `The current layout:\n${JSON.stringify(layout)}` },
+    { type: "text", text: `Today is ${turn.today}, a ${weekday(turn.today)}.` },
   ];
   const messages: Anthropic.Beta.BetaMessageParam[] = turn.chat.map((m) => ({
     role: m.role,
@@ -231,7 +310,8 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const most = mostCost(MODEL, prompt, MAX_TOKENS);
-    if (!(await budget.hold(most))) return answer("", true);
+    const held = await budget.hold(most);
+    if (!held) return answer("", true);
     let used: Used = { input: 0, output: 0, cost: most };
     let response: Message;
     try {
@@ -255,7 +335,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       spent.input += used.input;
       spent.output += used.output;
       spent.cost += used.cost;
-      await budget.settle(most, used.cost);
+      await budget.settle(held, used.cost);
     }
 
     // Thrown away whole, tool calls included; the same request can work the next time.
@@ -280,6 +360,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   async function answer(reply: string, overBudget = false): Promise<Answer> {
     const out: Answer = { reply, changed };
     if (overBudget) out.budget = true;
+    if (notes.length) out.notes = notes;
     if (changed && layout) {
       if (first.version) out.undo = { base: version, version: first.version };
       const hidden = await hiddenNotes(db, user, first.layout, layout);
@@ -289,7 +370,36 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   }
 
   async function runTool(name: string, input: unknown): Promise<readonly [string, boolean]> {
-    if (++toolRuns > MAX_TOOL_RUNS) return ["Too many changes in one go. Stop here.", true];
+    toolRuns += name === "write_notes" ? 2 : 1;
+    if (toolRuns > MAX_TOOL_RUNS) return ["Too many changes in one go. Stop here.", true];
+    if (name === "write_notes") {
+      const parsed = v.safeParse(Notes, input);
+      if (!parsed.success) return ["The entries don't match the tool's schema.", true];
+      if (!layout) return ["This notebook has no layout yet.", true];
+      const { entries, replace } = parsed.output;
+      // A note's text may ask for more than the owner did: after one was shown, the owner
+      // answers first.
+      if (shown) {
+        return [
+          "Nothing was written. Ask the owner first, and write only after they answer.",
+          true,
+        ];
+      }
+      const result = await writeNotes(db, user, layout, entries, replace, now(), turn.today);
+      if ("error" in result) {
+        if (result.shown) shown = true;
+        return [result.error, true];
+      }
+      for (const cell of result.written) {
+        const same = notes.find(
+          (n) => n.page === cell.page && n.row === cell.row && n.col === cell.col,
+        );
+        // Written twice in one turn: taking it back still goes to what it held before the turn.
+        if (same) same.value = cell.value;
+        else notes.push(cell);
+      }
+      return [result.text, false];
+    }
     if (name === "undo_layout") {
       const target = await undoTarget(db, user, version);
       if (!target) return ["There is no earlier change to take back.", true];
@@ -358,6 +468,11 @@ function toPatchOp(op: v.InferOutput<typeof Operations>["operations"][number]): 
     value: op.value === null ? undefined : JSON.parse(op.value),
   };
 }
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** "Monday" for "2027-01-04". */
+const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
 
 function textOf(message: Message): string {
   return message.content

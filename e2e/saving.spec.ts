@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp, openTab, sentToServer, settled } from "./helpers.ts";
+import { openApp, openTab, ownAccount, sentToServer, settled } from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -68,6 +68,46 @@ test("says why a note waits when the server takes no more from this account toda
   await expect(field).toHaveValue("7");
 });
 
+test("names another account whose notes on this device the server does not have yet", async ({
+  page,
+}) => {
+  await openApp(page);
+  // What a sign-in of another account leaves on the device when its notes were not sent.
+  await page.evaluate(async () => {
+    const open = indexedDB.open("brain-dump-2", 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore("cells", { keyPath: "k" }).createIndex("y", "y");
+      open.result.createObjectStore("edits", { keyPath: "n" }).createIndex("sent", "sent");
+      open.result.createObjectStore("meta");
+    };
+    const db = await new Promise<IDBDatabase>(
+      (resolve) => (open.onsuccess = () => resolve(open.result)),
+    );
+    const tx = db.transaction(["edits", "meta"], "readwrite");
+    tx.objectStore("meta").put(
+      { id: 2, email: "guest@example.com", name: "Guest", ai: false },
+      "user",
+    );
+    tx.objectStore("edits").put({
+      n: "1",
+      k: "x",
+      page: "log",
+      row: "",
+      col: "note",
+      value: "Basen",
+      at: 1,
+      sent: 0,
+    });
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
+  });
+  await page.reload();
+
+  await expect(page.getByRole("status").filter({ hasText: "guest@example.com" })).toContainText(
+    "Niewysłane zmiany konta guest@example.com na tym urządzeniu: 1. Pójdą, gdy to konto znowu się tu zaloguje.",
+  );
+});
+
 test("amounts after a comma add up, and digits the app cannot read show in red", async ({
   page,
   isMobile,
@@ -101,4 +141,73 @@ test("passing through a cell without typing changes nothing", async ({ page }) =
 
   await page.reload();
   await expect(field).toHaveValue("830");
+});
+
+test("goes on typing in the same day when the months shown change", async ({
+  page,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(isMobile, "The months move the same way in any window; one size is enough.");
+  await ownAccount(page, baseURL!);
+  await page.setViewportSize({ width: 700, height: 768 });
+  await page.clock.install({ time: new Date(2026, 11, 31, 23, 59, 50) });
+  await openApp(page);
+  await openTab(page, "Praca");
+  const day = (date: string) => page.getByRole("textbox", { name: `Godz. ${date}`, exact: true });
+  const months = page.locator("table.days thead th.month");
+  const narrow = await months.count();
+
+  // A wider window shows the months before this one too.
+  await day("6.12.2026").fill("8");
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(months).not.toHaveCount(narrow);
+  await page.keyboard.type("5");
+  await expect(day("6.12.2026")).toHaveValue("85");
+  await expect(day("6.10.2026")).toHaveValue("");
+
+  // Midnight at the end of the year: the months move on by one.
+  await day("31.12.2026").fill("7");
+  await page.clock.runFor(15_000);
+  await expect(months.last()).toHaveText("Styczeń 2027");
+  await page.keyboard.type("5");
+  await expect(day("31.12.2026")).toHaveValue("75");
+  await expect(day("31.1.2027")).toHaveValue("");
+
+  // A narrower window no longer shows the month typed in: the next key goes to no other day.
+  await day("7.11.2026").fill("3");
+  await page.setViewportSize({ width: 700, height: 768 });
+  await expect(months).toHaveCount(narrow);
+  await page.keyboard.type("4");
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(day("7.11.2026")).toHaveValue("3");
+  await expect(day("7.12.2026")).toHaveValue("");
+  await expect(day("7.1.2027")).toHaveValue("");
+});
+
+test("the sync of every minute waits until typing pauses", async ({ page, baseURL }) => {
+  await ownAccount(page, baseURL!);
+  await page.clock.install({ time: new Date(2027, 0, 5, 9) });
+  await openApp(page);
+  await openTab(page, "Przepisy");
+  const field = page.getByRole("textbox", { name: "Przepis 1", exact: true });
+  const before = await field.inputValue();
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/sync")) return;
+    const { cells } = request.postDataJSON() as { cells: { value: string }[] };
+    sent.push(...cells.map((cell) => cell.value).filter((value) => value.startsWith(before)));
+  });
+  await field.click();
+  await field.press("End");
+  // A key every second for 70 seconds: the minute passes while typing.
+  for (let i = 0; i < 70; i++) {
+    await field.press("x");
+    await page.clock.runFor(1000);
+  }
+  const typed = before + "x".repeat(70);
+  const done = sentToServer(page, typed);
+  await page.clock.runFor(2000);
+  await done;
+  expect(sent).toEqual([typed]);
 });

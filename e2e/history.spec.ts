@@ -38,6 +38,10 @@ test("brings back what a note said before it was changed", async ({ page }) => {
   const latest = panel.getByRole("listitem").filter({ hasText: place }).first();
   await expect(latest).toContainText("Przed zmianą: 3");
   await expect(latest).toContainText("Po zmianie: 4");
+  // A change is one line until it is opened.
+  await expect(latest.getByText("Przed zmianą: 3")).toBeHidden();
+  await latest.locator("summary").click();
+  await expect(latest.getByText("Przed zmianą: 3")).toBeVisible();
   await saveScreen(page, "history-notes");
 
   await latest.getByRole("button", { name: "Przywróć to, co było" }).click();
@@ -155,4 +159,31 @@ test("switching to English leaves every number as it was typed, and History take
   await expect(historyPanel(page)).toContainText("Język aplikacji: polski.");
   await historyPanel(page).getByRole("button", { name: "Zamknij", exact: true }).click();
   expect(await worked()).toEqual(before);
+});
+
+test("signs out once the server is reached, after sending what waits, and keeps the notes here", async ({
+  page,
+  context,
+}) => {
+  const cell = page.getByRole("textbox", { name: `Godz. 12.${month}.${year}`, exact: true });
+  await context.setOffline(true);
+  await cell.fill("7");
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const signOut = historyPanel(page).getByRole("button", { name: "Wyloguj się", exact: true });
+  await signOut.click();
+  await expect(historyPanel(page)).toContainText("Nie ma połączenia z serwerem.");
+  await expect(cell).toHaveValue("7");
+
+  const sent = sentToServer(page, "7");
+  await context.setOffline(false);
+  await signOut.click();
+  await sent;
+  await expect(page.getByRole("heading", { name: "Brain Dump" })).toBeVisible();
+  await expect(page.locator("main.signin")).toContainText(
+    "Zaloguj się kontem Google, aby otworzyć swoje notatki.",
+  );
+  await expect(page.locator("main.signin .google")).toHaveCSS("color-scheme", "light");
+  expect(await page.evaluate(() => localStorage.getItem("account"))).toBeNull();
+  const kept = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  expect(kept).toContain("brain-dump-1");
 });

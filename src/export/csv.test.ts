@@ -29,6 +29,8 @@ describe("csv", () => {
     expect(csv([["=1+1", "-kupić mleko", "@a", "+48 600", "-20", "+4.5"]])).toBe(
       "\uFEFF'=1+1,'-kupić mleko,'@a,'+48 600,-20,+4.5\r\n",
     );
+    // Also behind a tab or a carriage return, which some programs drop before they read it.
+    expect(csv([["\t=1+1", "\r=1+1"]])).toBe("\uFEFF'\t=1+1,\"'\r=1+1\"\r\n");
   });
 
   it("keeps a row of one empty field", () => {

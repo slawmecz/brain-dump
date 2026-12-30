@@ -2,12 +2,15 @@
 // of the account that owns the database. The website itself has no admin pages.
 //
 //   npm run admin -- invite [email]          a link for one new account, valid two weeks
-//   npm run admin -- accounts                who has an account
+//   npm run admin -- accounts                who has an account, and how much each keeps
+//   npm run admin -- room <email> <MB>       lets the account keep more than the 150 MB every
+//                                            account may keep
 //   npm run admin -- export <email> <file.zip>
 //       all notes of an account with their whole history, the same file the app saves
 //   npm run admin -- move <email> <new>      the account signs in with another Google address;
-//                                            its devices are signed out
-//   npm run admin -- signout <email>         ends the account's sessions on all devices
+//                                            signed out as below, and Clockify disconnected
+//   npm run admin -- signout <email>         ends the account's sessions on all devices and
+//                                            switches off its share links
 //   npm run admin -- backup <folder> [email ...]
 //       a new dated folder in <folder> with a copy of every account (the file the app saves)
 //       and the whole database as SQL, all read back and checked; meant to run on a schedule.
@@ -25,8 +28,10 @@
 //       twice adds nothing. Without --yes it only says what it would send.
 //   npm run admin -- epoch --yes
 //       after the database was put back to an earlier state (Time Travel or a backup's
-//       database.sql): every device sends all its notes again, so nothing typed since is lost,
-//       and every share link is switched off
+//       database.sql): every device sends all its notes again, so nothing typed since is lost;
+//       everyone signs in again, every share link and open invite is switched off, and Clockify
+//       keys are removed. Run it at once, before the app is used again: a device notices a
+//       put-back by itself only while the database is behind it
 //   npm run admin -- budget [release --yes]
 //       what the assistant spent this month (UTC), all accounts together and each one, and
 //       what calls hold that have not ended. A call cut off by the platform holds its share
@@ -73,7 +78,7 @@ import {
   type Summary,
 } from "./backup.ts";
 import { AFTER_PUT_BACK } from "./epoch.ts";
-import { moveAccount } from "./move.ts";
+import { moveAccount, signOutAccount } from "./move.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -336,6 +341,19 @@ function checkSql(
  * and nothing may have gone down since the copy before. With `asked`, only those accounts are
  * copied, and the SQL file, which holds every account, is checked against and not kept.
  */
+/** What signing an account out ends, counted before it is done. */
+function openDoors(user: unknown) {
+  const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user}`).results;
+  const [{ links }] = sql(
+    `SELECT count(*) AS links FROM share_links WHERE user = ${user} AND revoked IS NULL`,
+  ).results;
+  const [clockify] = sql(`SELECT name FROM clockify WHERE user = ${user}`).results;
+  const ended =
+    `${n} session(s) ended and ${links} share link(s) switched off ` +
+    `(make new links for whoever should still read).`;
+  return { ended, clockify: clockify ? String(clockify.name) : "" };
+}
+
 function backup(root: string, asked: string[]): void {
   for (const address of asked) email(address); // stops at a mistyped address
   const only = asked.map((address) => address.toLowerCase());
@@ -484,6 +502,7 @@ async function asAccount<T>(user: Row, work: (post: Post) => Promise<T>): Promis
         "content-type": "application/json",
         origin: SITE,
         cookie: `__Host-session=${token}`,
+        "x-account": String(user.id),
       },
       body: JSON.stringify(body),
     });
@@ -527,7 +546,7 @@ async function sendEdits(post: Post, user: Row, edits: ExportCell[]): Promise<nu
         reply.status === 429
           ? " (as much as one account may save in a day: send again tomorrow)"
           : reply.status === 507
-            ? " (the account keeps as much as it may, see STORED_LIMIT)"
+            ? " (the account keeps as much as it may: `room` gives it more)"
             : "";
       throw new Error(
         `The server answered ${reply.status}${why} after ${sent} of ${edits.length} edits. ` +
@@ -589,15 +608,33 @@ async function run() {
       const hash = createHash("sha256").update(code).digest("hex");
       const only = params[0] ? email(params[0]) : "NULL";
       sql(`INSERT INTO invites (hash, email, created) VALUES ('${hash}', ${only}, ${Date.now()})`);
-      console.log(`${SITE}/?invite=${code}`);
+      console.log(`${SITE}/#invite=${code}`);
       break;
     }
     case "accounts": {
-      const { results } = sql(`SELECT id, email, name, created FROM users ORDER BY id`);
+      const { results } = sql(
+        `SELECT id, email, name, created, stored, room FROM users ORDER BY id`,
+      );
       for (const user of results) {
         const since = new Date(Number(user.created)).toISOString().slice(0, 10);
-        console.log(`${user.id}  ${user.email}  ${user.name}  since ${since}`);
+        // 150 MB unless `room` gave it more (STORED_LIMIT in server/allowance.ts).
+        const room = Number(user.room ?? 150 * MB);
+        const kept = `${mb(Number(user.stored))} of ${mb(room)}`;
+        console.log(`${user.id}  ${user.email}  ${user.name}  since ${since}  keeps ${kept}`);
       }
+      break;
+    }
+    case "room": {
+      const user = account(params[0]);
+      const more = Number(params[1]);
+      if (!Number.isInteger(more) || more <= 150) {
+        throw new Error("Give the room in MB, more than 150.");
+      }
+      sql(`UPDATE users SET room = ${more * MB} WHERE id = ${user.id}`);
+      console.log(
+        `${user.email} may now keep ${more} MB. The free database holds 500 MB for all ` +
+          "accounts: `npx wrangler d1 info brain-dump` shows how much it holds.",
+      );
       break;
     }
     case "export": {
@@ -614,18 +651,22 @@ async function run() {
     case "move": {
       const user = account(params[0]);
       const to = email(params[1]);
-      const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user.id}`).results;
+      const { ended, clockify } = openDoors(user.id);
       for (const statement of moveAccount(Number(user.id), to)) sql(statement);
       console.log(
-        `${user.email} now signs in as ${params[1]!.toLowerCase()}; ${n} session(s) ended.`,
+        `${user.email} now signs in as ${params[1]!.toLowerCase()}; ${ended}` +
+          (clockify ? " Clockify was disconnected: connect it again in the app." : ""),
       );
       break;
     }
     case "signout": {
       const user = account(params[0]);
-      const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user.id}`).results;
-      sql(`DELETE FROM sessions WHERE user = ${user.id}`);
-      console.log(`Ended ${n} session(s) of ${user.email}.`);
+      const { ended, clockify } = openDoors(user.id);
+      for (const statement of signOutAccount(Number(user.id))) sql(statement);
+      console.log(
+        `${user.email}: ${ended}` +
+          (clockify ? ` Clockify stays connected as ${clockify}; the app can disconnect it.` : ""),
+      );
       break;
     }
     case "backup":
@@ -767,7 +808,7 @@ async function run() {
         process.exitCode = 1;
         break;
       }
-      sql(`UPDATE ai_month SET held = 0 WHERE month = '${month}'`);
+      sql(`UPDATE ai_month SET held = 0, releases = releases + 1 WHERE month = '${month}'`);
       console.log("Given back: the assistant may spend it again this month.");
       break;
     }
@@ -775,23 +816,26 @@ async function run() {
       if (!sure) {
         console.log(
           "Only after the database was put back to an earlier state: every device then sends " +
-            "all its notes again, so nothing typed since is lost, and every share link is " +
-            "switched off. Add --yes to do it.",
+            "all its notes again, so nothing typed since is lost; everyone signs in again, " +
+            "every share link and open invite is switched off, and Clockify keys are removed. " +
+            "Add --yes to do it.",
         );
         process.exitCode = 1;
         break;
       }
       for (const statement of AFTER_PUT_BACK) sql(statement);
       console.log(
-        "Done. Each device sends all its notes again at its next sync. Every share link is " +
-          "off: whoever should still read a project gets a new one.",
+        "Done. Everyone signs in again, and then each device sends all its notes again. " +
+          "Every share link and open invite is off, and Clockify keys are removed: make new " +
+          "links and invites, and connect Clockify again. A move made since that state has to " +
+          "be made again.",
       );
       break;
     }
     default:
       console.log(
-        "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, " +
-          "seed, import, epoch, budget.",
+        "Commands: invite [email], accounts, room, export, move, signout, backup, layout, " +
+          "setlayout, seed, import, epoch, budget.",
       );
       console.log("See the top of scripts/admin.ts.");
       process.exitCode = 1;

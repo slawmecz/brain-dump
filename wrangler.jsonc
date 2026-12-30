@@ -18,5 +18,5 @@
     // dollars; this keeps it within as many euros while a euro is worth at least a dollar).
     "AI_BUDGET": "5, 2027-01: 20",
   },
-  // Secrets, set with `wrangler pages secret put`: ANTHROPIC_API_KEY, AI_EMAILS
+  // Secrets, set with `wrangler pages secret put`: ANTHROPIC_API_KEY, AI_EMAILS, CLOCKIFY_SECRET
 }

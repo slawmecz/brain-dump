@@ -55,17 +55,23 @@ export function monthDays(year: number, month: number): string[] {
 
 /**
  * The days a journal shows, newest first: every day of this week and the week before, so any
- * of them can be filled in, and the older days that hold something in the given columns.
+ * of them can be filled in, and the other days that hold something in the given columns. Those
+ * after today come from a device or a Clockify profile in a time zone ahead, or a wrong date.
+ * In a project that `starts` later, the empty days before its first day are left out.
  */
-export function journalDays(sheet: Sheet, page: string, fields: string[], today: Day) {
-  const first = weekOf(addDays(today, -7))[0];
+export function journalDays(sheet: Sheet, page: string, fields: string[], today: Day, starts = "") {
+  const week = weekOf(addDays(today, -7))[0];
+  const first = starts > week ? starts : week;
   const recent: string[] = [];
   for (let day = today; keyOf(day) >= first; day = addDays(day, -1)) recent.push(keyOf(day));
+  const later: string[] = [];
   const older: string[] = [];
   for (const [row, cells] of sheet.rows(page)) {
-    if (DAY_ROW.test(row) && row < first && fields.some((f) => cells.get(f))) older.push(row);
+    if (!DAY_ROW.test(row) || !fields.some((f) => cells.get(f))) continue;
+    if (row < first) older.push(row);
+    else if (row > keyOf(today)) later.push(row);
   }
-  return { recent, older: older.sort().reverse() };
+  return { later: later.sort().reverse(), recent, older: older.sort().reverse() };
 }
 
 /**
@@ -107,23 +113,31 @@ export interface Link {
   href: string;
 }
 
-const ADDRESS = /\bhttps?:\/\/[^\s<>"]+/gi;
+// At most 2,000 characters, so that a long note is cut into parts at once whatever it holds.
+const ADDRESS = /\bhttps?:\/\/[^\s<>"]{1,2000}/gi;
 
 /**
- * The text cut into plain parts and web addresses. A full stop, comma or bracket that ends a
- * sentence after an address is not part of it, but a bracket the address opened is.
+ * Where an address ends: a full stop, comma or bracket that ends a sentence after it is not
+ * part of it, but a bracket the address opened is.
  */
+function addressEnd(address: string): number {
+  let unopened = 0;
+  for (const c of address) unopened += c === ")" ? 1 : c === "(" ? -1 : 0;
+  let end = address.length;
+  for (; end > 0; end--) {
+    const c = address[end - 1];
+    if (c === ")" && unopened > 0) unopened--;
+    else if (!".,;:!?'\"".includes(c)) break;
+  }
+  return end;
+}
+
+/** The text cut into plain parts and web addresses. */
 export function withLinks(text: string): (string | Link)[] {
   const parts: (string | Link)[] = [];
   let last = 0;
   for (const match of text.matchAll(ADDRESS)) {
-    let href = match[0];
-    for (;;) {
-      const trimmed = href.replace(/[.,;:!?'"]+$/, "");
-      const unopened = (trimmed.match(/\)/g)?.length ?? 0) > (trimmed.match(/\(/g)?.length ?? 0);
-      href = unopened && trimmed.endsWith(")") ? trimmed.slice(0, -1) : trimmed;
-      if (href === trimmed) break;
-    }
+    const href = match[0].slice(0, addressEnd(match[0]));
     if (match.index > last) parts.push(text.slice(last, match.index));
     parts.push({ href });
     last = match.index + href.length;

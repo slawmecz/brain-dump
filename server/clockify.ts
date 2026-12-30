@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { HOURS } from "../src/core/desk";
 import type { Layout } from "../src/core/layout";
-import { STORED_LIMIT, takeVersions } from "./allowance";
+import { noRoom, takeVersions } from "./allowance";
 import { layoutVersion } from "./layouts";
 import { save, type Account, type Cell } from "./sync";
 
@@ -31,7 +31,7 @@ const LIST_KEPT = 10 * 60_000;
 const DAY = 86_400_000;
 
 /** What went wrong the last time: refused (the key), busy (too many requests), failed. */
-export type Problem = "refused" | "busy" | "failed" | "full";
+export type Problem = "refused" | "busy" | "failed" | "full" | "many";
 
 const User = v.object({
   id: v.string(),
@@ -92,13 +92,16 @@ const iso = (time: number) => new Date(time).toISOString().replace(/\.\d{3}Z$/, 
 export const clock = (minutes: number) =>
   `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 
+/** Hours as `clock` writes them; anything else in the column was typed. */
+const CLOCK = /^\d+:\d{2}$/;
+
 /** Each shown project that takes its hours from Clockify, with the Clockify project. */
-export function linked(layout: Layout): { page: string; clockify: string }[] {
+export function linked(layout: Layout): { page: string; clockify: string; starts: string }[] {
   return layout.pages.flatMap((page) => {
     if (page.kind !== "project" || page.hidden || !page.clockify) return [];
     const journal = page.sections.find((s) => s.kind === "journal" && !s.hidden);
-    return journal?.fields?.some((f) => f.id === HOURS)
-      ? [{ page: page.id, clockify: page.clockify }]
+    return journal?.fields?.some((f) => f.id === HOURS && f.type === "number")
+      ? [{ page: page.id, clockify: page.clockify, starts: page.starts ?? "" }]
       : [];
   });
 }
@@ -125,17 +128,103 @@ export function minutesByDay(entries: Entry[], zone: string): Map<string, Map<st
   return out;
 }
 
+// Keys are kept sealed with AES-GCM under CLOCKIFY_SECRET, as "v1.<iv>.<sealed>" in base64url,
+// so the database alone, or a copy of it, gives nobody a key.
+const SEALED = "v1.";
+
+const base64url = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+const bytesOf = (base64: string) =>
+  Uint8Array.from(atob(base64.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+/** The AES key of the secret; null when the secret is not set or not 32 bytes in base64. */
+async function cipher(secret: string | undefined): Promise<CryptoKey | null> {
+  if (!secret) return null;
+  try {
+    const raw = bytesOf(secret);
+    if (raw.length === 32) {
+      return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    }
+  } catch {
+    // Not base64.
+  }
+  // Set but of no use: keys can't be kept, and the log says why (never the secret).
+  console.error("CLOCKIFY_SECRET can't be read: it takes 32 bytes in base64");
+  return null;
+}
+
+/** A key as the table keeps it; null without a secret, and then no key is kept. */
+export async function seal(key: string, secret: string | undefined): Promise<string | null> {
+  const aes = await cipher(secret);
+  if (!aes) return null;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    aes,
+    new TextEncoder().encode(key),
+  );
+  return `${SEALED}${base64url(iv)}.${base64url(new Uint8Array(sealed))}`;
+}
+
+/** The key in a sealed value; null when the secret is another one or gone, or the value damaged. */
+export async function unseal(stored: string, secret: string | undefined): Promise<string | null> {
+  const aes = await cipher(secret);
+  const [iv, sealed] = stored.slice(SEALED.length).split(".");
+  if (!aes || !stored.startsWith(SEALED) || !sealed) return null;
+  try {
+    const key = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: bytesOf(iv) },
+      aes,
+      bytesOf(sealed),
+    );
+    return new TextDecoder().decode(key);
+  } catch {
+    return null;
+  }
+}
+
+const SEAL_PLAIN = `UPDATE clockify SET key = ?2 WHERE user = ?1 AND key = ?3`;
+
+/**
+ * The key in an account's row, or null when it can't be opened. A key from before they were
+ * sealed is there as typed: it still works, and is sealed now when there is a secret.
+ */
+async function keyOf(
+  db: D1Database,
+  user: number,
+  stored: string,
+  secret: string | undefined,
+): Promise<string | null> {
+  if (stored.startsWith(SEALED)) return unseal(stored, secret);
+  try {
+    const sealed = await seal(stored, secret);
+    if (sealed) await db.prepare(SEAL_PLAIN).bind(user, sealed, stored).run();
+  } catch (e) {
+    // The key works as it is, and the next reading tries to seal it again.
+    console.error(e);
+  }
+  return stored;
+}
+
 const CONNECT = `
   INSERT INTO clockify (user, key, workspace, person, zone, name) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
   ON CONFLICT (user) DO UPDATE SET key = excluded.key, workspace = excluded.workspace,
     person = excluded.person, zone = excluded.zone, name = excluded.name, checked = 0,
     problem = '', projects = '[]', listed = 0`;
 
-/** Checks a key with Clockify and keeps it for the account: the Clockify user's name, or why not. */
+/**
+ * Checks a key with Clockify and keeps it for the account, as `sealed`: the Clockify user's
+ * name, or why not.
+ */
 export async function connect(
   db: D1Database,
   user: number,
   key: string,
+  sealed: string,
   get: ClockifyGet,
 ): Promise<{ name: string } | { problem: Problem }> {
   const answer = await ask(get, "/user", key);
@@ -149,7 +238,7 @@ export async function connect(
   } catch {
     return { problem: "failed" };
   }
-  await db.prepare(CONNECT).bind(user, key, activeWorkspace, id, settings.timeZone, name).run();
+  await db.prepare(CONNECT).bind(user, sealed, activeWorkspace, id, settings.timeZone, name).run();
   return { name };
 }
 
@@ -171,6 +260,7 @@ export async function projects(
   user: number,
   get: ClockifyGet,
   time: number,
+  secret: string | undefined,
 ): Promise<ClockifyProject[] | { problem: Problem } | null> {
   const row = await db
     .prepare(`SELECT key, workspace, projects, listed FROM clockify WHERE user = ?`)
@@ -178,8 +268,10 @@ export async function projects(
     .first<{ key: string; workspace: string; projects: string; listed: number }>();
   if (!row) return null;
   if (row.listed > time - LIST_KEPT) return JSON.parse(row.projects) as ClockifyProject[];
+  const key = await keyOf(db, user, row.key, secret);
+  if (key === null) return { problem: "refused" };
   const path = `/workspaces/${encodeURIComponent(row.workspace)}/projects?archived=false&page-size=500`;
-  const answer = await ask(get, path, row.key);
+  const answer = await ask(get, path, key);
   const parsed = v.safeParse(Projects, answer);
   if (!parsed.success) return { problem: problemOf(answer) ?? "failed" };
   const list = parsed.output
@@ -213,23 +305,28 @@ export async function readHours(
   account: Account,
   get: ClockifyGet,
   time: number,
+  secret: string | undefined,
 ): Promise<void> {
   const claimed = await db
     .prepare(CLAIM)
     .bind(account.id, time, CHECK_EVERY)
     .first<{ key: string; workspace: string; person: string; zone: string }>();
   if (!claimed) return;
+  // A key that can't be opened is like one Clockify refuses: the account has to give it again.
+  const key = await keyOf(db, account.id, claimed.key, secret);
+  if (key === null) return note(db, account.id, "refused");
   const layout = await layoutVersion(db, account.id, account.layout);
   const links = layout ? linked(layout) : [];
   if (!links.length) return;
 
-  const { key, workspace, person, zone } = claimed;
+  const { workspace, person, zone } = claimed;
   const today = dayIn(zone, time);
   const first = after(today, 1 - DAYS);
   // A day more than the days written, so the first of them is read whole in any time zone.
   const since = iso(time - (DAYS + 1) * DAY);
   const entries: Entry[] = [];
-  for (let page = 1; page <= 4; page++) {
+  let whole = false;
+  for (let page = 1; page <= 4 && !whole; page++) {
     const path =
       `/workspaces/${encodeURIComponent(workspace)}/user/${encodeURIComponent(person)}` +
       `/time-entries?start=${since}&end=${iso(time)}&page-size=${PAGE}&page=${page}`;
@@ -237,8 +334,10 @@ export async function readHours(
     const parsed = v.safeParse(Entries, answer);
     if (!parsed.success) return note(db, account.id, problemOf(answer) ?? "failed");
     entries.push(...parsed.output);
-    if (parsed.output.length < PAGE) break;
+    whole = parsed.output.length < PAGE;
   }
+  // With more entries than four pages, the oldest days would get the hours of a part of theirs.
+  if (!whole) return note(db, account.id, "many");
 
   const minutes = minutesByDay(entries, zone);
   const { results } = await db
@@ -247,18 +346,20 @@ export async function readHours(
     .all<{ page: string; row: string; value: string }>();
   const now = new Map(results.map((c) => [`${c.page}\u001f${c.row}`, c.value]));
   const cells: Cell[] = [];
-  for (const { page, clockify } of links) {
-    for (let day = first; day <= today; day = after(day, 1)) {
+  for (const { page, clockify, starts } of links) {
+    // Nothing before the first day of a project that starts later.
+    for (let day = starts > first ? starts : first; day <= today; day = after(day, 1)) {
       const worked = minutes.get(clockify)?.get(day) ?? 0;
+      const was = now.get(`${page}\u001f${day}`) ?? "";
+      // A day with nothing in Clockify loses only hours Clockify wrote: typed ones stay.
+      if (!worked && !CLOCK.test(was)) continue;
       const value = worked ? clock(worked) : "";
-      if ((now.get(`${page}\u001f${day}`) ?? "") !== value) {
-        cells.push({ page, row: day, col: HOURS, value, at: time });
-      }
+      if (was !== value) cells.push({ page, row: day, col: HOURS, value, at: time });
     }
   }
   if (cells.length) {
     // The account's own limits hold here too: then the hours wait for the next reading.
-    const fits = account.stored < STORED_LIMIT && (await takeVersions(db, account.id, cells, time));
+    const fits = !noRoom(account) && (await takeVersions(db, account.id, cells, time));
     if (!fits) return note(db, account.id, "full");
     await save(db, account.id, cells);
   }

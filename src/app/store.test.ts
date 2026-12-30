@@ -1,8 +1,9 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
+import { NOTE_LIMIT } from "../core/sheet";
 import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { dbName } from "./db";
-import { lastAccount, Store, switchAccount } from "./store";
+import { forgetAccount, lastAccount, Store, switchAccount } from "./store";
 
 const jan = new Date(2027, 0, 5);
 let n = 0;
@@ -17,6 +18,7 @@ function retype(store: Store, from: string, to: string, at: number): number {
 }
 
 const unsent = (store: Store) => store.unsentCells().map((edit) => edit.value);
+const dentist = { page: "log", row: "2027-01-05", col: "note" };
 
 describe("local store", () => {
   it("keeps typed values after a restart until the server confirms them", async () => {
@@ -93,6 +95,36 @@ describe("local store", () => {
     expect(store.sheet.get("log", "2019-03-01", "hours")).toBe("1");
   });
 
+  it("opens with next year's notes too, as from a device in a time zone ahead", async () => {
+    const name = fresh();
+    const evening = new Date(2026, 11, 31, 20);
+    const first = await Store.open(name, evening);
+    const run = { page: "sport", row: "2027-01-01", col: "run", value: "5 km", at: 1 };
+    await first.receive([run], 1);
+
+    const store = await Store.open(name, evening);
+    expect(store.sheet.get("sport", "2027-01-01", "run")).toBe("5 km");
+  });
+
+  it("shows what comes in for a year that began after it was opened", async () => {
+    // Opened on 30 December and still open in January.
+    const store = await Store.open(fresh(), new Date(2026, 11, 30));
+    const jan2 = Date.UTC(2027, 0, 2, 9);
+    await store.receive(
+      [
+        { page: "thesis", row: "2027-01-02", col: "text", value: "z telefonu", at: jan2 },
+        { page: "log", row: "2019-03-01", col: "hours", value: "1", at: 1 },
+      ],
+      1,
+    );
+    expect(store.sheet.get("thesis", "2027-01-02", "text")).toBe("z telefonu");
+    expect(store.sheet.get("log", "2019-03-01", "hours")).toBe("");
+
+    // Typed over with the clock behind, it is still replaced knowingly: stamped after it.
+    store.set("thesis", "2027-01-02", "text", "z laptopa", jan2 - 60_000);
+    expect(store.unsentCells().map((c) => c.at)).toEqual([jan2 + 1]);
+  });
+
   it("remembers the layout, the user and the sync position", async () => {
     const name = fresh();
     const store = await Store.open(name, jan);
@@ -153,6 +185,54 @@ describe("local store", () => {
     const at = retype(store, "", "Dentysta o 9", 1000);
     retype(store, "Dentysta o 9", "Dentysta o 10", at);
     expect(unsent(store)).toEqual(["Dentysta o 10"]);
+  });
+
+  it("keeps a short note typed in place of a long one that holds its letters", async () => {
+    const store = await Store.open(fresh(), jan);
+    const long = "Ogród: dwa worki ziemi, łopata, nawóz, ekipa w sobotę";
+    const typeOver = (text: string, at: number) => {
+      for (let i = 1; i <= text.length; i++)
+        store.set("notes", "a1", "text", text.slice(0, i), at++);
+    };
+    store.set("notes", "a1", "text", long, 1000);
+    await store.confirm(store.unsentCells());
+
+    // All of it replaced, and five minutes later replaced again, with no connection.
+    typeOver("Odwołane", 2000);
+    typeOver("Inny plan", 302_000);
+    expect(unsent(store)).toEqual(["Odwołane", "Inny plan"]);
+
+    // A long text pasted over a short note that is not sent yet.
+    typeOver("Odwołane", 602_000);
+    store.set("notes", "a1", "text", long, 902_000);
+    expect(unsent(store)).toEqual(["Odwołane", "Inny plan", "Odwołane", long]);
+  });
+
+  it("measures a pause by this computer's clock, also when it is behind the server's", async () => {
+    const store = await Store.open(fresh(), jan);
+    const server = Date.UTC(2027, 0, 5, 12);
+    const behind = 6 * 3_600_000;
+    // Values that came back from the server carry its time, six hours ahead of this clock.
+    await store.receive(
+      [
+        { page: "log", row: "2027-01-05", col: "note", value: "", at: server - 60_000 },
+        { page: "log", row: "2027-01-05", col: "hours", value: "", at: server - 60_000 },
+      ],
+      1,
+    );
+    // Typed four hours apart, so stamped a millisecond apart, after the server's time.
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", server - behind);
+    store.set("log", "2027-01-05", "note", "Odwołane", server + 4 * 3_600_000 - behind);
+    store.set("log", "2027-01-05", "hours", "8", server - behind);
+    store.set("log", "2027-01-05", "hours", "18", server + 4 * 3_600_000 - behind);
+    expect(unsent(store)).toEqual(["Dentysta 9:00", "Odwołane", "8", "18"]);
+  });
+
+  it("keeps half of an emoji as one replacement sign, as the server does", async () => {
+    const store = await Store.open(fresh(), jan);
+    store.set("log", "2027-01-05", "note", "a\uD83Db 🙂", 1000);
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("a\uFFFDb 🙂");
+    expect(unsent(store)).toEqual(["a\uFFFDb 🙂"]);
   });
 
   it("keeps the text from before a change made after a pause", async () => {
@@ -337,6 +417,222 @@ describe("local store", () => {
     expect(store.waiting()).toBeNull();
   });
 
+  it("opens no account after signing out, and keeps the account's notes on the device", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    try {
+      const anna = { id: 503, email: "anna@example.com", name: "Anna", ai: false };
+      await switchAccount(anna);
+      const annas = await Store.open(dbName(lastAccount()!), jan);
+      annas.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+
+      forgetAccount();
+
+      expect(lastAccount()).toBeNull();
+      const again = await Store.open(dbName(503), jan);
+      expect(again.user?.email).toBe("anna@example.com");
+      expect(unsent(again)).toEqual(["Dentysta 9:00"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("still sends an edit that another tab typed on after this one sent it", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist", 1000);
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    // The second tab's sync goes first, with the text it loaded; then the first tab is closed.
+    await two.confirm(two.unsentCells());
+    expect(unsent(await Store.open(name, jan))).toEqual(["Dentist at 9"]);
+  });
+
+  it("shows and sends what another tab typed on, once its own older copy is on the server", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist", 1000);
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    // The second tab's sync, with the text it loaded: the server answers with that text.
+    await two.confirm(two.unsentCells());
+    await two.receive(
+      [{ page: "log", row: "2027-01-05", col: "note", value: "Dentist", at: 1000 }],
+      1,
+    );
+
+    expect(two.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect(unsent(two)).toEqual(["Dentist at 9"]);
+    expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe(
+      "Dentist at 9",
+    );
+  });
+
+  it("keeps a text typed later in this tab on the screen over one another tab typed on", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist", 1000);
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    two.set("log", "2027-01-05", "note", "Cancelled", 5000);
+    await two.everything();
+
+    await two.confirm(two.unsentCells());
+
+    expect(two.sheet.get("log", "2027-01-05", "note")).toBe("Cancelled");
+    // It still goes out: the server keeps the later one.
+    expect(unsent(two)).toEqual(["Dentist at 9"]);
+  });
+
+  it("keeps the text typed last in this tab on the screen, on a clock that is behind", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    // The server's stamp is ahead of this device's clock, so every edit counts up from it.
+    await one.receive([{ ...dentist, value: "Dentist", at: 100_000, seq: 1 }], 1);
+    one.set("log", "2027-01-05", "note", "Dentist at", 50_000);
+    await one.everything();
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 50_001);
+    one.set("log", "2027-01-05", "note", "Dentist at 9 sharp", 50_002);
+    await one.everything();
+    two.set("log", "2027-01-05", "note", "Cancelled", 50_010);
+    await two.everything();
+
+    await two.confirm(two.unsentCells());
+
+    expect(two.sheet.get("log", "2027-01-05", "note")).toBe("Cancelled");
+    // It still goes out: the server keeps the one typed last.
+    expect(unsent(two)).toEqual(["Dentist at 9 sharp"]);
+  });
+
+  it("keeps its own last text when the disk failed to save it and the server has it", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    store.set("notes", "a1", "text", "Kup", 1000);
+    await store.everything();
+    // The disk refuses one save, then works again.
+    const db = (store as unknown as { db: IDBDatabase }).db;
+    const open = db.transaction.bind(db);
+    db.transaction = ((names, mode, options) => {
+      if (mode !== "readwrite") return open(names, mode, options);
+      db.transaction = open;
+      throw new DOMException("The disk is full", "QuotaExceededError");
+    }) as IDBDatabase["transaction"];
+    store.set("notes", "a1", "text", "Kup mleko", 2000);
+    expect(store.notSaved).toBe(true);
+
+    await store.confirm(store.unsentCells());
+    await store.receive(
+      [{ page: "notes", row: "a1", col: "text", value: "Kup mleko", at: 2000 }],
+      1,
+    );
+
+    expect(store.sheet.get("notes", "a1", "text")).toBe("Kup mleko");
+    expect(unsent(store)).toEqual([]);
+    const again = await Store.open(name, jan);
+    expect(again.sheet.get("notes", "a1", "text")).toBe("Kup mleko");
+    expect(unsent(again)).toEqual([]);
+  });
+
+  it("opens with the text that waits, where a tab that knew nothing of it stored an older one", async () => {
+    const name = fresh();
+    const two = await Store.open(name, jan);
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    await two.receive(
+      [{ page: "log", row: "2027-01-05", col: "note", value: "Dentist", at: 1000 }],
+      1,
+    );
+
+    const again = await Store.open(name, jan);
+    expect(again.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect(unsent(again)).toEqual(["Dentist at 9"]);
+  });
+
+  it("keeps a later answer that another tab took in over an earlier one taken in late", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    const two = await Store.open(name, jan);
+    await two.receive([{ ...dentist, value: "old", at: 1000, seq: 1 }], 1);
+    two.set("log", "2027-01-05", "note", "new", 2000);
+    await two.confirm(two.unsentCells());
+    await two.receive([{ ...dentist, value: "new", at: 2000, seq: 2 }], 3);
+
+    // The first tab's answer from before all this, taken in only now.
+    await one.receive([{ ...dentist, value: "old", at: 1000, seq: 1 }], 1);
+
+    expect(one.sheet.get("log", "2027-01-05", "note")).toBe("new");
+    const again = await Store.open(name, jan);
+    expect(again.sheet.get("log", "2027-01-05", "note")).toBe("new");
+    expect(unsent(again)).toEqual([]);
+  });
+
+  it("keeps on the screen what was typed while an answer was being stored", async () => {
+    const store = await Store.open(fresh(), jan);
+    const taking = store.receive([{ ...dentist, value: "Dentist", at: 1000, seq: 2 }], 2);
+    store.set("log", "2027-01-05", "note", "Cinema", 3000);
+    await taking;
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Cinema");
+    expect(unsent(store)).toEqual(["Cinema"]);
+  });
+
+  it("keeps a sent text over a late answer about the value it replaced", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    await store.receive([{ ...dentist, value: "old", at: 1000, seq: 4 }], 4);
+    store.set("log", "2027-01-05", "note", "new", 2000);
+    await store.confirm(store.unsentCells());
+
+    // An answer that left the server before the new text reached it.
+    await store.receive([{ ...dentist, value: "old", at: 1000, seq: 4 }]);
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("new");
+    expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe("new");
+  });
+
+  it("takes the answer that the text it sent lost to the value it replaced", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    await store.receive([{ ...dentist, value: "Dentist at 9", at: 1000, seq: 4 }], 4);
+    store.set("log", "2027-01-05", "note", "Dentist at 10", 2000);
+    const sent = store.unsentCells();
+    await store.confirm(sent);
+
+    // The answer to that request: the text was stamped before the value it replaced (the clock
+    // was put forward between the key and the sync), so that value stays.
+    await store.receive([{ ...dentist, value: "Dentist at 9", at: 1000, seq: 4 }], 4, sent);
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe(
+      "Dentist at 9",
+    );
+    expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("takes in what a server that was put back sends, though its change numbers are lower", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    await store.receive([{ ...dentist, value: "Dentist", at: 1000, seq: 90 }], 90);
+    await store.startOver("put back");
+    await store.confirm(store.unsentCells());
+
+    await store.receive([{ ...dentist, value: "Dentist at 9", at: 3000, seq: 5 }], 5);
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe(
+      "Dentist at 9",
+    );
+  });
+
   it("keeps the notes of one account when someone else signs in on the same device", async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal("localStorage", {
@@ -361,6 +657,39 @@ describe("local store", () => {
       const again = await Store.open(dbName(501), jan);
       expect(again.user?.email).toBe("anna@example.com");
       expect(unsent(again)).toEqual(["Dentysta 9:00"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("tells whoever is signed in which other accounts have notes here the server lacks", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    try {
+      const cleo = { id: 504, email: "cleo@example.com", name: "Cleo", ai: false };
+      const dan = { id: 505, email: "dan@example.com", name: "Dan", ai: false };
+      await switchAccount(cleo);
+      const cleos = await Store.open(dbName(504), jan);
+      cleos.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+      cleos.set("log", "2027-01-06", "note", "Basen", 2000);
+      // Too long for the server: it never goes, so it is not said to.
+      cleos.set("log", "2027-01-07", "note", "x".repeat(NOTE_LIMIT + 1), 2500);
+      await cleos.everything();
+      await switchAccount(dan);
+      const dans = await Store.open(dbName(505), jan);
+      dans.set("log", "2027-01-05", "note", "Kino", 3000);
+      await dans.everything();
+      // Other tests of this file leave accounts of their own.
+      const seen = async (store: Store) =>
+        (await store.othersWaiting()).filter((o) => [cleo.email, dan.email].includes(o.email));
+
+      expect(await seen(dans)).toEqual([{ email: "cleo@example.com", count: 2 }]);
+      expect(await seen(cleos)).toEqual([{ email: "dan@example.com", count: 1 }]);
+      await cleos.confirm(cleos.unsentCells());
+      expect(await seen(dans)).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }

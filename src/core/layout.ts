@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import type { Lang } from "./dates.ts";
+import { daysInMonth, type Lang } from "./dates.ts";
 import { FormulaError, compile, formulaNames } from "./formula.ts";
 
 const Id = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9_]{0,30}$/, "ids use a-z, 0-9 and _"));
@@ -52,6 +52,16 @@ const Total = v.strictObject({
 });
 
 const Title = v.pipe(v.string(), v.minLength(1), v.maxLength(40));
+
+/** A day as a journal's lines are dated: 2027-01-01. */
+const Day = v.pipe(
+  v.string(),
+  v.regex(/^\d{4}-\d{2}-\d{2}$/),
+  v.check((day) => {
+    const [year, month, date] = day.split("-").map(Number);
+    return month >= 1 && month <= 12 && date >= 1 && date <= daysInMonth(year, month);
+  }, "a day such as 2027-01-01"),
+);
 
 const base = {
   id: Id,
@@ -125,6 +135,8 @@ const Page = v.variant("kind", [
     sections: v.pipe(list(Section, 12), v.minLength(1)),
     /** The Clockify project whose hours fill the journal's "hours" column. */
     clockify: v.optional(v.pipe(v.string(), v.regex(/^[A-Za-z0-9]{1,40}$/))),
+    /** The first day: the journal shows no empty days before it, and Clockify fills none. */
+    starts: v.optional(Day),
   }),
 ]);
 
@@ -162,9 +174,11 @@ export const hasDesk = (layout: Layout) => layout.pages[0].kind === "desk";
 
 /**
  * The oldest app that can show the layout: the desk and projects came with the second, numbers
- * kept in the language they were typed in with the third, hours from Clockify with the fourth.
+ * kept in the language they were typed in with the third, hours from Clockify with the fourth,
+ * a project's first day with the fifth.
  */
 export function appFor(layout: Layout): number {
+  if (layout.pages.some((p) => p.kind === "project" && p.starts)) return 5;
   if (layout.pages.some((p) => p.kind === "project" && p.clockify)) return 4;
   return layout.numbers ? 3 : hasDesk(layout) ? 2 : 1;
 }
@@ -362,16 +376,22 @@ const journalOf = (page: PageOf<"project">) =>
  * is what to look at before replacing a layout.
  */
 export function hiddenParts(before: Layout, after: Layout): Part[] {
+  // A column with a formula shows what it works out, not what was typed in it.
   const columns = (page: Page) =>
     [
       ...("fields" in page ? page.fields : []),
       ...(page.kind === "list" ? (page.monthFields ?? []) : []),
-    ].map((f) => f.id);
+    ]
+      .filter((f) => !f.formula)
+      .map((f) => f.id);
   const out: Part[] = [];
   for (const page of before.pages) {
     if (!shown(page)) continue;
     const next = shown(after.pages.find((p) => p.id === page.id));
     if (next?.kind !== page.kind) {
+      out.push({ page: page.id });
+    } else if (page.kind === "list" && next.kind === "list" && !page.monthly !== !next.monthly) {
+      // A list for each month shows only rows of a month, and a plain list only the others.
       out.push({ page: page.id });
     } else if (page.kind === "project" && next.kind === "project") {
       for (const section of page.sections) {

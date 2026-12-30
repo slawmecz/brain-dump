@@ -11,17 +11,32 @@ export const TRAINING = "training";
 /** The Sport template's section of records, in either language. */
 const RECORDS = new Set(["rekordy", "records"]);
 
-/** A day's training as its parts: "back and biceps" is back and biceps. */
-export function partsOf(text: string): string[] {
+/** How a day off is written. It is no part trained, and a day with only that is no training. */
+const REST = new Set(["rest", "rest day", "day off", "odpoczynek", "wolne", "dzień wolny"]);
+
+function pieces(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[,;+/&\n]|\s(?:i|oraz|and)\s/)
     .map((part) => part.trim().replace(/\s+/g, " "))
-    .filter((part) => part && part.split(" ").length <= 3);
+    .filter(Boolean);
+}
+
+const isRest = (part: string) => REST.has(part.replace(/[.!]+$/, ""));
+
+/** A day's training as its parts: "back and biceps" is back and biceps. */
+export function partsOf(text: string): string[] {
+  return pieces(text).filter((part) => part.split(" ").length <= 3 && !isRest(part));
+}
+
+/** Whether a day's training says only that it was a day off, as "REST" or "odpoczynek". */
+function dayOff(text: string): boolean {
+  const all = pieces(text);
+  return all.length > 0 && all.every(isRest);
 }
 
 export interface Period {
-  /** Days with a training written, or something in a column that adds up (a run). */
+  /** Days with a training written (not a day off), or something in a column that adds up. */
   days: number;
   /**
    * Each number column's sum or average. An average also has how much it changed from the
@@ -45,9 +60,11 @@ export function periodOf(
   const counts = new Map<string, number>();
   let trained = 0;
   for (const day of days) {
-    const counted = fields.some(
-      (f) => (f.id === TRAINING || f.total === "sum") && sheet.get(page, day, f.id),
-    );
+    const counted = fields.some((f) => {
+      const text = sheet.get(page, day, f.id);
+      if (f.id === TRAINING) return text !== "" && !dayOff(text);
+      return f.total === "sum" && text !== "";
+    });
     if (counted) trained++;
     for (const part of new Set(partsOf(sheet.get(page, day, TRAINING)))) {
       counts.set(part, (counts.get(part) ?? 0) + 1);
@@ -68,6 +85,13 @@ export function recordsOf(page: PageOf<"project">): Section | undefined {
   return page.sections.find((s) => s.kind === "notes" && !s.hidden && RECORDS.has(s.id));
 }
 
+/** The text without the spaces, colons and dashes it ends with ("Martwy ciąg: " is Martwy ciąg). */
+function trimEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && /[\s:–-]/.test(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 /**
  * The newest entry of each exercise in a section of records, newest first. The exercise is
  * the title before its first digit, so "Wyciskanie 80 kg" is Wyciskanie.
@@ -75,11 +99,7 @@ export function recordsOf(page: PageOf<"project">): Section | undefined {
 export function newestRecords(sheet: Sheet, page: string, section: string) {
   const seen = new Map<string, { title: string; at: number }>();
   for (const { title, at } of entriesOf(sheet, page, section)) {
-    const name = title
-      .split(/\d/)[0]
-      .replace(/[\s:–-]+$/, "")
-      .trim()
-      .toLowerCase();
+    const name = trimEnd(title.split(/\d/)[0]).trim().toLowerCase();
     const exercise = name || title.trim().toLowerCase();
     if (exercise && !seen.has(exercise)) seen.set(exercise, { title: title.trim(), at });
   }
