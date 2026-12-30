@@ -76,4 +76,28 @@ describe("service worker", () => {
     expect(fromCache("/prywatnosc")).toBe(false);
     expect(fromCache("/share")).toBe(false);
   });
+
+  it("starts a new version at once only when asked to refresh", async () => {
+    const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+    const listeners: Record<string, (event: object) => void> = {};
+    let started = 0;
+    const self = {
+      location: { origin: "https://notes.test" },
+      addEventListener: (type: string, listener: (event: object) => void) =>
+        (listeners[type] = listener),
+      skipWaiting: () => (started += 1),
+    };
+    const caches = { open: () => Promise.resolve({ addAll: () => Promise.resolve() }) };
+    const Request = class {
+      constructor(readonly url: string) {}
+    };
+    runInNewContext(serviceWorker(template, dist), { self, caches, URL, Request });
+    let installed: Promise<unknown> = Promise.resolve();
+    listeners.install({ waitUntil: (done: Promise<unknown>) => (installed = done) });
+    await installed;
+    listeners.message({ data: "something else" });
+    expect(started).toBe(0);
+    listeners.message({ data: "refresh" });
+    expect(started).toBe(1);
+  });
 });

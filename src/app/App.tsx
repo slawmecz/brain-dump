@@ -62,6 +62,10 @@ function Notebook({ store }: { store: Store }) {
   const hash = useHash();
   const others = useOthersWaiting(store);
   const installable = useCanInstall();
+  const newVersion = useNewVersion(store);
+  // Without a service worker (a page opened past it, say) a reload alone gets the new version.
+  const refreshable =
+    newVersion.ready || (syncState === "update" && !navigator.serviceWorker?.controller);
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
@@ -243,13 +247,18 @@ function Notebook({ store }: { store: Store }) {
           </span>
         </nav>
       )}
-      {((syncState !== "ok" && syncState !== "choose") || store.notSaved || others.length > 0) && (
+      {((syncState !== "ok" && syncState !== "choose") ||
+        store.notSaved ||
+        others.length > 0 ||
+        newVersion.ready) && (
         <Status
           store={store}
           t={t}
           lang={lang}
           state={syncState}
           others={others}
+          newVersion={newVersion.ready}
+          refresh={refreshable ? newVersion.refresh : undefined}
           sync={() => syncer.run()}
           onSignIn={() => setSigningIn(true)}
         />
@@ -351,12 +360,19 @@ interface StatusProps {
   state: SyncState;
   /** Other accounts whose notes wait on this device until they sign in here again. */
   others: { email: string; count: number }[];
+  /** A new version of the app waits to start. */
+  newVersion: boolean;
+  refresh?: () => void;
   sync: () => Promise<void>;
   onSignIn: () => void;
 }
 
-/** Why the notes are not on the server now, how many wait for it, and a way to keep a copy. */
-function Status({ store, t, lang, state, others, sync, onSignIn }: StatusProps) {
+/**
+ * Why the notes are not on the server now, how many wait for it, and a way to keep a copy; and
+ * a new version of the app, when there is one.
+ */
+function Status(props: StatusProps) {
+  const { store, t, lang, state, others, newVersion, refresh, sync, onSignIn } = props;
   const copy = useCopy(store, t, sync);
   const waiting = store.waiting();
   const messages: Record<SyncState, string> = {
@@ -373,8 +389,11 @@ function Status({ store, t, lang, state, others, sync, onSignIn }: StatusProps) 
   return (
     <p class="status" role="status">
       {store.notSaved ? t.notSaved : messages[state]}
+      {newVersion && state !== "update" && ` ${t.newVersion}`}
       {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
       {others.map((other) => ` ${t.othersUnsent(other.count, other.email)}`)}
+      {/* A reload would lose notes that are only on the screen. */}
+      {refresh && !store.notSaved && <Button onClick={refresh}>{t.refresh}</Button>}
       {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
       {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}
       {copy.result && ` ${copy.result.text}`}
@@ -389,6 +408,66 @@ function useOthersWaiting(store: Store) {
     store.othersWaiting().then(setOthers, (error) => console.warn(error));
   }, [store]);
   return others;
+}
+
+/**
+ * A new version of the app, fetched and waiting for every window of the app to close. A tab may
+ * stay open for months, so it is looked for every hour and whenever the app is shown again.
+ * `refresh` starts it at once (see public/sw.js), and every window of the app opens again in it.
+ */
+function useNewVersion(store: Store) {
+  const [ready, setReady] = useState(false);
+  const asked = useRef(false);
+  useEffect(() => {
+    const workers = navigator.serviceWorker;
+    if (!workers) return;
+    let registration: ServiceWorkerRegistration | undefined;
+    let checked = 0;
+    // On the first visit the new worker takes the page over as well: nothing to open again then.
+    let before = workers.controller;
+    const changed = () => {
+      // Notes this device failed to save are only on the screen: a reload would lose them.
+      if ((before || asked.current) && !store.notSaved) location.reload();
+      before = workers.controller;
+    };
+    const look = () => setReady(!!registration?.waiting && !!workers.controller);
+    const found = () => registration?.installing?.addEventListener("statechange", look);
+    const check = () => {
+      if (!registration || Date.now() - checked < 10 * 60_000) return;
+      checked = Date.now();
+      registration.update().catch(() => null);
+    };
+    const shown = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    workers.addEventListener("controllerchange", changed);
+    document.addEventListener("visibilitychange", shown);
+    const timer = setInterval(check, 60 * 60_000);
+    void workers.ready.then((r) => {
+      registration = r;
+      r.addEventListener("updatefound", found);
+      found();
+      look();
+    });
+    return () => {
+      workers.removeEventListener("controllerchange", changed);
+      document.removeEventListener("visibilitychange", shown);
+      clearInterval(timer);
+      registration?.removeEventListener("updatefound", found);
+    };
+  }, [store]);
+
+  const refresh = () => {
+    asked.current = true;
+    const workers = navigator.serviceWorker;
+    void (workers?.getRegistration() ?? Promise.resolve(undefined))
+      .catch(() => undefined)
+      .then((registration) => {
+        if (registration?.waiting) registration.waiting.postMessage("refresh");
+        else location.reload();
+      });
+  };
+  return { ready, refresh };
 }
 
 /** The modern look's code and styles, fetched only for a notebook that needs them. */
