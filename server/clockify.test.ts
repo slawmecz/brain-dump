@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JournalField, Layout } from "../src/core/layout";
 import { DAILY_LAYOUTS } from "./allowance";
 import { CHECK_EVERY, clock, dayIn, minutesByDay, seal, unseal } from "./clockify";
@@ -431,10 +431,17 @@ describe("a Clockify key in the database", () => {
     expect(await unseal(KEY, SECRET)).toBeNull();
   });
 
-  it("is not sealed with a secret that is missing or not 32 bytes", async () => {
-    for (const secret of [undefined, "", btoa("too short"), "not base64"]) {
-      expect(await seal(KEY, secret)).toBeNull();
-    }
+  it("is not sealed with a secret that is missing or not 32 bytes, which the log says", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const secret of [undefined, ""]) expect(await seal(KEY, secret)).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+    // The last as `openssl rand -hex 32` makes it.
+    const wrong = [btoa("too short"), "not base64", "ab".repeat(32)];
+    for (const secret of wrong) expect(await seal(KEY, secret)).toBeNull();
+    expect(log.mock.calls).toEqual(
+      wrong.map(() => ["CLOCKIFY_SECRET can't be read: it takes 32 bytes in base64"]),
+    );
+    log.mockRestore();
   });
 
   it("is kept sealed when connected, never as typed", async () => {

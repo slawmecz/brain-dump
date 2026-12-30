@@ -190,6 +190,154 @@ describe("sync", () => {
     });
   });
 
+  it("keeps what was typed on while a slow request was under way", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const noon = t.clock.now;
+    // "Buy" takes 400 ms to arrive. "Buy milk" is typed 200 ms after it and arrives in 50.
+    t.clock.now = noon + 500;
+    const first = await sync(laptop, {
+      cells: [{ ...cell("Buy", noon), typed: noon }],
+      now: noon + 100,
+    });
+    t.clock.now = noon + 1750;
+    const second = await sync(laptop, {
+      cursor: first.cursor,
+      cells: [{ ...cell("Buy milk", noon + 200), typed: noon + 200 }],
+      now: noon + 1700,
+    });
+
+    expect(first.cells).toEqual([{ ...cell("Buy", noon + 400), seq: 1 }]);
+    expect(second.cells).toEqual([{ ...cell("Buy milk", noon + 401), seq: 2 }]);
+    const { results } = await env.DB.prepare(`SELECT value, at FROM history`).all();
+    expect(results).toEqual([{ value: "Buy milk", at: noon + 401 }]);
+  });
+
+  it("keeps it too from an app that does not say when the last key was pressed", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const noon = t.clock.now;
+    t.clock.now = noon + 500;
+    await sync(laptop, { cells: [cell("Buy", noon)], now: noon + 100 });
+    t.clock.now = noon + 1750;
+    await sync(laptop, { cells: [cell("Buy milk", noon + 200)], now: noon + 1700 });
+
+    expect(await env.DB.prepare(`SELECT value, at FROM cells`).first()).toEqual({
+      value: "Buy milk",
+      at: noon + 401,
+    });
+  });
+
+  it("keeps the last of two texts typed while a slow request was under way", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const noon = t.clock.now;
+    t.clock.now = noon + 500;
+    await sync(laptop, { cells: [{ ...cell("Buy", noon), typed: noon }], now: noon + 100 });
+    // Typed over twice meanwhile: the two go out together, the older one first.
+    t.clock.now = noon + 1750;
+    await sync(laptop, {
+      cells: [
+        { ...cell("Buy milk", noon + 200), typed: noon + 200 },
+        { ...cell("Call Ann", noon + 300), typed: noon + 300 },
+      ],
+      now: noon + 1700,
+    });
+
+    expect(await env.DB.prepare(`SELECT value, at FROM cells`).first()).toEqual({
+      value: "Call Ann",
+      at: noon + 402,
+    });
+    const { results } = await env.DB.prepare(`SELECT value FROM history ORDER BY id`).all();
+    expect(results.map((r) => r.value)).toEqual(["Buy", "Buy milk", "Call Ann"]);
+  });
+
+  it("orders the texts of two browsers by their times as before", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const noon = t.clock.now;
+    const typedLater = (value: string, after: number) => ({
+      cells: [{ ...cell(value, noon + after), typed: noon + after }],
+      now: noon + 1700,
+    });
+    t.clock.now = noon + 500;
+    await sync(phone, { cells: [{ ...cell("Buy", noon), typed: noon }], now: noon + 100 });
+    // By its own clock the laptop typed later; with its time set right, it typed earlier.
+    t.clock.now = noon + 1750;
+    await sync(laptop, typedLater("Buy milk", 200));
+    // So did a browser that signed in after the phone signed out.
+    await phone.call("/logout", {});
+    await sync(await signIn(t), typedLater("Buy bread", 300));
+
+    expect(await env.DB.prepare(`SELECT value, at FROM cells`).first()).toEqual({
+      value: "Buy",
+      at: noon + 400,
+    });
+    const { results } = await env.DB.prepare(`SELECT value, at FROM history ORDER BY at`).all();
+    expect(results).toEqual([
+      { value: "Buy milk", at: noon + 250 },
+      { value: "Buy bread", at: noon + 350 },
+      { value: "Buy", at: noon + 400 },
+    ]);
+  });
+
+  it("does not take a value sent again after a restore for one typed in that browser", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const hour = 3_600_000;
+    const noon = t.clock.now;
+    // The laptop's clock is an hour ahead. At one it sends again what another device wrote at
+    // noon, then a note it typed at half past eleven, when its own clock said half past twelve.
+    t.clock.now = noon + hour;
+    const now = t.clock.now + hour;
+    await sync(laptop, { cells: [{ ...cell("Dentist cancelled", noon), resent: true }], now });
+    const typed = noon + hour / 2;
+    await sync(laptop, { cells: [{ ...cell("Dentist at 9", typed), typed }], now });
+
+    expect(await env.DB.prepare(`SELECT value, at FROM cells`).first()).toEqual({
+      value: "Dentist cancelled",
+      at: noon,
+    });
+  });
+
+  it("takes the time set right for a text typed after the device's clock was put back", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const minute = 60_000;
+    const noon = t.clock.now;
+    // The laptop's clock is ten minutes ahead when the note is typed, and is then set right.
+    const ahead = noon + 10 * minute;
+    await sync(laptop, { cells: [{ ...cell("Dentist at 9", ahead), typed: ahead }], now: ahead });
+    // Changed a minute later: by the laptop's own clock that is nine minutes earlier.
+    t.clock.now = noon + minute;
+    const changed = { ...cell("Dentist at 10", t.clock.now), typed: t.clock.now };
+    await sync(laptop, { cells: [changed], now: t.clock.now });
+
+    expect(await env.DB.prepare(`SELECT value, at FROM cells`).first()).toEqual({
+      value: "Dentist at 10",
+      at: noon + minute,
+    });
+  });
+
+  it("saves no time later than the server's own", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const noon = t.clock.now;
+    // Sent as its last key was pressed, so the time it arrives is the time it is saved with.
+    t.clock.now = noon + 400;
+    await sync(laptop, { cells: [{ ...cell("Buy", noon), typed: noon }], now: noon });
+    // The next text arrives in the same millisecond.
+    await sync(laptop, {
+      cells: [{ ...cell("Buy milk", noon + 200), typed: noon + 200 }],
+      now: noon + 390,
+    });
+
+    const latest = (table: string) =>
+      env.DB.prepare(`SELECT max(at) AS at FROM ${table}`).first<number>("at");
+    expect(await latest("cells")).toBe(t.clock.now);
+    expect(await latest("history")).toBe(t.clock.now);
+  });
+
   it("hands out many changes in parts", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);

@@ -681,6 +681,43 @@ describe("assistant", () => {
     expect(await versions("text")).toEqual(["Pomiary", "Pomiary, seminarium", "Pomiary"]);
   });
 
+  it("replaces a text it was shown only after the owner answers", async () => {
+    const book = projects();
+    const research = book.pages[1].id;
+    const line = (value: string) => ({ tab: research, row: "2027-01-04", column: "text", value });
+    const { t, ask, claude, browser, user } = await setup(
+      [
+        write(false, line("Seminarium")),
+        // In the same turn: the owner has not answered yet.
+        write(true, line("Seminarium")),
+        text("Wczoraj jest już wpisane: Pomiary. Zastąpić czy dopisać?"),
+      ],
+      {},
+      book,
+    );
+    const typed = { page: research, row: "2027-01-04", col: "text", value: "Pomiary" };
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [{ ...typed, at: t.clock.now - DAY }],
+    });
+
+    expect(await (await ask("Wpisz w Badaniach wczoraj: seminarium")).json()).toEqual({
+      reply: "Wczoraj jest już wpisane: Pomiary. Zastąpić czy dopisać?",
+      changed: false,
+    });
+    expect(results(claude.requests[2])).toMatchObject([
+      {
+        content: "Nothing was written. Ask the owner first, and replace only after they answer.",
+        is_error: true,
+      },
+    ]);
+    const stored = env.DB.prepare(`SELECT value FROM cells WHERE page = ?`).bind(research);
+    expect(await stored.first("value")).toBe("Pomiary");
+  });
+
   it("keeps numbers read as they were typed when it changes the language", async () => {
     const { ask, browser, user, current } = await setup([
       change(op("replace", "/lang", "en")),

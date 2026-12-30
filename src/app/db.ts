@@ -141,17 +141,29 @@ export function saveEdit(db: IDBDatabase, cell: StoredCell, edit: Edit): Promise
 /**
  * Stores values from the server, but not over a later one by the change number: another tab
  * may have taken in a later answer meanwhile. Gives back each cell as the disk holds it
- * afterwards, the value stored or the one kept.
+ * afterwards, the value stored or the one kept. `sent` are the edits of the request answered.
  */
-export function putReceived(db: IDBDatabase, cells: StoredCell[]): Promise<StoredCell[]> {
+export function putReceived(
+  db: IDBDatabase,
+  cells: StoredCell[],
+  sent: Edit[] = [],
+): Promise<StoredCell[]> {
   const tx = db.transaction("cells", "readwrite");
   const stored = tx.objectStore("cells");
   const held: StoredCell[] = [];
+  const carried = new Map(sent.map((edit) => [edit.k, edit]));
   for (const cell of cells) {
     const read = stored.get(cell.k);
     read.onsuccess = () => {
       const kept = read.result as StoredCell | undefined;
-      const later = kept?.seq !== undefined && cell.seq !== undefined && kept.seq >= cell.seq;
+      // A text typed keeps the number of the value it replaced. When the disk still holds the
+      // text this request carried, the answer is about it: also one that the replaced value won.
+      const edit = carried.get(cell.k);
+      const answered = !!edit && kept?.value === edit.value && kept.at === edit.at;
+      const later =
+        kept?.seq !== undefined &&
+        cell.seq !== undefined &&
+        (answered ? kept.seq > cell.seq : kept.seq >= cell.seq);
       if (!later) stored.put(cell);
       held.push(later ? kept : cell);
     };

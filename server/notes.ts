@@ -2,6 +2,7 @@ import { HOURS } from "../src/core/desk";
 import { itemsOf } from "../src/core/items";
 import type { Layout, Page, PageOf } from "../src/core/layout";
 import { cellPlace } from "../src/core/place";
+import { DAY_ROW } from "../src/core/project";
 import { newRowId, NOTE_LIMIT, Sheet } from "../src/core/sheet";
 import { dayOf, shownBy } from "../src/export/tables";
 import { noRoom, takeVersions } from "./allowance";
@@ -24,7 +25,8 @@ export interface Written {
   was: string;
 }
 
-export type WriteResult = { written: Written[]; text: string } | { error: string };
+/** `shown`: refused because cells hold other text, which the error quotes. */
+export type WriteResult = { written: Written[]; text: string } | { error: string; shown?: true };
 
 /** A row the request adds: "new1", or "2027-01/new1" in a list kept per month. */
 const NEW_ROW = /^(?:(\d{4}-\d{2})\/)?new(\d{1,2})$/;
@@ -154,7 +156,8 @@ export async function writeNotes(
     }
     const journal = sections.find((s) => s.kind === "journal");
     if (!journal) return { problem: `${page.title} has no journal.` };
-    const day = dayOf(row);
+    // Only rows the journal lists: dayOf also takes a year of fewer digits, as 27-01-04.
+    const day = DAY_ROW.test(row) ? dayOf(row) : null;
     if (!day) {
       return {
         problem: `${row} is not a day in the journal of ${page.title}: its rows are dates, as 2027-01-04.`,
@@ -181,7 +184,7 @@ export async function writeNotes(
   function taskRow(page: PageOf<"desk">, { row, column, value }: Entry) {
     if (!TASK_COLUMNS.includes(column))
       return { problem: `A to-do has the columns task, done and now, not ${column}.` };
-    if (column !== "task" && value && !dayOf(value)) {
+    if (column !== "task" && value && !(DAY_ROW.test(value) && dayOf(value))) {
       return {
         problem: `The column ${column} of a to-do takes a date, as 2027-01-04, or nothing.`,
       };
@@ -305,6 +308,7 @@ export async function writeNotes(
         "Nothing was written. These cells already hold other text: " +
         taken.map((c) => `${place(c)}: ${quote(before.get(key(c))!.value)}`).join("; ") +
         ". Tell the owner what is there and ask whether to replace it or add to it.",
+      shown: true,
     };
   }
 

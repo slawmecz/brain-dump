@@ -166,6 +166,11 @@ describe("what one account may save", () => {
       anna,
       notes(200, 40, at).map((cell) => ({ ...cell, value: text(1100) })),
     );
+    // Texts that leave their page only for what a cell keeps beside them (migration 0014).
+    await send(
+      anna,
+      notes(400, 100, at).map((cell) => ({ ...cell, value: text(960) })),
+    );
     await send(anna, [note(300, at, text(30_000))]);
     await send(anna, [note(300, (at += 1000), "Wklejone: " + text(30_000))]);
     await anna.browser.json("/layout", { base: 0, layout: starterLayout("en") });

@@ -353,9 +353,9 @@ export class Store {
    * Values from the server (other devices, the assistant). An edit here that is not sent yet
    * stays: the server compares the two when it gets it and sends back the one that won. So does
    * a later answer that another tab took in. Without a cursor (the answer to what was sent as
-   * the page closed) the position stays as it is.
+   * the page closed) the position stays as it is. `sent`: the edits the answered request carried.
    */
-  async receive(cells: CellValue[], cursor?: number): Promise<void> {
+  async receive(cells: CellValue[], cursor?: number, sent: Edit[] = []): Promise<void> {
     // A year later than this tab's (it was left open over New Year, or a date ahead) is loaded
     // first, so what comes in shows and is never typed over unseen. Older years wait on disk.
     const newest = Math.max(...[...this.years].map(Number));
@@ -369,7 +369,7 @@ export class Store {
         y: cellYear(c.row, c.col),
       }))
       .filter((cell) => !waiting.has(cell.k));
-    const held = fresh.length ? await putReceived(this.db, fresh) : [];
+    const held = fresh.length ? await putReceived(this.db, fresh, sent) : [];
     // Typed here while the disk was busy: that stays on the screen.
     const typed = new Set([...this.outbox.values()].map((edit) => edit.k));
     for (const cell of held) {

@@ -591,11 +591,18 @@ th.name textarea.cell {
   accent-color: #000;
 }
 
-/* "Left" on the first column, say: a button that does nothing looks so. */
+/* "Left" on the first column, say: a button that does nothing has a dashed border, and its
+   text stays black, as all text does. */
 .build button:disabled {
-  color: #6b6b6b;
-  border-color: #a0a0a0;
+  border-style: dashed;
   cursor: default;
+}
+
+/* The hint in an empty box is black too, set apart by its slant. */
+.build input::placeholder {
+  color: #000;
+  opacity: 1;
+  font-style: italic;
 }
 
 .build section {

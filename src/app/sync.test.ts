@@ -412,6 +412,27 @@ describe("syncer", () => {
     expect(store.unsentCells().map((c) => c.row)).toEqual(["2027-01-05"]);
   });
 
+  it("shows the value that a text it sent lost to, though that value was there before", async () => {
+    const store = await signedIn("syncer-lost-to-replaced");
+    const note = { page: "log", row: "2027-01-05", col: "note" };
+    await store.receive([{ ...note, value: "Dentysta 9:00", at: 1000, seq: 4 }], 4);
+    store.set("log", "2027-01-05", "note", "Dentysta 10:00", 2000);
+    // Stamped before the value it replaced (the clock was put forward meanwhile), so it lost.
+    const lost = { ...note, value: "Dentysta 9:00", at: 1000, seq: 4 };
+    server({ replies: [{ cursor: 4, cells: [lost] }] });
+
+    await syncer(store).run();
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 9:00");
+    expect(store.unsentCells()).toEqual([]);
+
+    // The same when the text goes as the page is hidden.
+    store.set("log", "2027-01-05", "note", "Dentysta 10:00", 3000);
+    server({ replies: [{ cells: [lost] }] });
+    await syncer(store).flush();
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentysta 9:00");
+  });
+
   it("shows the text that won over one sent as the page was hidden", async () => {
     const name = "syncer-hidden-lost";
     const store = await signedIn(name);

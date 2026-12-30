@@ -145,7 +145,7 @@ export class Syncer {
       if (reply.restart || (this.store.epoch !== null && reply.epoch !== this.store.epoch)) return;
       const keys = new Set(sent.map((cell) => cell.k));
       const own = reply.cells.filter((c) => keys.has(cellKey(c.page, c.row, c.col)));
-      if (own.length) await this.store.receive(own);
+      if (own.length) await this.store.receive(own, undefined, sent);
     } catch {
       // The edits stay unsent and go with the next run.
     }
@@ -229,7 +229,7 @@ export class Syncer {
         if (this.store.epoch === null) await this.store.setEpoch(reply.epoch);
         for (const r of reply.refused ?? []) refused.add(cellKey(r.page, r.row, r.col));
         await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
-        await this.store.receive(reply.cells, reply.cursor);
+        await this.store.receive(reply.cells, reply.cursor, sent);
         if (reply.layout) await this.store.setLayout(reply.layout.data, reply.layout.version);
         if (reply.more || sent.length < unsent.length) continue;
         // The server has no layout either, or it would have sent it.

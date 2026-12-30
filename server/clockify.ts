@@ -143,13 +143,18 @@ const bytesOf = (base64: string) =>
 
 /** The AES key of the secret; null when the secret is not set or not 32 bytes in base64. */
 async function cipher(secret: string | undefined): Promise<CryptoKey | null> {
+  if (!secret) return null;
   try {
-    const raw = bytesOf(secret ?? "");
-    if (raw.length !== 32) return null;
-    return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    const raw = bytesOf(secret);
+    if (raw.length === 32) {
+      return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    }
   } catch {
-    return null;
+    // Not base64.
   }
+  // Set but of no use: keys can't be kept, and the log says why (never the secret).
+  console.error("CLOCKIFY_SECRET can't be read: it takes 32 bytes in base64");
+  return null;
 }
 
 /** A key as the table keeps it; null without a secret, and then no key is kept. */

@@ -57,7 +57,7 @@ export interface Deps {
   now?: () => number;
 }
 
-type AppEnv = { Bindings: Bindings; Variables: { account: Account } };
+type AppEnv = { Bindings: Bindings; Variables: { account: Account; session: number } };
 
 const DAY = 86_400_000;
 const SESSION_DAYS = 365;
@@ -259,6 +259,9 @@ export function createApp(deps: Deps) {
       .bind(hash, time)
       .first<Account & { expires: number }>();
     if (!row) return null;
+    // The browser as a number, for telling whose text a cell holds (see SAVE in sync.ts). From
+    // the hash, not the row's number: that of a row deleted on sign-out is given out again.
+    c.set("session", parseInt(hash.slice(0, 11), 16));
     // A session in use stays valid for another year. Renewed about once a month, not on every
     // request, to save database writes.
     if (row.expires < time + (SESSION_DAYS - 30) * DAY) {
@@ -417,7 +420,14 @@ export function createApp(deps: Deps) {
           0,
           Math.min(resent ? cell.at : typedAt({ ...cell, typed }, skew), time),
         );
-        cells.push({ ...cell, value: wellFormed(cell.value), at });
+        cells.push({
+          ...cell,
+          value: wellFormed(cell.value),
+          at,
+          // By the device's own clock, which puts the texts of one browser in order (see SAVE).
+          // A value sent again has the server's time and none of the device's.
+          typed: resent ? undefined : (typed ?? cell.at),
+        });
       }
     }
     // Over the account's limits nothing is saved; the device keeps its edits and says why.
@@ -432,7 +442,8 @@ export function createApp(deps: Deps) {
     await readHours(c.env.DB, account, clockify, time, c.env.CLOCKIFY_SECRET).catch((e) =>
       console.error(e),
     );
-    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion).catch(
+    const from = { session: c.get("session"), time };
+    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion, from).catch(
       async (e: unknown) => {
         // Nothing was saved, so the day's allowance gets back what this took: the device sends
         // the same notes again, and they must not be refused for a save that failed.

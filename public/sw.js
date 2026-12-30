@@ -2,9 +2,9 @@
 const VERSION = "%VERSION%";
 const FILES = ["%FILES%"];
 const CACHE = `notatki-${VERSION}`;
-// Pages of their own, which always come from the server: the privacy page, and the page a
+// Pages of their own, which always come from the server: the privacy pages, and the page a
 // share link opens.
-const PAGES = ["/privacy", "/share"];
+const PAGES = ["/privacy", "/prywatnosc", "/share"];
 
 // No skipWaiting(): a new version waits until every window of the app is closed. A page that is
 // still open needs the files it started with, and after an update the server has only new ones.

@@ -282,6 +282,8 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   let { layout, version } = turn;
   let changed = false;
   let toolRuns = 0;
+  // Set when a write was refused for the text already in a cell: the owner answers first.
+  let shown = false;
   const notes: Written[] = [];
 
   // A notebook of projects has its own prompt and tools; it stays one of projects.
@@ -375,8 +377,17 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       if (!parsed.success) return ["The entries don't match the tool's schema.", true];
       if (!layout) return ["This notebook has no layout yet.", true];
       const { entries, replace } = parsed.output;
+      if (replace && shown) {
+        return [
+          "Nothing was written. Ask the owner first, and replace only after they answer.",
+          true,
+        ];
+      }
       const result = await writeNotes(db, user, layout, entries, replace, now(), turn.today);
-      if ("error" in result) return [result.error, true];
+      if ("error" in result) {
+        if (result.shown) shown = true;
+        return [result.error, true];
+      }
       for (const cell of result.written) {
         const same = notes.find(
           (n) => n.page === cell.page && n.row === cell.row && n.col === cell.col,

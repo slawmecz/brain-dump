@@ -599,6 +599,25 @@ describe("local store", () => {
     expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe("new");
   });
 
+  it("takes the answer that the text it sent lost to the value it replaced", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    await store.receive([{ ...dentist, value: "Dentist at 9", at: 1000, seq: 4 }], 4);
+    store.set("log", "2027-01-05", "note", "Dentist at 10", 2000);
+    const sent = store.unsentCells();
+    await store.confirm(sent);
+
+    // The answer to that request: the text was stamped before the value it replaced (the clock
+    // was put forward between the key and the sync), so that value stays.
+    await store.receive([{ ...dentist, value: "Dentist at 9", at: 1000, seq: 4 }], 4, sent);
+
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe(
+      "Dentist at 9",
+    );
+    expect(store.unsentCells()).toEqual([]);
+  });
+
   it("takes in what a server that was put back sends, though its change numbers are lower", async () => {
     const name = fresh();
     const store = await Store.open(name, jan);

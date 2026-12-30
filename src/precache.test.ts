@@ -73,6 +73,7 @@ describe("service worker", () => {
     expect(fromCache("/")).toBe(true);
     expect(fromCache("/anything")).toBe(true);
     expect(fromCache("/privacy")).toBe(false);
+    expect(fromCache("/prywatnosc")).toBe(false);
     expect(fromCache("/share")).toBe(false);
   });
 });

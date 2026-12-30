@@ -2,8 +2,9 @@
 // for every account, and so much in all, because nothing is ever deleted.
 
 /**
- * New versions of notes an account may save in a day (UTC). About 15,000 rows written, so six
- * accounts at their limit still fit in the 100,000 a free database writes in a day.
+ * New versions of notes an account may save in a day (UTC). A version writes about 7 rows, so
+ * about 21,000 in all: four accounts at their limit still fit in the 100,000 a free database
+ * writes in a day.
  */
 export const DAILY_VERSIONS = 3000;
 

@@ -201,6 +201,7 @@ describe("notes written by the assistant", () => {
       error:
         'Nothing was written. These cells already hold other text: Praca · 4 stycznia 2027 · Notatka: "Dentysta 9:00". ' +
         "Tell the owner what is there and ask whether to replace it or add to it.",
+      shown: true,
     });
     expect(await cells()).toEqual(before);
 
@@ -377,6 +378,7 @@ describe("notes written by the assistant in a notebook of projects", () => {
       error:
         'Nothing was written. These cells already hold other text: Biurko · Oddać książki do biblioteki · treść: "Oddać książki". ' +
         "Tell the owner what is there and ask whether to replace it or add to it.",
+      shown: true,
     });
     expect(await write(unticked)).toMatchObject({
       error: expect.stringContaining('Biurko · Zapłacić rachunek · zrobione: "2026-12-28"'),
@@ -413,6 +415,10 @@ describe("notes written by the assistant in a notebook of projects", () => {
         "jutro is not a day in the journal of Sport: its rows are dates, as 2027-01-04.",
       ],
       [
+        entry("sport", "27-01-04", "run", "5"),
+        "27-01-04 is not a day in the journal of Sport: its rows are dates, as 2027-01-04.",
+      ],
+      [
         entry("sport", "2029-01-01", "run", "5"),
         "The journal of Sport takes days up to the end of 2028.",
       ],
@@ -445,6 +451,10 @@ describe("notes written by the assistant in a notebook of projects", () => {
       [
         entry("desk", "Oddać książki", "done", "tak"),
         "The column done of a to-do takes a date, as 2027-01-04, or nothing.",
+      ],
+      [
+        entry("desk", "Oddać książki", "now", "27-01-04"),
+        "The column now of a to-do takes a date, as 2027-01-04, or nothing.",
       ],
       [entry("desk", "2027-01/new1", "task", "Kupić chleb"), "A new to-do is new1, with no month."],
       [
