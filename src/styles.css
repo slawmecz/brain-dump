@@ -746,28 +746,123 @@ th.name textarea.cell {
   vertical-align: -0.15rem;
 }
 
-/* Sign-in */
+/* Sign-in: dark like a notebook of projects (the colours of src/modern/modern.css), whichever
+   notebook it opens. */
+
+html:has(main.signin) {
+  color: #eef1ef;
+  background: #0f1215;
+  color-scheme: dark;
+}
 
 .signin {
   margin: auto;
   padding: 1rem;
-  max-width: 28rem;
+  max-width: 30rem;
   text-align: center;
 }
 
 .signin h1 {
-  margin: 0 0 0.6rem;
-  font-size: 2rem;
+  margin: 0 0 1.2rem;
+  font-size: 2.6rem;
+  line-height: 1.1;
+}
+
+/* A short line under the name, in the yellow of the notebook's links. */
+.signin h1::after {
+  content: "";
+  display: block;
+  width: 3rem;
+  height: 4px;
+  margin: 0.8rem auto 0;
+  border-radius: 2px;
+  background: #ffc247;
 }
 
 .signin p {
   margin: 0 0 1rem;
+  line-height: 1.45;
 }
 
+.signin a {
+  color: inherit;
+  text-decoration-color: #ffc247;
+  text-underline-offset: 3px;
+}
+
+/* Google draws its button in a frame of its own, in light colours. Chrome gives a light frame
+   on a dark page a white background, wider than the button, so its place stays light. */
 .signin .google {
   display: flex;
   justify-content: center;
   min-height: 44px;
+  margin-top: 1.6rem;
+  color-scheme: light;
+}
+
+/* A week of hours, as on the desk: the bars grow one after another, today's in yellow. */
+.week-picture {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 3.6rem;
+  margin: 0 0 2rem;
+}
+
+.week-picture span {
+  width: 1rem;
+  height: var(--h);
+  border-radius: 4px;
+  background: #2b343a;
+  transform-origin: bottom;
+  animation: signin-grow 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i) * 80ms) both;
+}
+
+.week-picture .today {
+  background: #ffc247;
+}
+
+/* Then the words, a little at a time, and the line under the name. */
+.signin h1,
+.signin p,
+.signin .google {
+  animation: signin-rise 0.6s ease-out 0.3s both;
+}
+
+.signin p,
+.signin .google {
+  animation-delay: 0.5s;
+}
+
+.signin h1::after {
+  animation: signin-draw 0.5s ease-out 0.8s both;
+}
+
+@keyframes signin-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes signin-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes signin-draw {
+  from {
+    width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signin *,
+  .signin h1::after {
+    animation: none;
+  }
 }
 
 .signin .message {

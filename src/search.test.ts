@@ -36,6 +36,20 @@ describe("search engines", () => {
     expect(read("index.html")).toMatch(/<meta\s+name="description"\s+content="[^"]{50,160}"/);
   });
 
+  it("describe the app and show a picture of 1200 by 630 where a link is shared", () => {
+    const page = read("index.html");
+    const [, data] = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(page)!;
+    expect(JSON.parse(data)).toMatchObject({
+      "@type": "WebApplication",
+      url: "https://notes.slawek.page/",
+    });
+    expect(page).toContain(
+      '<meta property="og:image" content="https://notes.slawek.page/og.png" />',
+    );
+    const png = readFileSync(new URL("../public/og.png", import.meta.url));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  });
+
   it("find the privacy page in both languages, each pointing to the other", () => {
     for (const file of ["public/privacy.html", "public/prywatnosc.html"]) {
       const page = read(file);

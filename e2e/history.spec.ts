@@ -175,7 +175,10 @@ test("signs out once the server is reached, after sending what waits, and keeps 
   await signOut.click();
   await sent;
   await expect(page.getByRole("heading", { name: "Brain Dump" })).toBeVisible();
-  await expect(page.locator("main.signin")).toContainText("Zaloguj się kontem Google.");
+  await expect(page.locator("main.signin")).toContainText(
+    "Zaloguj się kontem Google, aby otworzyć swoje notatki.",
+  );
+  await expect(page.locator("main.signin .google")).toHaveCSS("color-scheme", "light");
   expect(await page.evaluate(() => localStorage.getItem("account"))).toBeNull();
   const kept = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
   expect(kept).toContain("brain-dump-1");

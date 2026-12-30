@@ -1,12 +1,14 @@
-/* The page a share link opens: black on white in one column, the same on paper. Text is
-   18 px, and nothing is smaller than 16 px. */
+/* The page a share link opens: one column, dark as a notebook of projects (the colours of
+   src/modern/modern.css), and black on white on paper. Text is 18 px, and nothing is
+   smaller than 16 px. */
 
 html {
   font:
     18px/1.55 system-ui,
     sans-serif;
-  color: #000;
-  background: #fff;
+  color: #eef1ef;
+  background: #0f1215;
+  color-scheme: dark;
 }
 
 body {
@@ -16,8 +18,11 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Links keep the colour of their text, with a yellow line under it. */
 a {
-  color: #0645ad;
+  color: inherit;
+  text-decoration-color: #ffc247;
+  text-underline-offset: 3px;
 }
 
 h1 {
@@ -29,7 +34,7 @@ h1 {
 h2 {
   margin: 2rem 0 0.4rem;
   padding-bottom: 0.2rem;
-  border-bottom: 2px solid #000;
+  border-bottom: 2px solid #2b343a;
   font-size: 1.25rem;
 }
 
@@ -44,7 +49,7 @@ h2 span,
 .day .date,
 .entry .date,
 footer {
-  color: #444;
+  color: #a8b3b8;
 }
 
 h2 span {
@@ -60,7 +65,7 @@ h2 span {
   display: flex;
   gap: 1rem;
   padding: 0.3rem 0;
-  border-bottom: 1px solid #ccc;
+  border-bottom: 1px solid #2b343a;
 }
 
 .day .date {
@@ -74,7 +79,7 @@ h2 span {
 
 .entry {
   padding: 0.5rem 0;
-  border-bottom: 1px solid #ccc;
+  border-bottom: 1px solid #2b343a;
 }
 
 .entry h3 {
@@ -109,8 +114,28 @@ footer {
 }
 
 @media print {
-  a {
-    color: inherit;
+  html {
+    color: #000;
+    background: #fff;
+    color-scheme: light;
+  }
+
+  h2 {
+    border-bottom-color: #000;
+  }
+
+  h2 span,
+  .note,
+  .quiet,
+  .day .date,
+  .entry .date,
+  footer {
+    color: #444;
+  }
+
+  .day,
+  .entry {
+    border-bottom-color: #ccc;
   }
 
   .outline,

@@ -135,7 +135,7 @@ function Notebook({ store }: { store: Store }) {
   useEffect(() => {
     document.documentElement.style.fontSize = `${layout?.fontSize ?? 20}px`;
     document.documentElement.lang = lang;
-    document.title = page ? `${page.title} · ${t.appName}` : t.appName;
+    document.title = page ? `${page.title} · ${t.appName}` : t.appTitle;
   }, [layout?.fontSize, lang, page?.title]);
 
   /**
@@ -542,15 +542,32 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
 
   return (
     <main class="signin">
+      <WeekPicture />
       <h1>{t.appName}</h1>
       <p>{t.about}</p>
-      <p>{t.signInText}</p>
+      <p>{inviteCode(location) === undefined ? t.signInText : t.signInInvited}</p>
       <div class="google" ref={button} />
       {message && <p class="message">{message}</p>}
       <p class="privacy">
         <a href={t.privacyPage}>{t.privacy}</a>
       </p>
     </main>
+  );
+}
+
+/** The sign-in page's picture: a week of hours as the desk shows it, today's in yellow. */
+function WeekPicture() {
+  const today = (new Date().getDay() + 6) % 7;
+  return (
+    <div class="week-picture" aria-hidden="true">
+      {[55, 80, 35, 90, 65, 25, 45].map((height, i) => (
+        <span
+          key={i}
+          class={i === today ? "today" : undefined}
+          style={{ "--h": `${height}%`, "--i": String(i) }}
+        />
+      ))}
+    </div>
   );
 }
 

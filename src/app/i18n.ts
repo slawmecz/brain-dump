@@ -3,6 +3,7 @@ import type { Hidden } from "./Assistant";
 
 const pl = {
   appName: "Brain Dump",
+  appTitle: "Brain Dump – notatki dzień po dniu i projekty, także bez internetu",
   day: "Dzień",
   year: "Rok",
   previous: "Wcześniej",
@@ -26,8 +27,10 @@ const pl = {
   full: "Na serwerze nie ma już miejsca na notatki tego konta – są tylko na tym komputerze. Powiedz o tym osobie, od której masz zaproszenie.",
   signIn: "Zaloguj się",
   about:
-    "Notatki dzień po dniu, jak w papierowym kalendarzu, albo w projektach z dziennikiem i listą zadań. Działa bez internetu i pamięta każdą wersję. Konto zakłada się z zaproszenia.",
-  signInText: "Zaloguj się kontem Google. Potem aplikacja pamięta Cię na tym urządzeniu.",
+    "Notatki dzień po dniu, jak w papierowym kalendarzu, albo w projektach z dziennikiem i listą zadań. Działa bez internetu i pamięta każdą wersję.",
+  signInText:
+    "Zaloguj się kontem Google, aby otworzyć swoje notatki. Nowe konto zakłada się z linku z zaproszeniem.",
+  signInInvited: "Masz zaproszenie. Zaloguj się kontem Google, aby założyć konto.",
   inviteNeeded: "To konto nie ma jeszcze zaproszenia. Poproś o link z zaproszeniem.",
   otherGoogle:
     "Notatnik tego adresu należy do innego konta Google. Napisz do osoby, która Cię zaprosiła.",
@@ -304,6 +307,7 @@ const pl = {
 
 const en: typeof pl = {
   appName: "Brain Dump",
+  appTitle: "Brain Dump – daily notes and projects that work offline",
   day: "Day",
   year: "Year",
   previous: "Earlier",
@@ -326,8 +330,9 @@ const en: typeof pl = {
   full: "This account has no more room on the server – its notes are only on this device. Tell the person who invited you.",
   signIn: "Sign in",
   about:
-    "Notes by the day, like in a paper calendar, or in projects with a journal and a to-do list. Works offline and keeps every version. Accounts are by invitation.",
-  signInText: "Sign in with Google. The app then remembers you on this device.",
+    "Notes by the day, like in a paper calendar, or in projects with a daily log and a to-do list. Works offline and keeps every version.",
+  signInText: "Sign in with Google to open your notes. A new account needs an invitation link.",
+  signInInvited: "You have an invitation. Sign in with Google to make your account.",
   inviteNeeded: "This account has no invite yet. Ask for an invite link.",
   otherGoogle:
     "The notebook of this address belongs to another Google account. Ask the person who invited you.",
