@@ -78,11 +78,14 @@ const WORDS = {
 
 type Words = (typeof WORDS)[Lang];
 
-/** The day a row or column key stands for, if the app would show a cell of that key there. */
+/**
+ * The day a row or column key stands for, if the app would show a cell of that key there: its
+ * tables show years of four digits.
+ */
 export function dayOf(key: string): Day | null {
   const [year, month, day] = key.split("-").map(Number);
   const valid =
-    Number.isInteger(year) &&
+    fourDigits(year) &&
     Number.isInteger(month) &&
     Number.isInteger(day) &&
     month >= 1 &&
@@ -94,9 +97,11 @@ export function dayOf(key: string): Day | null {
 
 function monthOf(key: string): YearMonth | null {
   const [year, month] = key.split("-").map(Number);
-  const valid = Number.isInteger(year) && Number.isInteger(month) && month >= 1 && month <= 12;
+  const valid = fourDigits(year) && Number.isInteger(month) && month >= 1 && month <= 12;
   return valid && monthKey(year, month) === key ? { year, month } : null;
 }
+
+const fourDigits = (year: number) => Number.isInteger(year) && year >= 1000 && year <= 9999;
 
 /** The month of a ledger column like "2027-03:in", for a field of the page. */
 function ledgerMonth(col: string, fields: Set<string>): YearMonth | null {

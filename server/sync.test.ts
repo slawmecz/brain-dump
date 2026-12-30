@@ -734,8 +734,8 @@ describe("layout", () => {
     });
     expect((await sync(laptop, { layoutVersion: 1 })).layout).toEqual({ version: 7, data: kept });
     expect((await sync(phone, { layoutVersion: 7 })).layoutAhead).toBeUndefined();
-    // A device that held an older one takes this one instead of sending its own.
-    const older = await laptop.call("/layout/resend", { version: 5, layout: starterLayout("en") });
+    // A device that held one the server keeps takes the newest instead of sending its own.
+    const older = await laptop.call("/layout/resend", { version: 1, layout: starterLayout("en") });
     expect(older.status).toBe(409);
     expect(await laptop.json("/layout", { base: 7, layout: starterLayout("en") })).toMatchObject({
       version: 8,
@@ -792,6 +792,35 @@ describe("layout", () => {
     ]);
     // The phone's can be brought back.
     expect(await phone.json("/layout/restore", { base: 8, version: 7 })).toEqual({ version: 9 });
+  });
+
+  it("keeps a device's layout when the account reached its number since the database was put back", async () => {
+    const t = testApp();
+    const { laptop, phone } = await twoDevices(t);
+    const all = starterLayout("en");
+    await laptop.json("/layout", { base: 0, layout: all });
+    // Since the database went back to version 1 the laptop saved version 2, and the phone held
+    // a version 2 of its own from before.
+    const since = { ...all, fontSize: 24 };
+    await laptop.json("/layout", { base: 1, layout: since });
+    const theirs = { ...all, fontSize: 30 };
+
+    expect(await phone.json("/layout/resend", { version: 2, layout: theirs })).toEqual({
+      version: 4,
+    });
+    // Sent again after an answer that was lost, or one the server keeps: nothing more is saved.
+    expect((await phone.call("/layout/resend", { version: 2, layout: theirs })).status).toBe(409);
+    expect((await laptop.call("/layout/resend", { version: 1, layout: all })).status).toBe(409);
+    const saved = await env.DB.prepare(
+      `SELECT version, body, restores FROM layouts ORDER BY version`,
+    ).all<{ version: number; body: string; restores: number | null }>();
+    expect(saved.results.map((r) => [r.version, JSON.parse(r.body), r.restores])).toEqual([
+      [1, all, null],
+      [2, since, null],
+      [3, theirs, null],
+      [4, since, 2],
+    ]);
+    expect(await phone.json("/layout/restore", { base: 4, version: 3 })).toEqual({ version: 5 });
   });
 
   it("keeps neither layout when another device changed it first", async () => {

@@ -2,7 +2,6 @@ import { HOURS } from "../src/core/desk";
 import { itemsOf } from "../src/core/items";
 import type { Layout, Page, PageOf } from "../src/core/layout";
 import { cellPlace } from "../src/core/place";
-import { DAY_ROW } from "../src/core/project";
 import { newRowId, NOTE_LIMIT, Sheet } from "../src/core/sheet";
 import { dayOf, shownBy } from "../src/export/tables";
 import { noRoom, takeVersions } from "./allowance";
@@ -156,8 +155,7 @@ export async function writeNotes(
     }
     const journal = sections.find((s) => s.kind === "journal");
     if (!journal) return { problem: `${page.title} has no journal.` };
-    // Only rows the journal lists: dayOf also takes a year of fewer digits, as 27-01-04.
-    const day = DAY_ROW.test(row) ? dayOf(row) : null;
+    const day = dayOf(row);
     if (!day) {
       return {
         problem: `${row} is not a day in the journal of ${page.title}: its rows are dates, as 2027-01-04.`,
@@ -184,7 +182,7 @@ export async function writeNotes(
   function taskRow(page: PageOf<"desk">, { row, column, value }: Entry) {
     if (!TASK_COLUMNS.includes(column))
       return { problem: `A to-do has the columns task, done and now, not ${column}.` };
-    if (column !== "task" && value && !(DAY_ROW.test(value) && dayOf(value))) {
+    if (column !== "task" && value && !dayOf(value)) {
       return {
         problem: `The column ${column} of a to-do takes a date, as 2027-01-04, or nothing.`,
       };

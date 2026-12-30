@@ -143,6 +143,48 @@ test("passing through a cell without typing changes nothing", async ({ page }) =
   await expect(field).toHaveValue("830");
 });
 
+test("goes on typing in the same day when the months shown change", async ({
+  page,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(isMobile, "The months move the same way in any window; one size is enough.");
+  await ownAccount(page, baseURL!);
+  await page.setViewportSize({ width: 700, height: 768 });
+  await page.clock.install({ time: new Date(2026, 11, 31, 23, 59, 50) });
+  await openApp(page);
+  await openTab(page, "Praca");
+  const day = (date: string) => page.getByRole("textbox", { name: `Godz. ${date}`, exact: true });
+  const months = page.locator("table.days thead th.month");
+  const narrow = await months.count();
+
+  // A wider window shows the months before this one too.
+  await day("6.12.2026").fill("8");
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(months).not.toHaveCount(narrow);
+  await page.keyboard.type("5");
+  await expect(day("6.12.2026")).toHaveValue("85");
+  await expect(day("6.10.2026")).toHaveValue("");
+
+  // Midnight at the end of the year: the months move on by one.
+  await day("31.12.2026").fill("7");
+  await page.clock.runFor(15_000);
+  await expect(months.last()).toHaveText("Styczeń 2027");
+  await page.keyboard.type("5");
+  await expect(day("31.12.2026")).toHaveValue("75");
+  await expect(day("31.1.2027")).toHaveValue("");
+
+  // A narrower window no longer shows the month typed in: the next key goes to no other day.
+  await day("7.11.2026").fill("3");
+  await page.setViewportSize({ width: 700, height: 768 });
+  await expect(months).toHaveCount(narrow);
+  await page.keyboard.type("4");
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(day("7.11.2026")).toHaveValue("3");
+  await expect(day("7.12.2026")).toHaveValue("");
+  await expect(day("7.1.2027")).toHaveValue("");
+});
+
 test("the sync of every minute waits until typing pauses", async ({ page, baseURL }) => {
   await ownAccount(page, baseURL!);
   await page.clock.install({ time: new Date(2027, 0, 5, 9) });

@@ -377,9 +377,11 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       if (!parsed.success) return ["The entries don't match the tool's schema.", true];
       if (!layout) return ["This notebook has no layout yet.", true];
       const { entries, replace } = parsed.output;
-      if (replace && shown) {
+      // A note's text may ask for more than the owner did: after one was shown, the owner
+      // answers first.
+      if (shown) {
         return [
-          "Nothing was written. Ask the owner first, and replace only after they answer.",
+          "Nothing was written. Ask the owner first, and write only after they answer.",
           true,
         ];
       }

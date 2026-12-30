@@ -230,12 +230,14 @@ export class Syncer {
         for (const r of reply.refused ?? []) refused.add(cellKey(r.page, r.row, r.col));
         await this.store.confirm(sent.filter((cell) => !refused.has(cell.k)));
         await this.store.receive(reply.cells, reply.cursor, sent);
-        if (reply.layout) await this.store.setLayout(reply.layout.data, reply.layout.version);
+        if (reply.layout && !this.store.offerLayout) {
+          await this.store.setLayout(reply.layout.data, reply.layout.version);
+        }
         if (reply.more || sent.length < unsent.length) continue;
         // The server has no layout either, or it would have sent it.
         if (!this.store.layout) return "choose";
         if (over) return over;
-        if (reply.layoutAhead && !triedLayout) {
+        if ((reply.layoutAhead || this.store.offerLayout) && !triedLayout) {
           triedLayout = true;
           await this.resendLayout();
           continue;
@@ -277,10 +279,13 @@ export class Syncer {
   /** The server was put back to an older layout than this device's: this one goes back up. */
   private async resendLayout(): Promise<void> {
     const { layout, layoutVersion: version } = this.store;
-    if (!layout) return;
-    const res = await post("/api/layout/resend", { version, layout });
-    // The next round brings the newest: one saved since the put-back stays the newest when this
-    // one would hide notes in it. 409: the server has as new a layout by now.
-    if (!res.ok && res.status !== 409) throw new Error(`Sending the layout failed: ${res.status}`);
+    if (layout) {
+      const res = await post("/api/layout/resend", { version, layout });
+      // The next round brings the newest: one saved since the put-back stays the newest when
+      // this one would hide notes in it. 409: the server holds this one or a newer one by now.
+      if (!res.ok && res.status !== 409)
+        throw new Error(`Sending the layout failed: ${res.status}`);
+    }
+    if (this.store.offerLayout) await this.store.layoutOffered();
   }
 }

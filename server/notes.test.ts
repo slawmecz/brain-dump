@@ -238,6 +238,10 @@ describe("notes written by the assistant", () => {
       [entry("shop", "new1", "what", "Chleb")],
       [entry("notes", "2027-01/new1", "text", "x")],
       [entry("log", "new1", "hours", "7")],
+      // Days and months of a year of fewer digits: no table shows them.
+      [entry("log", "27-01-05", "hours", "7")],
+      [entry("sport", "Nogi", "27-01-05", "×")],
+      [entry("money", "Czynsz", "27-01:out", "1200")],
     ];
     for (const entries of wrong) {
       const result = await write(entries);

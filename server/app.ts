@@ -5,6 +5,7 @@ import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { appFor, checkLayout, hasDesk } from "../src/core/layout";
+import { sameLayout } from "../src/core/place";
 import { NOTE_LIMIT, wellFormed } from "../src/core/sheet";
 import { giveVersions, noRoom, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
@@ -511,27 +512,32 @@ export function createApp(deps: Deps) {
     const body = await read(c, ResendLayout);
     if (!body) return c.json({ error: "bad request" }, 400);
     const account = c.get("account");
-    if (body.version <= account.layout) return c.json({ version: account.layout }, 409);
+    const { id, layout: base } = account;
+    // The account's number has reached the device's since the database was put back.
+    const behind = body.version <= base;
     const checked = checkLayout(body.layout);
-    if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    if (!checked.ok) {
+      return behind ? c.json({ version: base }, 409) : c.json({ errors: checked.errors }, 400);
+    }
+    const current = await layoutVersion(c.env.DB, id, base);
+    if (behind) {
+      // One the server keeps under that number, as the newest, or just before it (sent once
+      // already, when the answer was lost) goes no further.
+      const kept = await Promise.all(
+        [body.version, base - 1].map((version) => layoutVersion(c.env.DB, id, version)),
+      );
+      const known = [...kept, current].some((l) => l && sameLayout(l, checked.layout));
+      if (known || !current) return c.json({ version: base }, 409);
+    }
     const over = await overLimit(c, account);
     if (over) return over;
-    const { id, layout: base } = account;
     // Saved since the database was put back, such as a project added on another device: when
-    // the layout sent would hide notes in it, that one stays the newest, and the one sent is
-    // kept under its number, from where it can be brought back.
-    const current = await layoutVersion(c.env.DB, id, base);
-    if (current && (await hiddenNotes(c.env.DB, id, current, checked.layout)).length) {
-      const newest = await keepBoth(
-        c.env.DB,
-        id,
-        base,
-        current,
-        checked.layout,
-        body.version,
-        now(),
-      );
-      if (newest === null) return c.json({ version: account.layout }, 409);
+    // the layout sent would hide notes in it, or the account reached its number meanwhile, that
+    // one stays the newest, and the one sent is kept before it, where History brings it back.
+    if (current && (behind || (await hiddenNotes(c.env.DB, id, current, checked.layout)).length)) {
+      const version = behind ? base + 1 : body.version;
+      const newest = await keepBoth(c.env.DB, id, base, current, checked.layout, version, now());
+      if (newest === null) return c.json({ version: base }, 409);
       return c.json({ version: newest });
     }
     const saved = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);

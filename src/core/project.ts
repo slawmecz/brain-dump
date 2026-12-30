@@ -5,7 +5,7 @@ import type { Sheet } from "./sheet.ts";
 import { formatNumber, parseNumber } from "./values.ts";
 
 /** A journal's line for a day: its row is the date. */
-export const DAY_ROW = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_ROW = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface Entry {
   /** The cell row: the section's id, a slash and the entry's own id. */

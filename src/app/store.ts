@@ -98,6 +98,11 @@ export class Store {
   cursor = 0;
   /** The server's database as of the last sync; null before the first one. */
   epoch: string | null = null;
+  /**
+   * Since the database was put back, this device's layout may be one the server lost: it is
+   * offered once before the device takes another from the server, even when a tab closes first.
+   */
+  offerLayout = false;
   /** This device failed to save a note: it is only in memory until the server has it. */
   notSaved = false;
   /** Called after each local edit, so the syncer can send it. */
@@ -115,11 +120,12 @@ export class Store {
 
   static async open(name: string, now = new Date()): Promise<Store> {
     const store = new Store(await openDb(name));
-    const [layout, user, cursor, epoch] = await Promise.all([
+    const [layout, user, cursor, epoch, offerLayout] = await Promise.all([
       getMeta<{ version: number; data: Layout }>(store.db, "layout"),
       getMeta<User>(store.db, "user"),
       getMeta<number>(store.db, "cursor"),
       getMeta<string>(store.db, "epoch"),
+      getMeta<boolean>(store.db, "offerLayout"),
     ]);
     store.layout = layout?.data ?? null;
     store.layoutVersion = layout?.version ?? 0;
@@ -127,6 +133,7 @@ export class Store {
     if (user) showAccount(user.id);
     store.cursor = cursor ?? 0;
     store.epoch = epoch ?? null;
+    store.offerLayout = offerLayout ?? false;
     for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
     const year = now.getFullYear();
     // The next year too: a device or Clockify in a time zone ahead may have written in it.
@@ -409,10 +416,16 @@ export class Store {
         sent: 0,
         resent: 1,
       }));
-    await restartSync(this.db, again, epoch);
+    await restartSync(this.db, again, epoch, this.layout !== null);
     for (const edit of again) this.outbox.set(edit.n, edit);
     this.epoch = epoch;
     this.cursor = 0;
+    this.offerLayout = this.layout !== null;
+  }
+
+  async layoutOffered(): Promise<void> {
+    this.offerLayout = false;
+    await setMeta(this.db, "offerLayout", false);
   }
 
   async setLayout(layout: Layout, version: number): Promise<void> {

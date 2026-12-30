@@ -202,12 +202,18 @@ export function markSent(db: IDBDatabase, edits: Edit[]): Promise<Edit[]> {
  * After a restore of the server: the edits that send everything again, the new epoch and a sync
  * from the start, in one transaction, so a closed tab can't leave half of it done.
  */
-export function restartSync(db: IDBDatabase, edits: Edit[], epoch: string): Promise<void> {
+export function restartSync(
+  db: IDBDatabase,
+  edits: Edit[],
+  epoch: string,
+  offerLayout: boolean,
+): Promise<void> {
   const tx = db.transaction(["edits", "meta", "cells"], "readwrite", { durability: "strict" });
   const store = tx.objectStore("edits");
   for (const edit of edits) store.put({ ...edit });
   tx.objectStore("meta").put(epoch, "epoch");
   tx.objectStore("meta").put(0, "cursor");
+  tx.objectStore("meta").put(offerLayout, "offerLayout");
   // The change numbers of the database before it was put back say nothing about the one now.
   const cells = tx.objectStore("cells").openCursor();
   cells.onsuccess = () => {

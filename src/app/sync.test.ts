@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { starterLayout } from "../core/layout";
+import { starterLayout, type Layout } from "../core/layout";
 import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { Store } from "./store";
 import { Syncer, type SyncState } from "./sync";
@@ -19,6 +19,9 @@ interface Sent {
   keepalive: boolean;
 }
 
+/** The layouts this device offered the server after its database was put back. */
+let offered: { version: number; layout: Layout }[] = [];
+
 /**
  * A server, signed in to `account` on this browser, that takes requests up to 1 MiB and keeps
  * notes up to 100,000 characters, like the real one. The first requests get the given failures
@@ -31,10 +34,16 @@ function server({
   onLine = true,
   account = 1,
   narrow = Infinity,
+  offerAnswer = 409,
 } = {}) {
   const sent: Sent[] = [];
+  offered = [];
   vi.stubGlobal("navigator", { onLine });
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url === "/api/layout/resend") {
+      offered.push(JSON.parse(init.body as string));
+      return new Response(null, { status: offerAnswer });
+    }
     const { cells } = JSON.parse(init.body as string) as { cells: SentCell[] };
     sent.push({ cells, keepalive: !!init.keepalive });
     if (new Headers(init.headers).get("x-account") !== String(account)) {
@@ -271,10 +280,43 @@ describe("syncer", () => {
         ["Kup mleko", false],
         ["Dentysta 9:00", true],
       ],
+      // After it offered its layout, for the newest one.
+      [],
     ]);
+    expect(offered).toEqual([{ version: 1, layout: starterLayout("pl") }]);
     expect(store.sheet.get("log", "2027-01-04", "note")).toBe("Dentysta 9:00");
     expect(store.epoch).toBe("e2");
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("offers its layout once after the server was put back, before it takes the server's", async () => {
+    const store = await signedIn("syncer-offer");
+    await store.setEpoch("e1");
+    const mine = store.layout;
+    const newer = { ...starterLayout("pl"), fontSize: 24 };
+    const layout = { version: 5, data: newer };
+    server({ epoch: "e2", replies: [{ restart: true }, { layout }, { layout }] });
+
+    await syncer(store).run();
+
+    expect(offered).toEqual([{ version: 1, layout: mine }]);
+    expect([store.layoutVersion, store.layout]).toEqual([5, newer]);
+  });
+
+  it("still offers its layout when the tab closed after the start over", async () => {
+    const store = await signedIn("syncer-offer-closed");
+    await store.setEpoch("e1");
+    const mine = store.layout;
+    server({ epoch: "e2", replies: [{ restart: true }], offerAnswer: 503 });
+    await syncer(store).run();
+
+    const reopened = await Store.open("syncer-offer-closed", new Date(2027, 0, 5));
+    const layout = { version: 5, data: { ...starterLayout("pl"), fontSize: 24 } };
+    server({ epoch: "e2", replies: [{ layout }, { layout }] });
+    await syncer(reopened).run();
+
+    expect(offered).toEqual([{ version: 1, layout: mine }]);
+    expect(reopened.layoutVersion).toBe(5);
   });
 
   it("asks what the notebook starts with when neither this device nor the server has a layout", async () => {
