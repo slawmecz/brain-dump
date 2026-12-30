@@ -1,7 +1,8 @@
 # Brain Dump
 
-A notes app shaped like a paper planner. Each tab is a plain table: the days of a month, the
-months of a year, a ledger with running totals, or a list. You type straight into it, it works
+A notes app for days and projects. A new notebook starts either as a paper planner, whose tabs
+are plain tables (the days of a month, the months of a year, a ledger with running totals, a
+list), or as a notebook of projects with a desk for today. You type straight into it, it works
 offline, and every version of every note is kept.
 
 Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
@@ -10,6 +11,13 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
 
 - Tables for days, months, yearly items, ledgers and lists grouped by category, with totals,
   averages and running sums where a table asks for them.
+- Notebooks of projects: a desk with the week's hours, one to-do list and today's line of every
+  project, and a tab per project with a journal and sections such as findings, literature and
+  ideas. A project starts from a template (research, sport, blank) or one saved from a project.
+- Sport: a line a day (what was trained, the run, the weight) and a summary of this and last
+  week and month, with the parts trained and the newest record of each exercise.
+- Read-only share links: one project for someone without an account, such as a supervisor. The
+  server sends that project only, never the to-do list, and a link can be switched off.
 - Offline first: notes are saved in the browser and sent to the server when there is a
   connection, also after weeks offline.
 - Nothing is lost: every change is a new version, the database refuses to delete or overwrite
@@ -27,16 +35,18 @@ Preact, TypeScript and Vite in the browser, with the notes in IndexedDB. Cloudfl
 Functions (Hono) and a D1 database on the server. Google sign-in, checked on the server. The
 assistant calls the Anthropic API from the server only.
 
-| Folder       | What is in it                                                          |
-| ------------ | ---------------------------------------------------------------------- |
-| `src/core`   | layouts, dates, formulas, ledgers and lists, with no browser code      |
-| `src/app`    | the views, the offline store, sync, the History and Assistant panels   |
-| `src/export` | the ZIP export                                                         |
-| `server`     | the API: sign-in, sync, layouts and their versions, history, assistant |
-| `functions`  | the Pages Functions entry that serves `server` under `/api`            |
-| `migrations` | the D1 schema, with the triggers that keep history                     |
-| `scripts`    | admin commands and backups                                             |
-| `e2e`        | browser tests (Playwright) on seven screen sizes                       |
+| Folder       | What is in it                                                            |
+| ------------ | ------------------------------------------------------------------------ |
+| `src/core`   | layouts, dates, formulas, ledgers and lists, with no browser code        |
+| `src/app`    | the views, the offline store, sync, the History and Assistant panels     |
+| `src/modern` | the notebook of projects: the first screen, the desk, projects           |
+| `src/share`  | the page a share link opens, apart from the app                          |
+| `src/export` | the ZIP export                                                           |
+| `server`     | the API: sign-in, sync, layout versions, history, assistant, share links |
+| `functions`  | the Pages Functions entry that serves `server` under `/api`              |
+| `migrations` | the D1 schema, with the triggers that keep history                       |
+| `scripts`    | admin commands and backups                                               |
+| `e2e`        | browser tests (Playwright) on seven screen sizes                         |
 
 ## Running it
 
@@ -140,5 +150,9 @@ the assistant spent this month), is at the top of [scripts/admin.ts](scripts/adm
   edits and says why.
 - Only the accounts in `AI_EMAILS` can use the assistant, within the daily limit and the monthly
   cap. The API key never leaves the server.
+- A share link's key is random and only its hash is kept. The page asks for the project with
+  the key in a header, and the server answers with that one project, read-only, at most 300
+  times a day per link ([server/share.ts](server/share.ts)). An account has at most ten live
+  links, and one switched off stops at once.
 - No analytics, ads or tracking, and search engines are asked not to index the site. See
   [the privacy page](public/privacy.html).
