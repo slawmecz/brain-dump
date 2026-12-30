@@ -289,6 +289,19 @@ describe("syncer", () => {
     expect(store.layout).toBeNull();
   });
 
+  it("sends when each note was last typed by this device's clock, beside its stamp", async () => {
+    const store = await signedIn("syncer-typed");
+    // From the server, whose clock is ahead of this device's: the edit is stamped after it.
+    const dentist = { page: "log", row: "2027-01-05", col: "note", value: "Dentysta" };
+    await store.receive([{ ...dentist, at: 5000 }], 1);
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    const sent = server();
+
+    await syncer(store).run();
+
+    expect(sent[0].cells).toEqual([{ ...dentist, value: "Dentysta 9:00", at: 5001, typed: 1000 }]);
+  });
+
   it("saves the layout chosen for a new notebook, then sends the rows it starts with", async () => {
     const store = await Store.open("syncer-chosen", new Date(2027, 0, 5));
     await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });

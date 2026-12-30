@@ -97,6 +97,79 @@ describe("sync", () => {
     expect(at).toBe(t.clock.now - 500);
   });
 
+  it("keeps when a note was typed on a device whose clock is behind", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const minute = 60_000;
+    const noon = t.clock.now;
+    await sync(laptop, { cells: [cell("Dentist", noon)], now: noon });
+    // The phone's clock is 65 minutes behind. It has the note and changes it at 12:10 without
+    // a connection: its stamp is a millisecond after the laptop's, its clock says 11:05.
+    const behind = 65 * minute;
+    const changed = { ...cell("Dentist at 9", noon + 1), typed: noon + 10 * minute - behind };
+    t.clock.now = noon + 40 * minute;
+    await sync(laptop, { cells: [cell("Dentist cancelled", t.clock.now)], now: t.clock.now });
+    t.clock.now = noon + 70 * minute;
+    await sync(phone, { cells: [changed], now: t.clock.now - behind });
+
+    expect(await env.DB.prepare(`SELECT value FROM cells`).first("value")).toBe(
+      "Dentist cancelled",
+    );
+    const { results } = await env.DB.prepare(`SELECT value, at FROM history ORDER BY at`).all();
+    expect(results).toEqual([
+      { value: "Dentist", at: noon },
+      { value: "Dentist at 9", at: noon + 10 * minute },
+      { value: "Dentist cancelled", at: noon + 40 * minute },
+    ]);
+  });
+
+  it("keeps when a note was typed on a device whose clock is ahead, changed twice at once", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const minute = 60_000;
+    const noon = t.clock.now;
+    await sync(laptop, { cells: [cell("Dentist", noon)], now: noon });
+    // The phone's clock is an hour ahead. Without a connection it changes the note twice in one
+    // millisecond at 12:10, so its stamp is a millisecond after its last key.
+    const ahead = 60 * minute;
+    const typed = noon + 10 * minute + ahead;
+    t.clock.now = noon + 20 * minute;
+    await sync(laptop, { cells: [cell("Dentist cancelled", t.clock.now)], now: t.clock.now });
+    t.clock.now = noon + 40 * minute;
+    await sync(phone, {
+      cells: [{ ...cell("Dentist at 9", typed + 1), typed }],
+      now: typed + 30 * minute,
+    });
+
+    expect(await env.DB.prepare(`SELECT value FROM cells`).first("value")).toBe(
+      "Dentist cancelled",
+    );
+    const { results } = await env.DB.prepare(`SELECT value, at FROM history ORDER BY at`).all();
+    expect(results).toEqual([
+      { value: "Dentist", at: noon },
+      { value: "Dentist at 9", at: noon + 10 * minute + 1 },
+      { value: "Dentist cancelled", at: noon + 20 * minute },
+    ]);
+  });
+
+  it("keeps a note typed over another while the clock was behind, set right before it is sent", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const minute = 60_000;
+    const noon = t.clock.now;
+    await sync(laptop, { cells: [cell("Dentist at 9", noon)], now: noon });
+    // The phone's clock is 5 minutes behind when it changes the note at 12:01. Then the clock is
+    // set, to a little ahead, before the note goes out.
+    const changed = { ...cell("Dentist at 10", noon + 1), typed: noon + minute - 5 * minute };
+    t.clock.now = noon + 2 * minute;
+    await sync(phone, { cells: [changed], now: t.clock.now + 40 });
+
+    expect(await env.DB.prepare(`SELECT value, at FROM cells`).first()).toEqual({
+      value: "Dentist at 10",
+      at: noon + 1,
+    });
+  });
+
   it("hands out many changes in parts", async () => {
     const t = testApp();
     const { laptop, phone, sync } = await twoDevices(t);

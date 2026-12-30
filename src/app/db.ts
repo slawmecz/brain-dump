@@ -136,20 +136,23 @@ export function putEdits(db: IDBDatabase, edits: Edit[]): Promise<void> {
 }
 
 /**
- * Marks edits as on the server, each only while the disk holds the text that was sent: another
- * tab of the app may have typed on in it since, and that text has yet to go out.
+ * Marks edits as on the server, unless the disk holds a later text of one: another tab of the
+ * app typed on in it since, and that text has yet to go out. Gives back those edits, as the
+ * disk holds them. An earlier text there is one the disk failed to save over.
  */
-export function markSent(db: IDBDatabase, edits: Edit[]): Promise<void> {
+export function markSent(db: IDBDatabase, edits: Edit[]): Promise<Edit[]> {
   const tx = db.transaction("edits", "readwrite", { durability: "strict" });
   const store = tx.objectStore("edits");
+  const typedOn: Edit[] = [];
   for (const edit of edits) {
     const read = store.get(edit.n);
     read.onsuccess = () => {
       const kept = read.result as Edit | undefined;
-      if (!kept || (kept.at === edit.at && kept.value === edit.value)) store.put({ ...edit });
+      if (!kept || kept.at <= edit.at) store.put({ ...edit });
+      else if (kept.sent === 0) typedOn.push(kept);
     };
   }
-  return finished(tx);
+  return finished(tx).then(() => typedOn);
 }
 
 /**

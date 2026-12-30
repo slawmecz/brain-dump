@@ -440,6 +440,89 @@ describe("local store", () => {
     expect(unsent(await Store.open(name, jan))).toEqual(["Dentist at 9"]);
   });
 
+  it("shows and sends what another tab typed on, once its own older copy is on the server", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist", 1000);
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    // The second tab's sync, with the text it loaded: the server answers with that text.
+    await two.confirm(two.unsentCells());
+    await two.receive(
+      [{ page: "log", row: "2027-01-05", col: "note", value: "Dentist", at: 1000 }],
+      1,
+    );
+
+    expect(two.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect(unsent(two)).toEqual(["Dentist at 9"]);
+    expect((await Store.open(name, jan)).sheet.get("log", "2027-01-05", "note")).toBe(
+      "Dentist at 9",
+    );
+  });
+
+  it("keeps a text typed later in this tab on the screen over one another tab typed on", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist", 1000);
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    two.set("log", "2027-01-05", "note", "Cancelled", 5000);
+    await two.everything();
+
+    await two.confirm(two.unsentCells());
+
+    expect(two.sheet.get("log", "2027-01-05", "note")).toBe("Cancelled");
+    // It still goes out: the server keeps the later one.
+    expect(unsent(two)).toEqual(["Dentist at 9"]);
+  });
+
+  it("keeps its own last text when the disk failed to save it and the server has it", async () => {
+    const name = fresh();
+    const store = await Store.open(name, jan);
+    store.set("notes", "a1", "text", "Kup", 1000);
+    await store.everything();
+    // The disk refuses one save, then works again.
+    const db = (store as unknown as { db: IDBDatabase }).db;
+    const open = db.transaction.bind(db);
+    db.transaction = ((names, mode, options) => {
+      if (mode !== "readwrite") return open(names, mode, options);
+      db.transaction = open;
+      throw new DOMException("The disk is full", "QuotaExceededError");
+    }) as IDBDatabase["transaction"];
+    store.set("notes", "a1", "text", "Kup mleko", 2000);
+    expect(store.notSaved).toBe(true);
+
+    await store.confirm(store.unsentCells());
+    await store.receive(
+      [{ page: "notes", row: "a1", col: "text", value: "Kup mleko", at: 2000 }],
+      1,
+    );
+
+    expect(store.sheet.get("notes", "a1", "text")).toBe("Kup mleko");
+    expect(unsent(store)).toEqual([]);
+    const again = await Store.open(name, jan);
+    expect(again.sheet.get("notes", "a1", "text")).toBe("Kup mleko");
+    expect(unsent(again)).toEqual([]);
+  });
+
+  it("opens with the text that waits, where a tab that knew nothing of it stored an older one", async () => {
+    const name = fresh();
+    const two = await Store.open(name, jan);
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    await two.receive(
+      [{ page: "log", row: "2027-01-05", col: "note", value: "Dentist", at: 1000 }],
+      1,
+    );
+
+    const again = await Store.open(name, jan);
+    expect(again.sheet.get("log", "2027-01-05", "note")).toBe("Dentist at 9");
+    expect(unsent(again)).toEqual(["Dentist at 9"]);
+  });
+
   it("keeps the notes of one account when someone else signs in on the same device", async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal("localStorage", {

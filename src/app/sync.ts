@@ -151,8 +151,8 @@ export class Syncer {
       cursor: this.store.cursor,
       layoutVersion: this.store.layoutVersion,
       now: Date.now(),
-      cells: cells.map(({ page, row, col, value, at, resent }) =>
-        resent ? { page, row, col, value, at, resent: true } : { page, row, col, value, at },
+      cells: cells.map(({ page, row, col, value, at, typed, resent }) =>
+        resent ? { page, row, col, value, at, resent: true } : { page, row, col, value, at, typed },
       ),
     };
   }

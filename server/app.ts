@@ -62,9 +62,24 @@ const Cell = v.object({
   col: v.string(),
   value: v.string(),
   at: v.number(),
+  /** When its last key was pressed, by the device's clock: before `at` if that was moved. */
+  typed: v.optional(v.number()),
   /** Sent again after a restore: `at` is this server's own time, not the device's. */
   resent: v.optional(v.literal(true)),
 });
+
+/**
+ * When a cell was typed, by this server's clock. A device whose clock is behind stamps an edit a
+ * millisecond after the value it replaces, which is the server's time already; but it may have
+ * been typed much later than that, so the time of its last key is corrected instead. A stamp at
+ * most a second past the last key is mostly a cell changed twice in one millisecond, the
+ * device's own time: on a clock that is ahead, that is corrected as before.
+ */
+function typedAt({ at, typed }: { at: number; typed?: number }, skew: number): number {
+  if (typed === undefined || typed >= at) return at + skew;
+  const key = Math.max(at, typed + skew);
+  return at - typed <= 1000 ? Math.min(at + skew, key) : key;
+}
 
 /**
  * Why a cell can't be saved, or null. Cells are checked one by one, so one bad cell (a pasted
@@ -371,12 +386,15 @@ export function createApp(deps: Deps) {
     const skew = body.now === undefined ? 0 : time - body.now;
     const cells: v.InferOutput<typeof Cell>[] = [];
     const refused = [];
-    for (const { resent, ...cell } of body.cells) {
+    for (const { resent, typed, ...cell } of body.cells) {
       const reason = problem(cell);
       if (reason)
         refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
       else {
-        const at = Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time));
+        const at = Math.max(
+          0,
+          Math.min(resent ? cell.at : typedAt({ ...cell, typed }, skew), time),
+        );
         cells.push({ ...cell, value: wellFormed(cell.value), at });
       }
     }

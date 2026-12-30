@@ -164,9 +164,16 @@ export class Store {
     if (!missing.length) return;
     for (const y of missing) this.years.add(y);
     const found = await Promise.all(missing.map((y) => cellsOfYear(this.db, y)));
-    for (const cell of found.flat()) {
+    // What this device typed last, while it waits: another tab, which knew nothing of it, may
+    // have stored an older value from the server over it. Its next sync settles which one won.
+    const waiting = new Map<string, Edit>();
+    for (const edit of this.outbox.values()) {
+      if (edit.at >= (waiting.get(edit.k)?.at ?? -Infinity)) waiting.set(edit.k, edit);
+    }
+    for (const stored of found.flat()) {
       // Typed or received while the year was loading: newer than what was read from disk.
-      if (this.shown.has(cell.k)) continue;
+      if (this.shown.has(stored.k)) continue;
+      const cell = waiting.get(stored.k) ?? stored;
       this.sheet.set(cell.page, cell.row, cell.col, cell.value);
       this.shown.set(cell.k, cell.at);
     }
@@ -312,7 +319,18 @@ export class Store {
       this.notSaved = false;
       this.changed();
     }
-    if (confirmed.length) await markSent(this.db, confirmed);
+    if (!confirmed.length) return;
+    // Another tab typed on in one of them: this tab sends that text too, and shows it unless
+    // something typed later is on the screen.
+    for (const edit of await markSent(this.db, confirmed)) {
+      this.outbox.set(edit.n, edit);
+      const later = (this.shown.get(edit.k) ?? 0) > edit.at;
+      if (this.years.has(cellYear(edit.row, edit.col)) && !later) {
+        this.sheet.set(edit.page, edit.row, edit.col, edit.value);
+        this.shown.set(edit.k, edit.at);
+      }
+      this.changed();
+    }
   }
 
   /**
