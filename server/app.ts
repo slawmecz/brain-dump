@@ -44,6 +44,8 @@ type AppEnv = { Bindings: Bindings; Variables: { account: Account } };
 
 const DAY = 86_400_000;
 const SESSION_DAYS = 365;
+/** Devices signed in to one account at a time: far more than anyone has. */
+const MOST_SESSIONS = 20;
 const INVITE_DAYS = 14;
 
 const Login = v.object({
@@ -93,6 +95,8 @@ const Sync = v.object({
 const SaveLayout = v.object({
   base: v.pipe(v.number(), v.integer(), v.minValue(0)),
   layout: v.unknown(),
+  /** Chosen on the first screen, which replaces the whole notebook. */
+  fresh: v.optional(v.boolean()),
 });
 
 const RestoreLayout = v.object({
@@ -326,6 +330,13 @@ export function createApp(deps: Deps) {
       db
         .prepare(`INSERT INTO sessions (hash, user, expires) VALUES (?, ?, ?)`)
         .bind(await sha256(token), account.id, time + SESSION_DAYS * DAY),
+      // The devices signed in longest ago without use go first.
+      db
+        .prepare(
+          `DELETE FROM sessions WHERE user = ?1 AND hash NOT IN
+             (SELECT hash FROM sessions WHERE user = ?1 ORDER BY expires DESC LIMIT ?2)`,
+        )
+        .bind(account.id, MOST_SESSIONS),
     ]);
     setSession(c, token);
     return c.json({ user: publicUser(c.env, account) });
@@ -389,11 +400,11 @@ export function createApp(deps: Deps) {
     if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
     // Tables or projects are chosen when a notebook is made, and again only while it is empty.
     const current = await layoutVersion(c.env.DB, account.id, account.layout);
-    if (
-      current &&
-      hasDesk(current) !== hasDesk(checked.layout) &&
-      (await holdsNotes(c.env.DB, account.id))
-    ) {
+    const kind = !!current && hasDesk(current) !== hasDesk(checked.layout);
+    if ((kind || (current && body.fresh)) && (await holdsNotes(c.env.DB, account.id))) {
+      // Started again on a device that looked empty only because it hadn't synced yet: it
+      // syncs now and gets the notes.
+      if (body.fresh) return c.json({ version: account.layout }, 409);
       return c.json({ errors: ["a notebook that holds notes keeps tables or projects"] }, 400);
     }
     const over = await overLimit(c, account);
@@ -581,7 +592,12 @@ export function createApp(deps: Deps) {
   app.post("/clockify", signedIn, async (c) => {
     const body = await read(c, ClockifyKey);
     if (!body) return c.json({ error: "refused" }, 400);
-    const done = await connect(c.env.DB, c.get("account").id, body.key, clockify);
+    const account = c.get("account");
+    // Each key tried is a request to Clockify: counted as a change of the layout is.
+    if (!(await takeLayout(c.env.DB, account.id, now()))) {
+      return c.json({ error: "tries" }, 429);
+    }
+    const done = await connect(c.env.DB, account.id, body.key, clockify);
     return "name" in done ? c.json(done) : c.json({ error: done.problem }, 502);
   });
 

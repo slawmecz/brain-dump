@@ -155,7 +155,8 @@ describe("syncer", () => {
     await sync.run();
 
     expect(sync.state).toBe("ok");
-    expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
+    // After the refusal one request without notes, for what other devices wrote.
+    expect(sent.map(({ cells }) => cells.length)).toEqual([3, 0, 1, 2]);
     expect(store.unsentCells()).toEqual([]);
   });
 
@@ -168,6 +169,28 @@ describe("syncer", () => {
     await sync.run();
 
     expect(sync.state).toBe("full");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
+  });
+
+  it.each([
+    [507, "full"],
+    [429, "limit"],
+  ] as const)("at %i still gets what other devices wrote", async (status, state) => {
+    const store = await signedIn(`syncer-over-${status}`);
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    const phone = { page: "log", row: "2027-01-04", col: "note", value: "z telefonu", at: 500 };
+    const sent = server({
+      failures: [new Response(null, { status })],
+      replies: [{ cursor: 7, cells: [phone] }],
+    });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe(state);
+    expect(rows(sent)).toEqual([["2027-01-05"], []]);
+    expect(store.sheet.get("log", "2027-01-04", "note")).toBe("z telefonu");
+    expect(store.cursor).toBe(7);
     expect(unsentRows(store)).toEqual(["2027-01-05"]);
   });
 
@@ -262,10 +285,10 @@ describe("syncer", () => {
     const starter = starterCells(paperRows("pl"));
     const sync = syncer(store);
 
-    expect(await sync.saveLayout(layout, starter)).toBe(true);
+    expect(await sync.saveLayout(layout, starter, true)).toBe(true);
     await sync.run();
 
-    expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout } });
+    expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout, fresh: true } });
     expect(store.layout).toEqual(layout);
     expect(store.layoutVersion).toBe(1);
     const sent = requests.flatMap(({ body }) => body.cells ?? []);

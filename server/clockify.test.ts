@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { JournalField, Layout } from "../src/core/layout";
+import { DAILY_LAYOUTS } from "./allowance";
 import { CHECK_EVERY, clock, dayIn, minutesByDay } from "./clockify";
 import { signUp, testApp } from "./test-helpers";
 
@@ -241,6 +242,78 @@ describe("hours from Clockify", () => {
     t.clock.now += 1000;
     const reply = await sync();
     expect(hoursIn(reply.cells)).toEqual({ "thesis 2026-11-01": "7", "thesis 2027-01-05": "1:00" });
+  });
+
+  it("keeps hours typed by hand on days with nothing in Clockify", async () => {
+    const { t, fake, browser, user, sync } = await setup();
+    const typed = (row: string, value: string) => ({
+      page: "thesis",
+      row,
+      col: "hours",
+      value,
+      at: t.clock.now,
+    });
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [typed("2027-01-02", "6"), typed("2027-01-03", "7,5"), typed("2027-01-04", "8")],
+      now: t.clock.now,
+    });
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-04T08:00:00Z", end: "2027-01-04T09:00:00Z" },
+    ];
+    t.clock.now += 1000;
+    expect(hoursIn((await sync()).cells)).toEqual({
+      "thesis 2027-01-02": "6",
+      "thesis 2027-01-03": "7,5",
+      "thesis 2027-01-04": "1:00",
+    });
+    const kept = await env.DB.prepare(
+      `SELECT value FROM history WHERE page = 'thesis' AND row = '2027-01-04' ORDER BY at`,
+    ).all<{ value: string }>();
+    expect(kept.results.map((r) => r.value)).toEqual(["8", "1:00"]);
+  });
+
+  it("reads no hours into a column of text, even one called hours", async () => {
+    const layout = notebook({ thesis: "p1" });
+    const thesis = layout.pages[1];
+    if (thesis.kind === "project")
+      thesis.sections[0].fields = [{ id: "hours", label: "Hours", type: "text" }, text];
+    const { t, fake, browser, user, sync } = await setup(layout);
+    const note = "3 h on chapter two, 2 h on figures";
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [{ page: "thesis", row: "2027-01-04", col: "hours", value: note, at: t.clock.now }],
+      now: t.clock.now,
+    });
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-05T08:00:00Z", end: "2027-01-05T09:00:00Z" },
+    ];
+    t.clock.now += 1000;
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-04": note });
+    expect(fake.calls.filter((p) => p.includes("time-entries"))).toEqual([]);
+  });
+
+  it("asks Clockify about no more keys a day than the day's changes of the layout", async () => {
+    const { t, fake, browser, user } = await setup();
+    const day = new Date(t.clock.now).toISOString().slice(0, 10);
+    await env.DB.prepare(
+      `INSERT INTO saves (user, day, layouts) VALUES (?, ?, ?)
+       ON CONFLICT (user, day) DO UPDATE SET layouts = excluded.layouts`,
+    )
+      .bind(user.id, day, DAILY_LAYOUTS)
+      .run();
+    const res = await browser.call("/clockify", { key: KEY });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "tries" });
+    expect(fake.calls).toEqual([]);
   });
 
   it("keeps syncing when Clockify fails, and says what went wrong", async () => {

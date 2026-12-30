@@ -1,8 +1,31 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { moveAccount } from "../scripts/move";
+import { AFTER_PUT_BACK } from "../scripts/epoch";
+import { moveAccount, signOutAccount } from "../scripts/move";
 import { addInvite, Browser, count, DAY, signIn, signUp, SITE, testApp } from "./test-helpers";
 import { sha256 } from "./tokens";
+
+const addLink = (user: number, hash: string) =>
+  env.DB.prepare(
+    `INSERT INTO share_links (hash, user, page, label, made) VALUES (?, ?, 'thesis', 'Reader', 1)`,
+  )
+    .bind(hash, user)
+    .run();
+
+const revoked = (hash: string) =>
+  env.DB.prepare(`SELECT revoked FROM share_links WHERE hash = ?`).bind(hash).first("revoked");
+
+const connectClockify = (user: number) =>
+  env.DB.prepare(
+    `INSERT INTO clockify (user, key, workspace, person, zone, name)
+     VALUES (?, 'key', 'w1', 'u1', 'Europe/Warsaw', 'Clockify user')`,
+  )
+    .bind(user)
+    .run();
+
+const run = async (statements: string[]) => {
+  for (const statement of statements) await env.DB.prepare(statement).run();
+};
 
 describe("sign-in", () => {
   it("tells a signed-out browser which Google client to use", async () => {
@@ -203,18 +226,75 @@ describe("sign-in", () => {
     const sync = (device: Browser, cells: object[] = []) =>
       device.json("/sync", { app: 1, user: anna.user.id, cursor: 0, layoutVersion: 0, cells });
     await sync(anna.browser, [note]);
+    // Made with a session in the wrong hands, these would go on working after the move.
+    await addLink(anna.user.id, "annas-link");
+    await addLink(ben.user.id, "bens-link");
+    await connectClockify(anna.user.id);
+    await connectClockify(ben.user.id);
 
-    for (const statement of moveAccount(anna.user.id, "'anna.new@example.com'")) {
-      await env.DB.prepare(statement).run();
-    }
+    await run(moveAccount(anna.user.id, "'anna.new@example.com'"));
     expect((await anna.browser.call("/me")).status).toBe(401);
     expect((await phone.call("/me")).status).toBe(401);
     expect((await ben.browser.json("/me")).user.email).toBe("ben@example.com");
+    expect(await revoked("annas-link")).not.toBeNull();
+    expect(await revoked("bens-link")).toBeNull();
+    const clockify = await env.DB.prepare(`SELECT user FROM clockify`).all();
+    expect(clockify.results).toEqual([{ user: ben.user.id }]);
     const old = await new Browser(t).call("/login", { credential: "google:anna@example.com" });
     expect(old.status).toBe(403);
     const moved = await signIn(t, "anna.new@example.com");
     expect((await moved.json("/me")).user).toMatchObject({ id: anna.user.id });
     expect((await sync(moved)).cells).toMatchObject([{ value: "Dentysta" }]);
+  });
+
+  it("signs an account out on every device and switches off its share links", async () => {
+    const t = testApp();
+    const anna = await signUp(t);
+    const phone = await signIn(t);
+    const ben = await signUp(t, "ben@example.com");
+    await addLink(anna.user.id, "annas-link");
+    await addLink(ben.user.id, "bens-link");
+    await connectClockify(anna.user.id);
+
+    await run(signOutAccount(anna.user.id));
+    expect((await anna.browser.call("/me")).status).toBe(401);
+    expect((await phone.call("/me")).status).toBe(401);
+    expect((await ben.browser.call("/me")).status).toBe(200);
+    expect(await revoked("annas-link")).not.toBeNull();
+    expect(await revoked("bens-link")).toBeNull();
+    // Clockify stays: the owner, signed in again, can disconnect it.
+    expect(await count("clockify")).toBe(1);
+  });
+
+  it("signs everyone out and closes open invites after the database is put back", async () => {
+    const t = testApp();
+    const anna = await signUp(t);
+    await addInvite("open-invite", t.clock.now);
+    await connectClockify(anna.user.id);
+
+    await run(AFTER_PUT_BACK);
+    expect((await anna.browser.call("/me")).status).toBe(401);
+    expect(await count("sessions")).toBe(0);
+    expect(await count("clockify")).toBe(0);
+    const login = { credential: "google:ben@example.com", invite: "open-invite" };
+    expect((await new Browser(t).call("/login", login)).status).toBe(403);
+    // Signing in again works, and the account is the same.
+    expect((await (await signIn(t)).json("/me")).user).toMatchObject({ id: anna.user.id });
+  });
+
+  it("keeps the newest 20 sessions of an account", async () => {
+    const t = testApp();
+    const first = (await signUp(t)).browser;
+    const devices: Browser[] = [];
+    for (let i = 0; i < 24; i++) {
+      t.clock.now += 1000;
+      devices.push(await signIn(t));
+    }
+    expect(await count("sessions")).toBe(20);
+    expect((await first.call("/me")).status).toBe(401);
+    expect((await devices[3].call("/me")).status).toBe(401);
+    expect((await devices[4].call("/me")).status).toBe(200);
+    expect((await devices[23].call("/me")).status).toBe(200);
   });
 
   it("renews a session that is in use, about once a month", async () => {

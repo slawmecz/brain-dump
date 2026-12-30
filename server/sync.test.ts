@@ -324,6 +324,36 @@ describe("layout", () => {
     expect(await laptop.json("/layout", { base: 3, layout: bigger })).toMatchObject({ version: 4 });
   });
 
+  it("starts a notebook again from the first screen only while the account holds no notes", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const [research, sport] = builtInTemplates("en");
+    await laptop.json("/layout", { base: 0, layout: projectsLayout(research, "en"), fresh: true });
+    const second = projectsLayout(sport, "en");
+    expect(await laptop.json("/layout", { base: 1, layout: second, fresh: true })).toMatchObject({
+      version: 2,
+    });
+
+    // The phone writes a line; the laptop hasn't synced since, looks empty and starts again.
+    const line = {
+      page: second.pages[1].id,
+      row: "2027-01-05",
+      col: "text",
+      value: "Ran",
+      at: now,
+    };
+    await sync(phone, { layoutVersion: 2, cells: [line], now });
+    const third = projectsLayout(research, "en");
+    const refused = await laptop.call("/layout", { base: 2, layout: third, fresh: true });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ version: 2 });
+
+    // Changing the notebook as it is goes on as before.
+    const bigger = { ...second, fontSize: 24 };
+    expect(await laptop.json("/layout", { base: 2, layout: bigger })).toMatchObject({ version: 3 });
+  });
+
   it("reads numbers as they were typed after the language changes", async () => {
     const t = testApp();
     const { laptop, phone, user, sync } = await twoDevices(t);

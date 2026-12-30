@@ -335,7 +335,7 @@ export function Boxes({ page, fields, day, store, numbers, label, hints }: Boxes
     <>
       {fields.map((field) => (
         <span key={field.id} class={`box ${field.type}`}>
-          {page.clockify && field.id === HOURS ? (
+          {page.clockify && field.id === HOURS && field.type === "number" ? (
             <input
               class="cell number from-clockify"
               value={store.sheet.get(page.id, day, field.id)}

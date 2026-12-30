@@ -92,12 +92,15 @@ const iso = (time: number) => new Date(time).toISOString().replace(/\.\d{3}Z$/, 
 export const clock = (minutes: number) =>
   `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 
+/** Hours as `clock` writes them; anything else in the column was typed. */
+const CLOCK = /^\d+:\d{2}$/;
+
 /** Each shown project that takes its hours from Clockify, with the Clockify project. */
 export function linked(layout: Layout): { page: string; clockify: string }[] {
   return layout.pages.flatMap((page) => {
     if (page.kind !== "project" || page.hidden || !page.clockify) return [];
     const journal = page.sections.find((s) => s.kind === "journal" && !s.hidden);
-    return journal?.fields?.some((f) => f.id === HOURS)
+    return journal?.fields?.some((f) => f.id === HOURS && f.type === "number")
       ? [{ page: page.id, clockify: page.clockify }]
       : [];
   });
@@ -250,10 +253,11 @@ export async function readHours(
   for (const { page, clockify } of links) {
     for (let day = first; day <= today; day = after(day, 1)) {
       const worked = minutes.get(clockify)?.get(day) ?? 0;
+      const was = now.get(`${page}\u001f${day}`) ?? "";
+      // A day with nothing in Clockify loses only hours Clockify wrote: typed ones stay.
+      if (!worked && !CLOCK.test(was)) continue;
       const value = worked ? clock(worked) : "";
-      if ((now.get(`${page}\u001f${day}`) ?? "") !== value) {
-        cells.push({ page, row: day, col: HOURS, value, at: time });
-      }
+      if (was !== value) cells.push({ page, row: day, col: HOURS, value, at: time });
     }
   }
   if (cells.length) {

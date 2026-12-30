@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AFTER_PUT_BACK } from "../scripts/epoch";
 import type { JournalField, Layout, Section } from "../src/core/layout";
 import { DAILY_LOADS, LIVE_LINKS, type Link } from "./share";
-import { Browser, DAY, SITE, signUp, testApp, type TestApp } from "./test-helpers";
+import { Browser, DAY, signIn, SITE, signUp, testApp, type TestApp } from "./test-helpers";
 import { newToken, sha256 } from "./tokens";
 
 const hours: JournalField = {
@@ -318,7 +318,9 @@ describe("share links", () => {
     for (const statement of AFTER_PUT_BACK) await env.DB.prepare(statement).run();
     expect(await epoch()).not.toEqual(before);
     expect((await open(t, second.key)).status).toBe(404);
-    const [newer, older] = await listed(anna);
+    // Everyone signs in again after it.
+    expect((await anna.call("/share-links")).status).toBe(401);
+    const [newer, older] = await listed(await signIn(t));
     expect(older).toMatchObject({ id: first.link.id, revoked: t.clock.now });
     expect(newer.id).toBe(second.link.id);
     expect(newer.revoked).toBeGreaterThan(Date.UTC(2026, 0, 1));

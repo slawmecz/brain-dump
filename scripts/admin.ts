@@ -6,8 +6,9 @@
 //   npm run admin -- export <email> <file.zip>
 //       all notes of an account with their whole history, the same file the app saves
 //   npm run admin -- move <email> <new>      the account signs in with another Google address;
-//                                            its devices are signed out
-//   npm run admin -- signout <email>         ends the account's sessions on all devices
+//                                            signed out as below, and Clockify disconnected
+//   npm run admin -- signout <email>         ends the account's sessions on all devices and
+//                                            switches off its share links
 //   npm run admin -- backup <folder> [email ...]
 //       a new dated folder in <folder> with a copy of every account (the file the app saves)
 //       and the whole database as SQL, all read back and checked; meant to run on a schedule.
@@ -25,8 +26,9 @@
 //       twice adds nothing. Without --yes it only says what it would send.
 //   npm run admin -- epoch --yes
 //       after the database was put back to an earlier state (Time Travel or a backup's
-//       database.sql): every device sends all its notes again, so nothing typed since is lost,
-//       and every share link is switched off
+//       database.sql): every device sends all its notes again, so nothing typed since is lost;
+//       everyone signs in again, every share link and open invite is switched off, and Clockify
+//       keys are removed
 //   npm run admin -- budget [release --yes]
 //       what the assistant spent this month (UTC), all accounts together and each one, and
 //       what calls hold that have not ended. A call cut off by the platform holds its share
@@ -73,7 +75,7 @@ import {
   type Summary,
 } from "./backup.ts";
 import { AFTER_PUT_BACK } from "./epoch.ts";
-import { moveAccount } from "./move.ts";
+import { moveAccount, signOutAccount } from "./move.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -336,6 +338,19 @@ function checkSql(
  * and nothing may have gone down since the copy before. With `asked`, only those accounts are
  * copied, and the SQL file, which holds every account, is checked against and not kept.
  */
+/** What signing an account out ends, counted before it is done. */
+function openDoors(user: unknown) {
+  const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user}`).results;
+  const [{ links }] = sql(
+    `SELECT count(*) AS links FROM share_links WHERE user = ${user} AND revoked IS NULL`,
+  ).results;
+  const [clockify] = sql(`SELECT name FROM clockify WHERE user = ${user}`).results;
+  const ended =
+    `${n} session(s) ended and ${links} share link(s) switched off ` +
+    `(make new links for whoever should still read).`;
+  return { ended, clockify: clockify ? String(clockify.name) : "" };
+}
+
 function backup(root: string, asked: string[]): void {
   for (const address of asked) email(address); // stops at a mistyped address
   const only = asked.map((address) => address.toLowerCase());
@@ -614,18 +629,22 @@ async function run() {
     case "move": {
       const user = account(params[0]);
       const to = email(params[1]);
-      const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user.id}`).results;
+      const { ended, clockify } = openDoors(user.id);
       for (const statement of moveAccount(Number(user.id), to)) sql(statement);
       console.log(
-        `${user.email} now signs in as ${params[1]!.toLowerCase()}; ${n} session(s) ended.`,
+        `${user.email} now signs in as ${params[1]!.toLowerCase()}; ${ended}` +
+          (clockify ? " Clockify was disconnected: connect it again in the app." : ""),
       );
       break;
     }
     case "signout": {
       const user = account(params[0]);
-      const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user.id}`).results;
-      sql(`DELETE FROM sessions WHERE user = ${user.id}`);
-      console.log(`Ended ${n} session(s) of ${user.email}.`);
+      const { ended, clockify } = openDoors(user.id);
+      for (const statement of signOutAccount(Number(user.id))) sql(statement);
+      console.log(
+        `${user.email}: ${ended}` +
+          (clockify ? ` Clockify stays connected as ${clockify}; the app can disconnect it.` : ""),
+      );
       break;
     }
     case "backup":
@@ -775,16 +794,19 @@ async function run() {
       if (!sure) {
         console.log(
           "Only after the database was put back to an earlier state: every device then sends " +
-            "all its notes again, so nothing typed since is lost, and every share link is " +
-            "switched off. Add --yes to do it.",
+            "all its notes again, so nothing typed since is lost; everyone signs in again, " +
+            "every share link and open invite is switched off, and Clockify keys are removed. " +
+            "Add --yes to do it.",
         );
         process.exitCode = 1;
         break;
       }
       for (const statement of AFTER_PUT_BACK) sql(statement);
       console.log(
-        "Done. Each device sends all its notes again at its next sync. Every share link is " +
-          "off: whoever should still read a project gets a new one.",
+        "Done. Everyone signs in again, and then each device sends all its notes again. " +
+          "Every share link and open invite is off, and Clockify keys are removed: make new " +
+          "links and invites, and connect Clockify again. A move made since that state has to " +
+          "be made again.",
       );
       break;
     }

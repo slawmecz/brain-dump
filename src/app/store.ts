@@ -38,15 +38,6 @@ export interface CellValue {
 export const cellKey = (page: string, row: string, col: string) =>
   `${page}\u001f${row}\u001f${col}`;
 
-/** True when every character of `part` is in `whole`, in the same order. */
-function within(part: string, whole: string): boolean {
-  let i = 0;
-  for (let j = 0; j < whole.length && i < part.length; j++) {
-    if (whole[j] === part[i]) i++;
-  }
-  return i === part.length;
-}
-
 /** The characters of `old` that are gone from `now`: what lies between their common ends. */
 function takenOut(old: string, now: string): number {
   const most = Math.min(old.length, now.length);
@@ -198,12 +189,13 @@ export class Store {
   private record(cell: StoredCell): Edit {
     const edits = this.mine.get(cell.k) ?? [];
     const last = edits.at(-1);
-    const before = edits.at(-2);
     if (last && !last.sent && cell.at - last.at < VERSION_GAP) {
-      const kept = within(last.value, cell.value) || (!!before && within(last.value, before.value));
+      // Typed on: the new value is the last one with text put in at one place.
+      const kept = takenOut(last.value, cell.value) === 0 || !!last.cut;
       const fixed = kept ? 0 : takenOut(last.value, cell.value);
       const typo = cell.at - last.at < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
       if (kept || typo) {
+        if (takenOut(cell.value, last.value) > 0) delete last.cut;
         last.value = cell.value;
         last.at = cell.at;
         if (fixed) last.fixed = (last.fixed ?? 0) + fixed;
@@ -212,6 +204,7 @@ export class Store {
     }
     const { k, page, row, col, value, at } = cell;
     const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };
+    if (last && takenOut(value, last.value) === 0) edit.cut = true;
     this.mine.set(k, [...edits.slice(-1), edit]);
     this.hold(k);
     this.outbox.set(edit.n, edit);
@@ -302,6 +295,11 @@ export class Store {
    * stays: the server compares the two when it gets it and sends back the one that won.
    */
   async receive(cells: CellValue[], cursor: number): Promise<void> {
+    // A year later than this tab's (it was left open over New Year, or a date ahead) is loaded
+    // first, so what comes in shows and is never typed over unseen. Older years wait on disk.
+    const newest = Math.max(...[...this.years].map(Number));
+    const ahead = new Set(cells.map((c) => cellYear(c.row, c.col)).filter((y) => +y > newest));
+    if (ahead.size) await this.loadYears([...ahead]);
     const stored: StoredCell[] = [];
     const waiting = new Set([...this.outbox.values()].map((edit) => edit.k));
     for (const c of cells) {

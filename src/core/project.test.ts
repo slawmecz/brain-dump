@@ -107,4 +107,14 @@ describe("a project's notes", () => {
     expect(withLinks(unsafe)).toEqual([unsafe]);
     expect(withLinks("")).toEqual([]);
   });
+
+  it("cuts a note of 100,000 characters into parts at once, whatever it holds", () => {
+    for (const tail of [".".repeat(99_990) + "b", ").".repeat(49_995)]) {
+      const start = performance.now();
+      const parts = withLinks(`https://a${tail}`);
+      expect(performance.now() - start).toBeLessThan(200);
+      expect(parts[0]).toEqual({ href: "https://a" });
+      expect(parts.slice(1).join("")).toBe(tail);
+    }
+  });
 });

@@ -179,4 +179,13 @@ describe("a summary of training", () => {
     expect(recordsOf(made("pl", "research"))).toBeUndefined();
     expect(recordsOf(made("pl", "blank"))).toBeUndefined();
   });
+
+  it("reads an entry's title of 100,000 characters at once", () => {
+    const sheet = new Sheet();
+    const title = `a${" ".repeat(99_990)}b`;
+    sheet.set("sport", `rekordy/${newRowId(Date.UTC(2026, 11, 20))}`, "title", title);
+    const start = performance.now();
+    expect(newestRecords(sheet, "sport", "rekordy")).toHaveLength(1);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
 });

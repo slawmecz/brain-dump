@@ -130,10 +130,11 @@ const pl = {
   clockifyConnect: "Połącz",
   clockifyConnected: (name: string) => `Połączono z Clockify: ${name}.`,
   clockifyHowTo:
-    "W „Zmień układ” wybierz przy projekcie, z którego projektu w Clockify brać godziny. Pojawiają się w ciągu kilku minut.",
+    "W „Zmień układ” wybierz przy projekcie, z którego projektu w Clockify brać godziny. Pojawiają się w ciągu kilku minut, także za ostatnie pięć tygodni: w dniu z godzinami w Clockify zastępują godziny wpisane ręcznie, które zostają w Historii.",
   clockifyChecked: (time: string) => `Ostatnio sprawdzono: ${time}.`,
   clockifyProblem: {
     refused: "Clockify nie przyjął tego klucza. Sprawdź, czy został skopiowany w całości.",
+    tries: "Na dziś to już za dużo prób. Spróbuj jutro.",
     busy: "Clockify prosi o przerwę (darmowe konto: 30 zapytań na godzinę). Następna próba za kilka minut.",
     failed: "Clockify nie odpowiedział. Następna próba za kilka minut.",
     full: "Notatnik doszedł do dzisiejszego limitu zapisów, więc godziny dopiszą się jutro.",
@@ -419,10 +420,11 @@ const en: typeof pl = {
   clockifyConnect: "Connect",
   clockifyConnected: (name: string) => `Connected to Clockify: ${name}.`,
   clockifyHowTo:
-    "In “Edit structure”, choose for a project which Clockify project its hours come from. They appear within a few minutes.",
+    "In “Edit structure”, choose for a project which Clockify project its hours come from. They appear within a few minutes, for the last five weeks too: on a day with hours in Clockify they take the place of hours typed by hand, which stay in the History.",
   clockifyChecked: (time: string) => `Last checked: ${time}.`,
   clockifyProblem: {
     refused: "Clockify did not accept this key. Check that all of it was copied.",
+    tries: "Too many tries for today. Try again tomorrow.",
     busy: "Clockify asks for a pause (free plan: 30 requests an hour). The next try is in a few minutes.",
     failed: "Clockify did not answer. The next try is in a few minutes.",
     full: "The notebook reached today's limit of saves, so the hours come tomorrow.",

@@ -32,6 +32,11 @@ export interface Edit {
   /** Characters of typos fixed while typing that are in no edit (see SMALL_FIX in store.ts). */
   fixed?: number;
   /**
+   * Made by taking text out of the edit before it, and changed since only by taking more out,
+   * so all its text is in that edit.
+   */
+  cut?: true;
+  /**
    * A value sent again after the server was restored from a backup. Its time came from the
    * server, so the server must not correct it for this device's clock.
    */

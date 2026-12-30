@@ -174,20 +174,23 @@ export class Syncer {
     let restarted = false;
     // Refused cells stay unsent on this device and are left out until the next round.
     const refused = new Set<string>();
+    // Over the account's limits this device's notes wait, but what others wrote still comes in.
+    let over: "full" | "limit" | null = null;
     try {
       for (;;) {
         const waiting = this.store.unsentCells();
-        const unsent = waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k));
+        const unsent = over ? [] : waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k));
         const sent = nextBatch(unsent, this.batch, this.chars);
         const res = await post("/api/sync", this.body(sent));
         // 409: the browser is signed in to another account than the one these notes belong to.
         if (res.status === 401 || res.status === 409) return "signedOut";
         if (res.status === 426) return "update";
-        if (res.status === 507) return "full";
-        if (res.status === 429) {
+        if (res.status === 507 || res.status === 429) {
           // Less at a time, so what still fits in today's allowance goes out.
-          this.shrink();
-          return "limit";
+          if (res.status === 429) this.shrink();
+          if (over || !sent.length) return res.status === 507 ? "full" : "limit";
+          over = res.status === 507 ? "full" : "limit";
+          continue;
         }
         if (res.status === 413 || res.status >= 500) this.shrink();
         if (!res.ok) return "failed";
@@ -208,6 +211,7 @@ export class Syncer {
         if (reply.more || sent.length < unsent.length) continue;
         // The server has no layout either, or it would have sent it.
         if (!this.store.layout) return "choose";
+        if (over) return over;
         if (reply.layoutAhead && !triedLayout) {
           triedLayout = true;
           await this.resendLayout();
@@ -229,8 +233,10 @@ export class Syncer {
   async saveLayout(
     layout: Layout,
     rows: [string, string, string, string][] = [],
+    fresh = false,
   ): Promise<boolean> {
-    const res = await post("/api/layout", { base: this.store.layoutVersion, layout });
+    const base = this.store.layoutVersion;
+    const res = await post("/api/layout", fresh ? { base, layout, fresh } : { base, layout });
     if (res.status === 409) {
       void this.run();
       return false;

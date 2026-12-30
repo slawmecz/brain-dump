@@ -107,23 +107,31 @@ export interface Link {
   href: string;
 }
 
-const ADDRESS = /\bhttps?:\/\/[^\s<>"]+/gi;
+// At most 2,000 characters, so that a long note is cut into parts at once whatever it holds.
+const ADDRESS = /\bhttps?:\/\/[^\s<>"]{1,2000}/gi;
 
 /**
- * The text cut into plain parts and web addresses. A full stop, comma or bracket that ends a
- * sentence after an address is not part of it, but a bracket the address opened is.
+ * Where an address ends: a full stop, comma or bracket that ends a sentence after it is not
+ * part of it, but a bracket the address opened is.
  */
+function addressEnd(address: string): number {
+  let unopened = 0;
+  for (const c of address) unopened += c === ")" ? 1 : c === "(" ? -1 : 0;
+  let end = address.length;
+  for (; end > 0; end--) {
+    const c = address[end - 1];
+    if (c === ")" && unopened > 0) unopened--;
+    else if (!".,;:!?'\"".includes(c)) break;
+  }
+  return end;
+}
+
+/** The text cut into plain parts and web addresses. */
 export function withLinks(text: string): (string | Link)[] {
   const parts: (string | Link)[] = [];
   let last = 0;
   for (const match of text.matchAll(ADDRESS)) {
-    let href = match[0];
-    for (;;) {
-      const trimmed = href.replace(/[.,;:!?'"]+$/, "");
-      const unopened = (trimmed.match(/\)/g)?.length ?? 0) > (trimmed.match(/\(/g)?.length ?? 0);
-      href = unopened && trimmed.endsWith(")") ? trimmed.slice(0, -1) : trimmed;
-      if (href === trimmed) break;
-    }
+    const href = match[0].slice(0, addressEnd(match[0]));
     if (match.index > last) parts.push(text.slice(last, match.index));
     parts.push({ href });
     last = match.index + href.length;

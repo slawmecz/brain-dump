@@ -165,7 +165,7 @@ function Notebook({ store }: { store: Store }) {
         setLang={setChooseLang}
         again={again}
         onChoose={async (chosen, rows) => {
-          await syncer.saveLayout(chosen, rows);
+          await syncer.saveLayout(chosen, rows, true);
           setAgain(false);
         }}
         onBack={() => setAgain(false)}

@@ -68,6 +68,13 @@ export function recordsOf(page: PageOf<"project">): Section | undefined {
   return page.sections.find((s) => s.kind === "notes" && !s.hidden && RECORDS.has(s.id));
 }
 
+/** The text without the spaces, colons and dashes it ends with ("Martwy ciąg: " is Martwy ciąg). */
+function trimEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && /[\s:–-]/.test(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 /**
  * The newest entry of each exercise in a section of records, newest first. The exercise is
  * the title before its first digit, so "Wyciskanie 80 kg" is Wyciskanie.
@@ -75,11 +82,7 @@ export function recordsOf(page: PageOf<"project">): Section | undefined {
 export function newestRecords(sheet: Sheet, page: string, section: string) {
   const seen = new Map<string, { title: string; at: number }>();
   for (const { title, at } of entriesOf(sheet, page, section)) {
-    const name = title
-      .split(/\d/)[0]
-      .replace(/[\s:–-]+$/, "")
-      .trim()
-      .toLowerCase();
+    const name = trimEnd(title.split(/\d/)[0]).trim().toLowerCase();
     const exercise = name || title.trim().toLowerCase();
     if (exercise && !seen.has(exercise)) seen.set(exercise, { title: title.trim(), at });
   }

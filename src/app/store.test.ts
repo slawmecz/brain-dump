@@ -93,6 +93,25 @@ describe("local store", () => {
     expect(store.sheet.get("log", "2019-03-01", "hours")).toBe("1");
   });
 
+  it("shows what comes in for a year that began after it was opened", async () => {
+    // Opened on 30 December and still open in January.
+    const store = await Store.open(fresh(), new Date(2026, 11, 30));
+    const jan2 = Date.UTC(2027, 0, 2, 9);
+    await store.receive(
+      [
+        { page: "thesis", row: "2027-01-02", col: "text", value: "z telefonu", at: jan2 },
+        { page: "log", row: "2019-03-01", col: "hours", value: "1", at: 1 },
+      ],
+      1,
+    );
+    expect(store.sheet.get("thesis", "2027-01-02", "text")).toBe("z telefonu");
+    expect(store.sheet.get("log", "2019-03-01", "hours")).toBe("");
+
+    // Typed over with the clock behind, it is still replaced knowingly: stamped after it.
+    store.set("thesis", "2027-01-02", "text", "z laptopa", jan2 - 60_000);
+    expect(store.unsentCells().map((c) => c.at)).toEqual([jan2 + 1]);
+  });
+
   it("remembers the layout, the user and the sync position", async () => {
     const name = fresh();
     const store = await Store.open(name, jan);
@@ -153,6 +172,27 @@ describe("local store", () => {
     const at = retype(store, "", "Dentysta o 9", 1000);
     retype(store, "Dentysta o 9", "Dentysta o 10", at);
     expect(unsent(store)).toEqual(["Dentysta o 10"]);
+  });
+
+  it("keeps a short note typed in place of a long one that holds its letters", async () => {
+    const store = await Store.open(fresh(), jan);
+    const long = "Ogród: dwa worki ziemi, łopata, nawóz, ekipa w sobotę";
+    const typeOver = (text: string, at: number) => {
+      for (let i = 1; i <= text.length; i++)
+        store.set("notes", "a1", "text", text.slice(0, i), at++);
+    };
+    store.set("notes", "a1", "text", long, 1000);
+    await store.confirm(store.unsentCells());
+
+    // All of it replaced, and five minutes later replaced again, with no connection.
+    typeOver("Odwołane", 2000);
+    typeOver("Inny plan", 302_000);
+    expect(unsent(store)).toEqual(["Odwołane", "Inny plan"]);
+
+    // A long text pasted over a short note that is not sent yet.
+    typeOver("Odwołane", 602_000);
+    store.set("notes", "a1", "text", long, 902_000);
+    expect(unsent(store)).toEqual(["Odwołane", "Inny plan", "Odwołane", long]);
   });
 
   it("keeps the text from before a change made after a pause", async () => {
