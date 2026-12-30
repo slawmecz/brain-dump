@@ -9,7 +9,6 @@ import {
   projectsLayout,
   starterCells,
 } from "../core/starters";
-import "./modern.css";
 
 type Rows = [string, string, string, string][];
 

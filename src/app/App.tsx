@@ -1,12 +1,21 @@
-import { useEffect, useErrorBoundary, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import {
+  useEffect,
+  useErrorBoundary,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
-import type { Page } from "../core/layout";
+import { hasDesk, type Page } from "../core/layout";
 import { momentText } from "../core/place";
 import { Assistant, type ChatLine } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
+import { setLook } from "./look";
 import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
 import { Button } from "./ui";
@@ -19,6 +28,10 @@ import type { ViewProps } from "./views/props";
 
 /** `store` is null on a device where nobody has signed in yet. */
 export function App({ store }: { store: Store | null }) {
+  // boot.js may have painted the page for the notebook shown last.
+  useLayoutEffect(() => {
+    if (!store) setLook(false);
+  }, [store]);
   if (store) return <Notebook store={store} />;
   const lang = browserLang();
   return <SignIn store={null} t={STRINGS[lang]} lang={lang} onDone={() => null} />;
@@ -40,11 +53,26 @@ function Notebook({ store }: { store: Store }) {
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
   const t = STRINGS[lang];
-  const page = layout?.pages.find((p) => p.id === hash) ?? layout?.pages[0];
+  const page =
+    layout?.pages.find((p) => p.id === hash && !(p.kind === "project" && p.hidden)) ??
+    layout?.pages[0];
   const choosing = again || (!layout && syncState === "choose");
-  const { Choose, failed: chooserFailed } = useChooser(choosing);
+  // A notebook of projects: its look and its screens come with the modern code.
+  const modern = !!store.user && !signingIn && !!layout && hasDesk(layout);
+  const screens = useModern(choosing || modern);
+  const Modern = modern ? screens.loaded : null;
+
+  const toggle = (name: "assistant" | "history") => setPanel(panel === name ? null : name);
+  const startAgain = () => {
+    setChooseLang(lang);
+    setAgain(true);
+    setPanel(null);
+  };
 
   useEffect(() => store.subscribe(() => redraw((n) => n + 1)), [store]);
+
+  // Before the page is drawn, so it never shows in the other look.
+  useLayoutEffect(() => setLook(modern), [modern]);
 
   useEffect(() => {
     if (!store.user) return;
@@ -96,8 +124,12 @@ function Notebook({ store }: { store: Store }) {
     return <SignIn store={store} t={t} lang={lang} onDone={() => setSigningIn(false)} />;
   }
 
-  if (choosing) {
-    if (!Choose) return <p class="loading">{chooserFailed ? t.chooseNotLoaded : t.loading}</p>;
+  if ((choosing || modern) && !screens.loaded) {
+    return <p class="loading">{screens.failed ? t.notLoaded : t.loading}</p>;
+  }
+
+  if (choosing && screens.loaded) {
+    const { Choose } = screens.loaded;
     return (
       <Choose
         lang={chooseLang}
@@ -114,7 +146,27 @@ function Notebook({ store }: { store: Store }) {
 
   return (
     <>
-      {layout && (
+      {layout && Modern && (
+        <Modern.Rail
+          pages={layout.pages.filter((p) => !(p.kind === "project" && p.hidden))}
+          current={page}
+          t={t}
+          menu={async () => [
+            { label: t.history, pressed: panel === "history", onClick: () => toggle("history") },
+            ...(store.user?.ai
+              ? [
+                  {
+                    label: t.assistant,
+                    pressed: panel === "assistant",
+                    onClick: () => toggle("assistant"),
+                  },
+                ]
+              : []),
+            ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
+          ]}
+        />
+      )}
+      {layout && !Modern && (
         <nav class="tabs">
           {layout.pages.map((p) => (
             <a
@@ -158,9 +210,14 @@ function Notebook({ store }: { store: Store }) {
         {!layout ? (
           <p class="loading">{t.loading}</p>
         ) : (
-          page && (
+          page &&
+          (Modern ? (
+            <Safe key={page.id} page={page} t={t}>
+              <Modern.ModernPage page={page} />
+            </Safe>
+          ) : (
             <SafePage key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
-          )
+          ))
         )}
         {panel === "assistant" && (
           <Assistant
@@ -179,11 +236,7 @@ function Notebook({ store }: { store: Store }) {
             lang={lang}
             sync={() => syncer.run()}
             onClose={() => setPanel(null)}
-            onStartAgain={() => {
-              setChooseLang(lang);
-              setAgain(true);
-              setPanel(null);
-            }}
+            onStartAgain={startAgain}
           />
         )}
       </div>
@@ -226,26 +279,32 @@ function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
   );
 }
 
-/** The first screen's code and styles, fetched only for a notebook that needs them. */
-function useChooser(needed: boolean) {
-  const [chooser, setChooser] = useState<typeof import("../modern/Choose") | null>(null);
+/** The modern look's code and styles, fetched only for a notebook that needs them. */
+function useModern(needed: boolean) {
+  const [loaded, setLoaded] = useState<typeof import("../modern") | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (needed && !chooser) {
-      void import("../modern/Choose").then(setChooser, () => setFailed(true));
-    }
+    if (needed && !loaded) void import("../modern").then(setLoaded, () => setFailed(true));
   }, [needed]);
-  return { Choose: chooser?.Choose ?? null, failed };
+  return { loaded, failed };
 }
 
 /** A tab that cannot be drawn (a formula that fails, say) says so; History still works. */
-function SafePage(props: ViewProps<Page>) {
+function Safe({ page, t, children }: { page: Page; t: Strings; children: ComponentChildren }) {
   const [error, retry] = useErrorBoundary();
   // A layout put back from History may draw again.
   useEffect(() => {
     if (error) retry();
-  }, [props.page]);
-  return error ? <p class="broken">{props.t.brokenTab}</p> : <PageView {...props} />;
+  }, [page]);
+  return error ? <p class="broken">{t.brokenTab}</p> : <>{children}</>;
+}
+
+function SafePage(props: ViewProps<Page>) {
+  return (
+    <Safe page={props.page} t={props.t}>
+      <PageView {...props} />
+    </Safe>
+  );
 }
 
 function PageView({ page, ...rest }: ViewProps<Page>) {

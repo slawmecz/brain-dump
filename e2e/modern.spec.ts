@@ -1,0 +1,126 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import { openApp, readPage, saveScreen, settled, tabLink, type ShownText } from "./helpers.ts";
+
+const smallestFont = 16;
+/** WCAG's least contrast for text of an ordinary size. */
+const leastContrast = 4.5;
+
+/** A notebook of projects of this test alone, made the way a new account makes it. */
+async function projectsNotebook(page: Page, baseURL: string) {
+  await page.context().addCookies([{ name: "demo", value: `new-${randomUUID()}`, url: baseURL }]);
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Badania/ }).click();
+  await expect(tabLink(page, "Biurko")).toHaveAttribute("aria-current", "page");
+  await settled(page);
+}
+
+const menuButton = (page: Page) => page.getByRole("button", { name: "Więcej", exact: true });
+
+const luminance = (color: string) => {
+  const [r, g, b] = /^rgba?\((\d+), (\d+), (\d+)/
+    .exec(color)!
+    .slice(1, 4)
+    .map((c) => Number(c) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const contrast = (text: ShownText) => {
+  const [light, dark] = [luminance(text.color), luminance(text.background)].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+};
+
+/** Text that is too small, too faint or wider than the window, as a list to read in a failure. */
+async function problems(page: Page) {
+  const { texts, pageWidth, viewWidth } = await readPage(page);
+  const found = texts.flatMap((text) => {
+    const says: string[] = [];
+    if (text.fontSize < smallestFont) says.push(`${text.fontSize}px`);
+    const ratio = contrast(text);
+    if (text.opacity < 1 || ratio < leastContrast) {
+      says.push(
+        `${text.color} on ${text.background} (${ratio.toFixed(2)}:1, opacity ${text.opacity})`,
+      );
+    }
+    return says.length ? [`${text.element}: ${says.join(", ")}`] : [];
+  });
+  if (pageWidth > viewWidth + 1) found.push(`the page is ${pageWidth}px wide in ${viewWidth}px`);
+  return found;
+}
+
+test("the desk and a project read well and fit the screen", async ({ page, baseURL }) => {
+  await projectsNotebook(page, baseURL!);
+  expect.soft(await problems(page), "the desk").toEqual([]);
+  await saveScreen(page, "modern-desk");
+
+  await tabLink(page, "Badania").click();
+  await expect(page.getByRole("heading", { name: "Badania", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+    "Dziennik",
+    "Wyniki",
+    "Literatura",
+    "Zrozumienie",
+    "Pomysły",
+  ]);
+  await settled(page);
+  expect.soft(await problems(page), "the project").toEqual([]);
+  await saveScreen(page, "modern-project");
+
+  await menuButton(page).click();
+  await settled(page);
+  expect.soft(await problems(page), "the menu").toEqual([]);
+  await saveScreen(page, "modern-menu");
+
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Historia" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Zacznij od nowa" })).toBeVisible();
+  await settled(page);
+  expect.soft(await problems(page), "History").toEqual([]);
+  await saveScreen(page, "modern-history");
+});
+
+test("the menu holds History, the assistant and, while nothing is written, Start again", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await menuButton(page).click();
+  const items = page.getByRole("navigation").getByRole("listitem");
+  await expect(items).toHaveText(["Historia", "Asystent", "Zacznij od nowa"]);
+  await page.keyboard.press("Escape");
+  await expect(items).toHaveCount(0);
+
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "Asystent", exact: true }).click();
+  const assistant = page.getByRole("complementary", { name: "Asystent" });
+  await expect(assistant).toBeVisible();
+  await expect(items).toHaveCount(0);
+  // On a phone the panel covers the whole screen, the menu too.
+  await assistant.getByRole("button", { name: "Zamknij" }).click();
+
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "Zacznij od nowa" }).click();
+  await expect(page.getByRole("heading", { name: "Od czego chcesz zacząć?" })).toBeVisible();
+  await page.getByRole("button", { name: "Wróć", exact: true }).click();
+  await expect(tabLink(page, "Biurko")).toHaveAttribute("aria-current", "page");
+});
+
+test("a notebook of projects is dark before the app has loaded", async ({ page, baseURL }) => {
+  await projectsNotebook(page, baseURL!);
+  await page.route(/\/src\/main\.tsx/, (route) => route.abort());
+  await page.reload();
+  const html = page.locator("html");
+  await expect(html).toHaveClass("modern");
+  await expect(html).toHaveCSS("background-color", "rgb(15, 18, 21)");
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
+test("a notebook of tables loads none of the modern code", async ({ page }) => {
+  const requested: string[] = [];
+  page.on("request", (request) => requested.push(new URL(request.url()).pathname));
+  await openApp(page);
+  await expect(page.locator("html")).not.toHaveClass("modern");
+  expect(requested.filter((path) => path.startsWith("/src/modern/"))).toEqual([]);
+  expect(requested).toContain("/src/app/App.tsx");
+});

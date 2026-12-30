@@ -34,7 +34,7 @@ const edits: Project[] = screens
   .filter((screen) => screen.name === "1366x768" || screen.name === "390x844")
   .map((screen) => ({
     name: `${screen.name} edits`,
-    testIgnore: ["screens.spec.ts", "speed.spec.ts"],
+    testIgnore: ["screens.spec.ts", "modern.spec.ts", "speed.spec.ts"],
     dependencies: screens.map((s) => s.name),
     use: device(screen),
   }));
@@ -61,7 +61,7 @@ export default defineConfig({
   projects: [
     ...screens.map((screen) => ({
       name: screen.name,
-      testMatch: "screens.spec.ts",
+      testMatch: ["screens.spec.ts", "modern.spec.ts"],
       use: device(screen),
     })),
     ...edits,

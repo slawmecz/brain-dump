@@ -1,7 +1,9 @@
 /* The modern look: dark, one centred column. Loaded only with the screens that use it, so the
    paper calendar's own styles stay as they are. Every text colour is at least 4.5:1 against
-   the backgrounds it is used on. */
+   the backgrounds it is used on. src/app/look.ts gives <html> the same background and text
+   colours (and public/boot.js, before the app has loaded). */
 
+html.modern,
 .choose {
   --bg: #0f1215;
   --surface: #171c20;
@@ -10,6 +12,183 @@
   --ink-2: #a8b3b8;
   --ink-3: #8b979d;
   --accent: #ffc247;
+}
+
+/* The parts a notebook of tables has too (status line, History, the assistant) in the same
+   colours: their lines, their yellow and the focus ring. */
+html.modern {
+  --line: var(--rule);
+  --today: #2e2713;
+  --focus: var(--accent);
+}
+
+html.modern button,
+.choose button {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+}
+
+html.modern button:hover,
+.choose button:hover {
+  border-color: var(--ink-3);
+}
+
+.choose button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+html.modern button:active,
+html.modern button[aria-pressed="true"],
+.choose button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+html.modern #app {
+  padding: 0;
+}
+
+html.modern .panel {
+  background: var(--surface);
+}
+
+html.modern .assistant textarea {
+  color: var(--ink);
+  background: var(--bg);
+}
+
+/* The tabs in one line, the current one underlined; the menu at the end. */
+.rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0 clamp(1rem, 4vw, 2.2rem);
+  border-bottom: 1px solid var(--rule);
+}
+
+.rail-tabs {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: clamp(1rem, 3vw, 1.6rem);
+  min-width: 0;
+}
+
+.rail-tabs a {
+  padding: 0.65rem 0 0.5rem;
+  border-bottom: 3px solid transparent;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.rail-tabs a:hover {
+  color: var(--ink);
+}
+
+.rail-tabs a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.rail .more {
+  position: relative;
+  padding: 0.45rem 0;
+}
+
+.rail .more > button {
+  padding: 0.05rem 0.7rem;
+  letter-spacing: 0.12em;
+}
+
+.rail .more ul {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 12rem;
+  margin: 0;
+  padding: 0.4rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 50%);
+}
+
+.rail .more li button {
+  width: 100%;
+  padding: 0.3rem 0.6rem;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.rail .more li button:hover {
+  border-color: transparent;
+  background: var(--rule);
+}
+
+.rail .more li button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--ink);
+}
+
+/* A page of a notebook of projects: a centred column that scrolls. */
+.modern-page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.modern-page .column {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 4vw, 2rem) 3rem;
+  font-size: max(16px, 0.9rem);
+  line-height: 1.45;
+}
+
+.modern-page h1 {
+  margin: 0;
+  font-size: 2em;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.modern-page .note {
+  margin: 0.4rem 0 0;
+  color: var(--ink-2);
+}
+
+.modern-page h2 {
+  margin: 1.6rem 0 0;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  font:
+    600 max(16px, 0.8rem) / 1.2 ui-monospace,
+    "Cascadia Mono",
+    Consolas,
+    "SF Mono",
+    Menlo,
+    monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* The first screen of a new notebook. */
+.choose {
   position: fixed;
   inset: 0;
   overflow: auto;
@@ -28,28 +207,6 @@
   font-size: 1.6rem;
   margin-top: 0;
   margin-bottom: 1rem;
-}
-
-.choose button {
-  color: inherit;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: 0.5rem;
-}
-
-.choose button:hover {
-  border-color: var(--ink-3);
-}
-
-.choose button:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.choose button[aria-pressed="true"] {
-  color: var(--bg);
-  background: var(--ink);
-  border-color: var(--ink);
 }
 
 .choose .choices {

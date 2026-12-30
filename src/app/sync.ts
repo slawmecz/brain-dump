@@ -34,6 +34,8 @@ interface SyncReply {
   layoutAhead?: true;
 }
 
+/** What this version of the app can draw: 2 is notebooks of projects too (see appFor). */
+const APP = 2;
 const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;
@@ -141,7 +143,7 @@ export class Syncer {
 
   private body(cells: Edit[]) {
     return {
-      app: 1,
+      app: APP,
       user: this.store.user!.id,
       cursor: this.store.cursor,
       layoutVersion: this.store.layoutVersion,
