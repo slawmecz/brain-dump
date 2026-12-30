@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Lang } from "../core/dates";
-import { checkLayout, type Layout } from "../core/layout";
+import { checkLayout, hasDesk, type Layout } from "../core/layout";
 import { cellPlace, layoutChanges, momentText, sameLayout } from "../core/place";
 import { cellYear } from "../core/sheet";
 import { api } from "./api";
@@ -278,7 +278,9 @@ export function History(props: Props) {
                     ? layoutChanges(before, after, lang)
                     : [t.unreadable];
                 const current = store.layout;
-                const back = before && current && !sameLayout(before, current);
+                // Tables or projects change only while the notebook is empty (as the server says).
+                const kind = !!before && !!current && hasDesk(before) !== hasDesk(current);
+                const back = before && current && !sameLayout(before, current) && (empty || !kind);
                 return (
                   <li key={saved.version}>
                     <p>

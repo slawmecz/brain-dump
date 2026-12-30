@@ -3,6 +3,16 @@ export type Cells = Map<string, string>;
 /** The longest note the server keeps. A longer one stays on the device it was typed on. */
 export const NOTE_LIMIT = 100_000;
 
+/** A UTF-16 pair, or half of one alone, as an odd keyboard or a cut-off paste can leave. */
+const HALVES = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
+
+/**
+ * The text with each half of a pair made one replacement sign. The database would keep three
+ * of them, so the device and the server both do this first and hold the same text.
+ */
+export const wellFormed = (text: string) =>
+  text.replace(HALVES, (c) => (c.length === 2 ? c : "\uFFFD"));
+
 /** How long someone may type on in a cell and still make one version of its history. */
 export const VERSION_GAP = 10 * 60_000;
 

@@ -247,6 +247,16 @@ describe("sync", () => {
     expect(kept).toEqual(["before", "after"]);
   });
 
+  it("keeps half of an emoji, sent by an older app, as one replacement sign", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    await sync(laptop, { cells: [cell("a\uD83Db 🙂", now - 1000)], now });
+    expect((await sync(phone, {})).cells).toEqual([cell("a\uFFFDb 🙂", now - 1000)]);
+    const kept = await env.DB.prepare(`SELECT value FROM history`).first<string>("value");
+    expect(kept).toBe("a\uFFFDb 🙂");
+  });
+
   it("asks an app older than the server to update", async () => {
     const t = testApp();
     const { laptop, user } = await twoDevices(t);
@@ -352,6 +362,29 @@ describe("layout", () => {
     // Changing the notebook as it is goes on as before.
     const bigger = { ...second, fontSize: 24 };
     expect(await laptop.json("/layout", { base: 2, layout: bigger })).toMatchObject({ version: 3 });
+  });
+
+  it("brings back a layout of the other kind only while the notebook is empty", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const projects = projectsLayout(builtInTemplates("en")[0], "en");
+    await laptop.json("/layout", { base: 0, layout: paperLayout("en"), fresh: true });
+    await laptop.json("/layout", { base: 1, layout: projects, fresh: true });
+    expect((await laptop.call("/layout/restore", { base: 2, version: 1 })).status).toBe(200);
+    expect((await laptop.call("/layout/restore", { base: 3, version: 2 })).status).toBe(200);
+
+    const line = {
+      page: projects.pages[1].id,
+      row: "2027-01-05",
+      col: "text",
+      value: "Read",
+      at: now,
+    };
+    await sync(laptop, { layoutVersion: 4, cells: [line], now });
+    const refused = await laptop.call("/layout/restore", { base: 4, version: 1 });
+    expect(refused.status).toBe(400);
+    expect((await sync(laptop, { app: 2, layoutVersion: 0 })).layout?.version).toBe(4);
   });
 
   it("reads numbers as they were typed after the language changes", async () => {

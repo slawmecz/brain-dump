@@ -195,6 +195,33 @@ describe("local store", () => {
     expect(unsent(store)).toEqual(["Odwołane", "Inny plan", "Odwołane", long]);
   });
 
+  it("measures a pause by this computer's clock, also when it is behind the server's", async () => {
+    const store = await Store.open(fresh(), jan);
+    const server = Date.UTC(2027, 0, 5, 12);
+    const behind = 6 * 3_600_000;
+    // Values that came back from the server carry its time, six hours ahead of this clock.
+    await store.receive(
+      [
+        { page: "log", row: "2027-01-05", col: "note", value: "", at: server - 60_000 },
+        { page: "log", row: "2027-01-05", col: "hours", value: "", at: server - 60_000 },
+      ],
+      1,
+    );
+    // Typed four hours apart, so stamped a millisecond apart, after the server's time.
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", server - behind);
+    store.set("log", "2027-01-05", "note", "Odwołane", server + 4 * 3_600_000 - behind);
+    store.set("log", "2027-01-05", "hours", "8", server - behind);
+    store.set("log", "2027-01-05", "hours", "18", server + 4 * 3_600_000 - behind);
+    expect(unsent(store)).toEqual(["Dentysta 9:00", "Odwołane", "8", "18"]);
+  });
+
+  it("keeps half of an emoji as one replacement sign, as the server does", async () => {
+    const store = await Store.open(fresh(), jan);
+    store.set("log", "2027-01-05", "note", "a\uD83Db 🙂", 1000);
+    expect(store.sheet.get("log", "2027-01-05", "note")).toBe("a\uFFFDb 🙂");
+    expect(unsent(store)).toEqual(["a\uFFFDb 🙂"]);
+  });
+
   it("keeps the text from before a change made after a pause", async () => {
     const store = await Store.open(fresh(), jan);
     const at = retype(store, "", "Dentysta o 9", 1000);
@@ -399,6 +426,18 @@ describe("local store", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("still sends an edit that another tab typed on after this one sent it", async () => {
+    const name = fresh();
+    const one = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist", 1000);
+    const two = await Store.open(name, jan);
+    one.set("log", "2027-01-05", "note", "Dentist at 9", 2000);
+    await one.everything();
+    // The second tab's sync goes first, with the text it loaded; then the first tab is closed.
+    await two.confirm(two.unsentCells());
+    expect(unsent(await Store.open(name, jan))).toEqual(["Dentist at 9"]);
   });
 
   it("keeps the notes of one account when someone else signs in on the same device", async () => {

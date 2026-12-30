@@ -1,5 +1,5 @@
 import type { Layout } from "../core/layout";
-import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP } from "../core/sheet";
+import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP, wellFormed } from "../core/sheet";
 import { isStarterCell } from "../core/starters";
 import { showAccount } from "./api";
 import {
@@ -11,6 +11,7 @@ import {
   getMeta,
   openDb,
   putCells,
+  markSent,
   putEdits,
   restartSync,
   saveEdit,
@@ -156,14 +157,15 @@ export class Store {
    * Something the user typed. It is stamped later than the value it replaces, even when this
    * device's clock is behind, so an edit made while looking at a value always wins over it.
    */
-  set(page: string, row: string, col: string, value: string, now = Date.now()): void {
+  set(page: string, row: string, col: string, typed: string, now = Date.now()): void {
+    const value = wellFormed(typed);
     if (this.sheet.get(page, row, col) === value) return;
     const k = cellKey(page, row, col);
     const at = Math.max(now, (this.shown.get(k) ?? 0) + 1);
     this.sheet.set(page, row, col, value);
     this.shown.set(k, at);
     const cell: StoredCell = { k, page, row, col, value, at, y: cellYear(row, col) };
-    const edit = this.record(cell);
+    const edit = this.record(cell, now);
     try {
       saveEdit(this.db, cell, edit).catch(() => this.saveFailed());
     } catch {
@@ -186,24 +188,27 @@ export class Store {
    * deletion after a pause, or a pause of more than VERSION_GAP, starts a new edit, so the
    * text before it stays too.
    */
-  private record(cell: StoredCell): Edit {
+  private record(cell: StoredCell, now: number): Edit {
     const edits = this.mine.get(cell.k) ?? [];
     const last = edits.at(-1);
-    if (last && !last.sent && cell.at - last.at < VERSION_GAP) {
+    // By this device's clock: a stamp may run ahead of it, a millisecond after the one before.
+    const pause = last ? Math.abs(now - (last.typed ?? last.at)) : Infinity;
+    if (last && !last.sent && pause < VERSION_GAP) {
       // Typed on: the new value is the last one with text put in at one place.
       const kept = takenOut(last.value, cell.value) === 0 || !!last.cut;
       const fixed = kept ? 0 : takenOut(last.value, cell.value);
-      const typo = cell.at - last.at < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
+      const typo = pause < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
       if (kept || typo) {
         if (takenOut(cell.value, last.value) > 0) delete last.cut;
         last.value = cell.value;
         last.at = cell.at;
+        last.typed = now;
         if (fixed) last.fixed = (last.fixed ?? 0) + fixed;
         return last;
       }
     }
     const { k, page, row, col, value, at } = cell;
-    const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };
+    const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0, typed: now };
     if (last && takenOut(value, last.value) === 0) edit.cut = true;
     this.mine.set(k, [...edits.slice(-1), edit]);
     this.hold(k);
@@ -287,7 +292,7 @@ export class Store {
       this.notSaved = false;
       this.changed();
     }
-    if (confirmed.length) await putEdits(this.db, confirmed);
+    if (confirmed.length) await markSent(this.db, confirmed);
   }
 
   /**

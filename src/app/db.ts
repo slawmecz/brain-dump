@@ -36,6 +36,8 @@ export interface Edit {
    * so all its text is in that edit.
    */
   cut?: true;
+  /** When it was last typed by this device's clock, which measures pauses (see Store.set). */
+  typed?: number;
   /**
    * A value sent again after the server was restored from a backup. Its time came from the
    * server, so the server must not correct it for this device's clock.
@@ -118,6 +120,23 @@ export function putEdits(db: IDBDatabase, edits: Edit[]): Promise<void> {
   const tx = db.transaction("edits", "readwrite", { durability: "strict" });
   const store = tx.objectStore("edits");
   for (const edit of edits) store.put({ ...edit });
+  return finished(tx);
+}
+
+/**
+ * Marks edits as on the server, each only while the disk holds the text that was sent: another
+ * tab of the app may have typed on in it since, and that text has yet to go out.
+ */
+export function markSent(db: IDBDatabase, edits: Edit[]): Promise<void> {
+  const tx = db.transaction("edits", "readwrite", { durability: "strict" });
+  const store = tx.objectStore("edits");
+  for (const edit of edits) {
+    const read = store.get(edit.n);
+    read.onsuccess = () => {
+      const kept = read.result as Edit | undefined;
+      if (!kept || (kept.at === edit.at && kept.value === edit.value)) store.put({ ...edit });
+    };
+  }
   return finished(tx);
 }
 

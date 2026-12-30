@@ -5,8 +5,8 @@ import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { appFor, checkLayout, hasDesk } from "../src/core/layout";
-import { NOTE_LIMIT } from "../src/core/sheet";
-import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
+import { NOTE_LIMIT, wellFormed } from "../src/core/sheet";
+import { giveVersions, STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
 import { Budget, dailyLimit, monthBudget } from "./budget";
 import { clockifyGet, connect, connection, disconnect, projects, readHours } from "./clockify";
@@ -369,13 +369,16 @@ export function createApp(deps: Deps) {
     // Correct for a device clock that is off, using the time the device says it sent this.
     const time = now();
     const skew = body.now === undefined ? 0 : time - body.now;
-    const cells = [];
+    const cells: v.InferOutput<typeof Cell>[] = [];
     const refused = [];
     for (const { resent, ...cell } of body.cells) {
       const reason = problem(cell);
       if (reason)
         refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
-      else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time)) });
+      else {
+        const at = Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time));
+        cells.push({ ...cell, value: wellFormed(cell.value), at });
+      }
     }
     // Over the account's limits nothing is saved; the device keeps its edits and says why.
     if (cells.length) {
@@ -387,7 +390,16 @@ export function createApp(deps: Deps) {
     // Hours from Clockify, at most every five minutes, come in before the reply, which then
     // brings them along. Clockify failing or slow never fails a sync.
     await readHours(c.env.DB, account, clockify, time).catch((e) => console.error(e));
-    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
+    const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion).catch(
+      async (e: unknown) => {
+        // Nothing was saved, so the day's allowance gets back what this took: the device sends
+        // the same notes again, and they must not be refused for a save that failed.
+        if (cells.length) {
+          await giveVersions(c.env.DB, account.id, cells, time).catch((err) => console.error(err));
+        }
+        throw e;
+      },
+    );
     return c.json(refused.length ? { ...reply, refused } : reply);
   });
 
@@ -427,6 +439,12 @@ export function createApp(deps: Deps) {
     if (!old) return c.json({ error: "not found" }, 404);
     const checked = checkLayout(old);
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    // As when a layout is saved: tables or projects change only while the notebook is empty.
+    const current = await layoutVersion(c.env.DB, account.id, account.layout);
+    const kind = !!current && hasDesk(current) !== hasDesk(checked.layout);
+    if (kind && (await holdsNotes(c.env.DB, account.id))) {
+      return c.json({ errors: ["a notebook that holds notes keeps tables or projects"] }, 400);
+    }
     const over = await overLimit(c, account);
     if (over) return over;
     const saved = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());

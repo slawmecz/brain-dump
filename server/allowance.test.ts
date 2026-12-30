@@ -35,6 +35,22 @@ const stored = (account: Account) =>
     .bind(account.user.id)
     .first<number>("stored");
 
+/** The database, with its next `failures.left` saves failing as D1 does when it is busy. */
+function failing(failures: { left: number }): D1Database {
+  return new Proxy(env.DB, {
+    get(db, key) {
+      if (key === "batch") {
+        return (statements: D1PreparedStatement[]) => {
+          if (failures.left-- > 0) return Promise.reject(new Error("D1_ERROR: busy"));
+          return db.batch(statements);
+        };
+      }
+      const value = Reflect.get(db, key);
+      return typeof value === "function" ? value.bind(db) : value;
+    },
+  });
+}
+
 async function layoutSaves(t: TestApp, account: Account, used: number) {
   const day = new Date(t.clock.now).toISOString().slice(0, 10);
   await env.DB.prepare(`INSERT INTO saves (user, day, layouts) VALUES (?, ?, ?)`)
@@ -64,6 +80,21 @@ describe("what one account may save", () => {
     t.clock.now += DAY;
     expect((await send(anna, notes(3000, 1, at))).status).toBe(200);
     expect(await saved(3000)).toBe(1);
+  });
+
+  it("gives back what a save that failed took of the day's allowance", async () => {
+    const failures = { left: 0 };
+    const t = testApp({ DB: failing(failures) });
+    const anna = await signUp(t);
+    const at = t.clock.now;
+
+    failures.left = 6;
+    for (let i = 0; i < 6; i++) expect((await send(anna, notes(0, 500, at))).status).toBe(500);
+    expect(await saved(0)).toBe(0);
+    expect((await send(anna, notes(0, 500, at))).status).toBe(200);
+    expect(await saved(499)).toBe(1);
+    const used = await env.DB.prepare(`SELECT versions FROM saves`).first<number>("versions");
+    expect(used).toBe(500);
   });
 
   it("saves 200 layouts a day, also brought back ones", async () => {
@@ -122,7 +153,7 @@ describe("what one account may save", () => {
     expect(await stored(anna)).toBe(kept);
   });
 
-  it("saves nothing more once an account keeps 20,000,000 characters", async () => {
+  it("saves nothing more once an account keeps 100,000,000 characters", async () => {
     const t = testApp();
     const anna = await signUp(t);
     const ben = await signUp(t, "ben@example.com");

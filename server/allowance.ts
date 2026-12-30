@@ -19,24 +19,30 @@ export const STORED_LIMIT = 100_000_000;
 
 const today = (time: number) => new Date(time).toISOString().slice(0, 10);
 
-// Counts the cells the history doesn't hold yet, as ADD_VERSION in sync.ts finds them, so a
-// device that sends all its notes again after a restore is not held back by what the server has.
+// The cells the history doesn't hold yet, as ADD_VERSION in sync.ts finds them, so a device
+// that sends all its notes again after a restore is not held back by what the server has.
+const NEW_VERSIONS = `
+  SELECT count(*) AS n FROM json_each(?3) AS j
+  WHERE NOT EXISTS (
+    SELECT 1 FROM history AS h
+    WHERE h.user = ?1
+      AND h.page = j.value ->> 'page'
+      AND h.row = j.value ->> 'row'
+      AND h.col = j.value ->> 'col'
+      AND h.at = j.value ->> 'at'
+      AND h.value = j.value ->> 'value')`;
+
 const TAKE_VERSIONS = `
   INSERT INTO saves (user, day, versions)
-  SELECT ?1, ?2, n FROM (
-    SELECT count(*) AS n FROM json_each(?3) AS j
-    WHERE NOT EXISTS (
-      SELECT 1 FROM history AS h
-      WHERE h.user = ?1
-        AND h.page = j.value ->> 'page'
-        AND h.row = j.value ->> 'row'
-        AND h.col = j.value ->> 'col'
-        AND h.at = j.value ->> 'at'
-        AND h.value = j.value ->> 'value'))
+  SELECT ?1, ?2, n FROM (${NEW_VERSIONS})
   WHERE n <= ?4
   ON CONFLICT (user, day) DO UPDATE SET versions = versions + excluded.versions
     WHERE versions + excluded.versions <= ?4
   RETURNING versions`;
+
+const GIVE_VERSIONS = `
+  UPDATE saves SET versions = max(0, versions - (${NEW_VERSIONS}))
+  WHERE user = ?1 AND day = ?2`;
 
 const TAKE_LAYOUT = `
   INSERT INTO saves (user, day, layouts) VALUES (?1, ?2, 1)
@@ -59,6 +65,20 @@ export async function takeVersions(
     .bind(user, today(time), JSON.stringify(cells), DAILY_VERSIONS)
     .first();
   return taken !== null;
+}
+
+/**
+ * Gives back what takeVersions counted for `cells` that were not saved after all. Only the cells
+ * the history still lacks count, so a save that went through but answered with an error gives
+ * nothing back.
+ */
+export async function giveVersions(
+  db: D1Database,
+  user: number,
+  cells: object[],
+  time: number,
+): Promise<void> {
+  await db.prepare(GIVE_VERSIONS).bind(user, today(time), JSON.stringify(cells)).run();
 }
 
 /** Counts a saved layout against today's allowance; false when the day's are used up. */

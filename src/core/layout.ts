@@ -362,16 +362,22 @@ const journalOf = (page: PageOf<"project">) =>
  * is what to look at before replacing a layout.
  */
 export function hiddenParts(before: Layout, after: Layout): Part[] {
+  // A column with a formula shows what it works out, not what was typed in it.
   const columns = (page: Page) =>
     [
       ...("fields" in page ? page.fields : []),
       ...(page.kind === "list" ? (page.monthFields ?? []) : []),
-    ].map((f) => f.id);
+    ]
+      .filter((f) => !f.formula)
+      .map((f) => f.id);
   const out: Part[] = [];
   for (const page of before.pages) {
     if (!shown(page)) continue;
     const next = shown(after.pages.find((p) => p.id === page.id));
     if (next?.kind !== page.kind) {
+      out.push({ page: page.id });
+    } else if (page.kind === "list" && next.kind === "list" && !page.monthly !== !next.monthly) {
+      // A list for each month shows only rows of a month, and a plain list only the others.
       out.push({ page: page.id });
     } else if (page.kind === "project" && next.kind === "project") {
       for (const section of page.sections) {
