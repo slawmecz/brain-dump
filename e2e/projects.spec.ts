@@ -220,11 +220,14 @@ test("the desk makes a project from a template, or a plain one with Enter", asyn
   ]);
 });
 
-test("a copy on disk has the journal and each section as a table, words and all", async ({
+test("a copy on disk has the tasks, the journal and each section as tables, words and all", async ({
   page,
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!, "Sport");
+  await box(page, "Nowe zadanie").fill("Kupić nowe buty");
+  await box(page, "Nowe zadanie").press("Enter");
+  await page.getByRole("button", { name: "Zrobione: Kupić nowe buty" }).click();
   await openProject(page, "Sport");
   await dayBox(page, "Trening").fill("Plecy i biceps");
   await dayBox(page, "Bieg").fill("5K slow pace");
@@ -251,6 +254,14 @@ test("a copy on disk has the journal and each section as a table, words and all"
   expect(table("rekordy")).toEqual([
     ["Data", "Tytuł", "Treść"],
     [today, "Wyciskanie 80 kg", ""],
+  ]);
+  const tasks = [...copy.files.keys()]
+    .filter((n) => n.startsWith("tabele/"))
+    .map((n) => parseCsv(copy.text(n)))
+    .find(([header]) => header[0] === "Zadanie");
+  expect(tasks).toEqual([
+    ["Zadanie", "Dodane", "Teraz", "Zrobione"],
+    ["Kupić nowe buty", today, "", today],
   ]);
   expect(parseCsv(copy.text("tabele/ukryte.csv"))).toHaveLength(1);
 });

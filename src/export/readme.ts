@@ -110,7 +110,9 @@ function polish(f: ReadmeFacts, n: Names): string[] {
                 "    Dziennik projektu ma wiersz na dzień, a każda inna jego część wiersz",
                 "    na wpis, od najstarszego: dzień, w którym go zaczęto, tytuł i treść.",
                 "    Gdy w polu z liczbą są też słowa (5K wolno), obok liczby jest kolumna",
-                "    z tym, co wpisano.",
+                "    z tym, co wpisano. Pierwsza zakładka ma wiersz na zadanie, od",
+                "    najstarszego: jego treść i dni, w których je dodano, przeniesiono do",
+                "    „Teraz” i zrobiono.",
               ]
             : [
                 "    Kolumny mają te same nazwy co w aplikacji; przed nimi bywa jeszcze dzień,",
@@ -281,7 +283,9 @@ function english(f: ReadmeFacts, n: Names): string[] {
                 "    brackets. A project's journal has a row a day, and each of its other",
                 "    sections a row an entry, oldest first: the day it was begun, its title",
                 "    and its text. Where a number box also holds words (5K slow pace), a",
-                "    column next to the number has what was typed.",
+                "    column next to the number has what was typed. The first tab has a row",
+                "    a task, oldest first: its text and the days it was added, lifted into",
+                "    Now and done.",
               ]
             : [
                 "    The columns have the names they have in the app, some after a day, month",

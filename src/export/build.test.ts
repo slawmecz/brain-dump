@@ -327,13 +327,19 @@ describe("an export of a notebook of projects", () => {
       }
     }
   }
-  const exported = (layout: Layout) =>
+  // Tasks on the desk: one to do, one in NOW, one done.
+  for (const col of ["", "now", "done"]) {
+    const row = newRowId(at(4));
+    marked.push(cell(desk.id, row, "task", `MARK-${marked.length + 1}`, at(4)));
+    if (col) marked.push(cell(desk.id, row, col, "2027-01-05", at(5)));
+  }
+  const exported = (layout: Layout, cells = marked) =>
     unpack(
       buildExport({
         ...data,
         layout,
         layouts: [{ version: 1, layout }],
-        cells: marked,
+        cells,
         history: [],
         log: [],
       }).bytes,
@@ -354,6 +360,7 @@ describe("an export of a notebook of projects", () => {
     const book = unpack(copy.files.get("notatki.xlsx")!);
     const workbook = text(book, "xl/workbook.xml");
     expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual([
+      "Biurko",
       "Badania (Dziennik)",
       "Badania (Wyniki)",
       "Badania (Literatura)",
@@ -365,6 +372,7 @@ describe("an export of a notebook of projects", () => {
       "Projekt (Notatki)",
     ]);
     expect(text(copy, "CZYTAJ.txt")).toContain("Dziennik projektu ma wiersz na dzień");
+    expect(text(copy, "CZYTAJ.txt")).toContain("Pierwsza zakładka ma wiersz na zadanie");
     expect(text(copy, "CZYTAJ.txt")).not.toContain("W tabeli z pozycjami");
   });
 
@@ -380,23 +388,30 @@ describe("an export of a notebook of projects", () => {
         s.kind === "journal" ? { ...s, fields: s.fields!.filter((f) => f.id !== "weight") } : s,
       ),
     };
-    const copy = exported({
-      ...notebook,
-      pages: [desk, hide(research, "literatura"), fewer, { ...blank, hidden: true }],
-    });
-    const away = marked.filter(
+    // A task whose text was cleared: its other cells are in no row of the desk's table.
+    const cleared = cell(desk.id, newRowId(at(5)), "done", "MARK-cleared", at(5));
+    const cells = [...marked, cleared];
+    const copy = exported(
+      {
+        ...notebook,
+        pages: [desk, hide(research, "literatura"), fewer, { ...blank, hidden: true }],
+      },
+      cells,
+    );
+    const away = cells.filter(
       (c) =>
+        c === cleared ||
         c.page === blank.id ||
         (c.page === research.id && c.row.startsWith("literatura/")) ||
         (c.page === sport.id && c.col === "weight"),
     );
-    expect(away).toHaveLength(2 + 1 + 4);
+    expect(away).toHaveLength(2 + 1 + 4 + 1);
     expect(csvOf(copy, "tabele/ukryte.csv").slice(1)).toEqual(
       expect.arrayContaining(filledRows(away)),
     );
     expect(csvOf(copy, "tabele/ukryte.csv")).toHaveLength(1 + away.length);
     const inTables = tablesOf(copy);
-    for (const c of marked) {
+    for (const c of cells) {
       expect(inTables.has(c.value), `${c.page} ${c.row} ${c.col}`).toBe(!away.includes(c));
     }
   });

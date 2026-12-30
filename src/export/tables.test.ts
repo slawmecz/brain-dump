@@ -310,35 +310,37 @@ describe("tables", () => {
     const desk = { id: "desk", kind: "desk", title: "Biurko" } as const;
     const tables = pageTables(layoutOf([desk, thesis]), sheet, today);
     expect(tables.map((t) => [t.file, t.name + t.suffix, t.fallback])).toEqual([
+      ["desk", "Biurko", "desk"],
       ["thesis-journal", "Teza (Dziennik)", "thesis"],
       ["thesis-found", "Teza (Wyniki)", "thesis"],
       ["thesis-ideas", "Teza (Pomysły)", "thesis"],
     ]);
+    const [, journal, found, ideas] = tables;
     // Words after a number keep a column of their own; "run 5K" can't be read, so it is text.
-    expect(tables[0].header).toEqual([
+    expect(journal.header).toEqual([
       "Data",
       "Godziny (h)",
       "Notatka",
       "Bieg (km)",
       "Bieg (jak wpisano)",
     ]);
-    expect(tables[0].rows).toEqual([
+    expect(journal.rows).toEqual([
       [{ year: 2027, month: 1, day: 3 }, "", "", "run 5K", "run 5K"],
       [{ year: 2027, month: 1, day: 4 }, 6, "", 5, "5K slow pace"],
       [{ year: 2027, month: 1, day: 5 }, 3.5, "Ablation", 10, "10 km"],
     ]);
-    expect(tables[1].header).toEqual(["Data", "Tytuł", "Treść"]);
-    expect(tables[1].rows).toEqual([
+    expect(found.header).toEqual(["Data", "Tytuł", "Treść"]);
+    expect(found.rows).toEqual([
       [{ year: 2027, month: 1, day: 4 }, "Opacity reset", ""],
       [{ year: 2027, month: 1, day: 5 }, "Loader bug", "https://example.org/runs/41"],
       ["", "Bez daty", ""],
     ]);
-    expect(tables[2].rows).toEqual([[{ year: 2027, month: 1, day: 4 }, "", "Bez tytułu"]]);
+    expect(ideas.rows).toEqual([[{ year: 2027, month: 1, day: 4 }, "", "Bez tytułu"]]);
 
     const hidden = layoutOf([desk, { ...thesis, hidden: true }], "en");
-    expect(pageTables(hidden, sheet, today)).toEqual([]);
+    expect(pageTables(hidden, sheet, today).map((t) => t.file)).toEqual(["desk"]);
     const english = pageTables(layoutOf([desk, thesis], "en"), sheet, today);
-    expect(english[1].header).toEqual(["Date", "Title", "Text"]);
+    expect(english[2].header).toEqual(["Date", "Title", "Text"]);
   });
 
   it("tells which stored cells the tables show", () => {
@@ -456,5 +458,42 @@ describe("tables", () => {
     for (const [page, row, col, expected] of cases) {
       expect(shown({ page, row, col, value: "x" }), `${page} ${row} ${col}`).toBe(expected);
     }
+  });
+
+  it("gives the desk a table of its tasks, and none to a task whose text was cleared", () => {
+    const [read, ask, run, cleared] = [20, 21, 22, 23].map((day) =>
+      newRowId(new Date(2026, 11, day, 9).getTime()),
+    );
+    const sheet = sheetWith("desk", {
+      [ask]: { task: "Ask about GPU hours", now: "2026-12-29" },
+      [read]: { task: "Read the aliasing paper", done: "2026-12-21" },
+      [run]: { task: "Run the ablation" },
+      [cleared]: { done: "2026-12-24" },
+      // Not made by the app: no day it was added, and a word where a day should be.
+      a1: { task: "Typed by hand", done: "wczoraj" },
+    });
+    const layout = layoutOf([{ id: "desk", kind: "desk", title: "Biurko" }]);
+    const [table] = pageTables(layout, sheet, today);
+    expect(table).toMatchObject({ file: "desk", name: "Biurko", suffix: "" });
+    expect(table.header).toEqual(["Zadanie", "Dodane", "Teraz", "Zrobione"]);
+    const day = (n: number) => ({ year: 2026, month: 12, day: n });
+    expect(table.rows).toEqual([
+      ["Read the aliasing paper", day(20), "", day(21)],
+      ["Ask about GPU hours", day(21), day(29), ""],
+      ["Run the ablation", day(22), "", ""],
+      ["Typed by hand", "", "", "wczoraj"],
+    ]);
+    expect(pageTables({ ...layout, lang: "en" }, sheet, today)[0].header).toEqual([
+      "Task",
+      "Added",
+      "Now",
+      "Done",
+    ]);
+
+    const shown = shownBy(layout, sheet);
+    expect(shown({ page: "desk", row: read, col: "done", value: "2026-12-21" })).toBe(true);
+    expect(shown({ page: "desk", row: ask, col: "now", value: "2026-12-29" })).toBe(true);
+    expect(shown({ page: "desk", row: cleared, col: "done", value: "2026-12-24" })).toBe(false);
+    expect(shown({ page: "desk", row: read, col: "other", value: "x" })).toBe(false);
   });
 });

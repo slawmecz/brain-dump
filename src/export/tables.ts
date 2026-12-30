@@ -13,7 +13,7 @@ import type { Field, Group, JournalField, Layout, Page, PageOf, Section } from "
 import { itemYear, ledgerCol } from "../core/ledger.ts";
 import { listRows, monthFieldValues } from "../core/list.ts";
 import { monthsTable } from "../core/months.ts";
-import { entriesOf } from "../core/project.ts";
+import { entriesOf, rowTime } from "../core/project.ts";
 import type { Sheet } from "../core/sheet.ts";
 import { parseNumber } from "../core/values.ts";
 import { NAMES } from "./names.ts";
@@ -44,6 +44,10 @@ const WORDS = {
     title: "Tytuł",
     text: "Treść",
     typed: "jak wpisano",
+    task: "Zadanie",
+    added: "Dodane",
+    now: "Teraz",
+    done: "Zrobione",
   },
   en: {
     date: "Date",
@@ -56,6 +60,10 @@ const WORDS = {
     title: "Title",
     text: "Text",
     typed: "as typed",
+    task: "Task",
+    added: "Added",
+    now: "Now",
+    done: "Done",
   },
 };
 
@@ -335,6 +343,27 @@ function withWords(text: string, field: JournalField, lang: Lang): boolean {
   return /[^\d\s.,:+-]/.test(rest);
 }
 
+/**
+ * The desk's to-do list, a row a task from the oldest: its text, and the days it was added,
+ * lifted into NOW and ticked off.
+ */
+function deskTable(page: PageOf<"desk">, sheet: Sheet, words: Words): [string[], Value[][]] {
+  const day = (text = ""): Value => dayOf(text) ?? text;
+  const rows = [...sheet.rows(page.id)]
+    .filter(([, cells]) => cells.get("task"))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([row, cells]): Value[] => {
+      const at = rowTime(row);
+      return [
+        cells.get("task")!,
+        at ? dayAt(at) : "",
+        day(cells.get("now")),
+        day(cells.get("done")),
+      ];
+    });
+  return [[words.task, words.added, words.now, words.done], rows];
+}
+
 const dayAt = (at: number): Day => {
   const date = new Date(at);
   return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
@@ -384,8 +413,7 @@ export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
           rows,
         }));
       case "desk":
-        // No notes of its own yet.
-        return [];
+        return [table(deskTable(page, sheet, words))];
     }
   });
 }
@@ -449,6 +477,9 @@ function showsOn(page: Page, sheet: Sheet): (row: string, col: string, value: st
       };
     }
     case "desk":
-      return () => false;
+      // A task's row holds its text; the other cells of a task whose text was cleared are in
+      // no row of the table.
+      return (row, col) =>
+        (col === "task" || col === "now" || col === "done") && !!sheet.get(page.id, row, "task");
   }
 }
