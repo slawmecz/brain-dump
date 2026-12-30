@@ -46,14 +46,16 @@ describe("a project's notes", () => {
     expect(rowTime("a1")).toBe(0);
   });
 
-  it("shows every day of this week and the last, and older days only when they hold something", () => {
+  it("shows every day of this week and the last, and other days only when they hold something", () => {
     const sheet = new Sheet();
     sheet.set("sport", "2026-12-01", "training", "legs");
     sheet.set("sport", "2026-11-30", "weight", "82");
     sheet.set("sport", "2026-11-03", "run", "5K");
     sheet.set("sport", "2026-12-30", "run", "10");
+    sheet.set("sport", "2027-01-02", "weight", "81");
 
     expect(journalDays(sheet, "sport", ["training", "run"], today)).toEqual({
+      later: ["2026-12-30"],
       recent: [
         "2026-12-29",
         "2026-12-28",

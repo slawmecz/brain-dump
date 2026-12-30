@@ -55,17 +55,21 @@ export function monthDays(year: number, month: number): string[] {
 
 /**
  * The days a journal shows, newest first: every day of this week and the week before, so any
- * of them can be filled in, and the older days that hold something in the given columns.
+ * of them can be filled in, and the other days that hold something in the given columns. Those
+ * after today come from a device or a Clockify profile in a time zone ahead, or a wrong date.
  */
 export function journalDays(sheet: Sheet, page: string, fields: string[], today: Day) {
   const first = weekOf(addDays(today, -7))[0];
   const recent: string[] = [];
   for (let day = today; keyOf(day) >= first; day = addDays(day, -1)) recent.push(keyOf(day));
+  const later: string[] = [];
   const older: string[] = [];
   for (const [row, cells] of sheet.rows(page)) {
-    if (DAY_ROW.test(row) && row < first && fields.some((f) => cells.get(f))) older.push(row);
+    if (!DAY_ROW.test(row) || !fields.some((f) => cells.get(f))) continue;
+    if (row < first) older.push(row);
+    else if (row > recent[0]) later.push(row);
   }
-  return { recent, older: older.sort().reverse() };
+  return { later: later.sort().reverse(), recent, older: older.sort().reverse() };
 }
 
 /**

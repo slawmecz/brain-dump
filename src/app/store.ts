@@ -127,7 +127,8 @@ export class Store {
     store.epoch = epoch ?? null;
     for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
     const year = now.getFullYear();
-    await store.loadYears(["", String(year), String(year - 1)]);
+    // The next year too: a device or Clockify in a time zone ahead may have written in it.
+    await store.loadYears(["", String(year + 1), String(year), String(year - 1)]);
     return store;
   }
 

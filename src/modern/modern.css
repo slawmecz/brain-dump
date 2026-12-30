@@ -634,9 +634,30 @@ html.modern .assistant textarea {
 }
 
 .tasks .done-text {
+  flex: 1;
   padding: 0.25rem 0;
   color: var(--ink-3);
   text-decoration: line-through;
+}
+
+/* The tasks ticked off on other days open from their heading, as a section's heading link. */
+.done-earlier summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.done-earlier summary::-webkit-details-marker {
+  display: none;
+}
+
+.done-earlier summary:hover h2 {
+  text-decoration: underline;
+}
+
+.done-earlier .done-day {
+  flex: none;
+  padding: 0.25rem 0;
+  color: var(--ink-3);
 }
 
 /* Today in a project: its name, then its journal's boxes, each text box on a line of its own. */

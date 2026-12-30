@@ -93,6 +93,17 @@ describe("local store", () => {
     expect(store.sheet.get("log", "2019-03-01", "hours")).toBe("1");
   });
 
+  it("opens with next year's notes too, as from a device in a time zone ahead", async () => {
+    const name = fresh();
+    const evening = new Date(2026, 11, 31, 20);
+    const first = await Store.open(name, evening);
+    const run = { page: "sport", row: "2027-01-01", col: "run", value: "5 km", at: 1 };
+    await first.receive([run], 1);
+
+    const store = await Store.open(name, evening);
+    expect(store.sheet.get("sport", "2027-01-01", "run")).toBe("5 km");
+  });
+
   it("shows what comes in for a year that began after it was opened", async () => {
     // Opened on 30 December and still open in January.
     const store = await Store.open(fresh(), new Date(2026, 11, 30));

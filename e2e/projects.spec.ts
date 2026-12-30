@@ -63,6 +63,29 @@ test("a journal adds up the month, reads words after a number and marks what it 
   await expect(page.getByText(/^Na czerwono: nie dodane do miesiąca/)).toBeVisible();
 });
 
+test("a line dated after today, as from a time zone ahead, shows above today's", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2027, 0, 1, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const sent = sentToServer(page, "5 km");
+  await box(page, "Bieg 1.1.2027").fill("5 km");
+  await sent;
+
+  // This computer is still in the old year.
+  await page.clock.setFixedTime(new Date(2026, 11, 31, 20));
+  await page.reload();
+  const days = section(page, "Dziennik").getByRole("textbox", { name: /^Bieg / });
+  await expect(days.first()).toHaveAccessibleName("Bieg 1.1.2027");
+  await expect(days.first()).toHaveValue("5 km");
+  await expect(days.nth(1)).toHaveAccessibleName("Bieg 31.12.2026");
+  await expect(section(page, "Dziennik").getByRole("heading", { level: 3 }).first()).toHaveText(
+    /^Grudzień/,
+  );
+});
+
 test("a Sport project sums up the weeks and months, the parts trained and the newest records", async ({
   page,
   baseURL,

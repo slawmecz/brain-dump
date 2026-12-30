@@ -207,11 +207,11 @@ function Pieces({ items }: { items: ComponentChild[] }) {
 function Journal(props: SectionProps) {
   const { page, section, store, numbers, today, t, all } = props;
   const fields = section.fields ?? [];
-  // The app loads this year and the one before when it starts.
+  // The app loads this year, the one before and the next one when it starts.
   const [oldest, setOldest] = useState(today.year - 1);
   const ids = fields.map((f) => f.id);
-  const { recent, older } = journalDays(store.sheet, page.id, ids, today);
-  const days = [...recent, ...(all ? older : older.slice(0, OLDER_DAYS_ON_PAGE))];
+  const { later, recent, older } = journalDays(store.sheet, page.id, ids, today);
+  const days = [...later, ...recent, ...(all ? older : older.slice(0, OLDER_DAYS_ON_PAGE))];
   const made = madeOn(props);
   const columns = [
     "4.2rem",
@@ -229,7 +229,7 @@ function Journal(props: SectionProps) {
       {!all && (
         <h2>
           <a href={address(page, section)}>{section.title}</a>{" "}
-          <span>{monthLine(props, recent[0].slice(0, 7), true)}</span>
+          <span>{monthLine(props, days[0].slice(0, 7), true)}</span>
         </h2>
       )}
       {fields.length > 1 && (
@@ -247,7 +247,7 @@ function Journal(props: SectionProps) {
         return (
           <Fragment key={day}>
             {heading && <h3 class="month">{monthLine(props, month)}</h3>}
-            <DayLine {...props} day={day} first={i === 0} made={made.get(day)} />
+            <DayLine {...props} day={day} first={day === recent[0]} made={made.get(day)} />
           </Fragment>
         );
       })}
