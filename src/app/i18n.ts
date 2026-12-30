@@ -103,6 +103,7 @@ const pl = {
   startAgain: "Zacznij od nowa",
   installApp: "Zainstaluj aplikację",
   languageText: "Język aplikacji: polski. Twoje nazwy, wpisy i liczby zostają takie, jak są.",
+  version: (when: string) => `Wersja aplikacji z ${when}.`,
   otherLanguage: "English",
   signOutText:
     "Po wylogowaniu to urządzenie pokaże logowanie. Notatki zostają na serwerze i tutaj, a to, czego jeszcze nie wysłano, pójdzie, gdy znowu się tu zalogujesz.",
@@ -411,6 +412,7 @@ const en: typeof pl = {
   startAgain: "Start again",
   installApp: "Install the app",
   languageText: "App language: English. Your names, notes and numbers stay as they are.",
+  version: (when: string) => `App version of ${when}.`,
   otherLanguage: "Polski",
   signOutText:
     "After signing out, this device shows the sign-in screen. Your notes stay on the server and here, and anything not sent yet goes out when you sign in here again.",

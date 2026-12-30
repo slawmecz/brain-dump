@@ -10,6 +10,9 @@ import { restoreLayout } from "./restore";
 import { forgetAccount, type Store } from "./store";
 import { Button } from "./ui";
 
+// When this version of the app was built (see vite.config.ts).
+declare const __BUILT__: string;
+
 /** A value as the server lists it: long ones are cut, and read whole by their id. */
 interface Shown {
   id: number;
@@ -341,6 +344,7 @@ export function History(props: Props) {
             {signOutProblem}
           </p>
         )}
+        <p>{t.version(momentText(Date.parse(__BUILT__), lang))}</p>
       </div>
     </aside>
   );

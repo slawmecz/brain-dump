@@ -77,27 +77,52 @@ describe("service worker", () => {
     expect(fromCache("/share")).toBe(false);
   });
 
-  it("starts a new version at once only when asked to refresh", async () => {
+  /** The worker as the build makes it, with the windows of the app open around it. */
+  async function installed() {
     const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
     const listeners: Record<string, (event: object) => void> = {};
-    let started = 0;
+    const worker = { started: 0, windows: [] as { id: string }[] };
     const self = {
       location: { origin: "https://notes.test" },
       addEventListener: (type: string, listener: (event: object) => void) =>
         (listeners[type] = listener),
-      skipWaiting: () => (started += 1),
+      skipWaiting: () => (worker.started += 1),
+      clients: { matchAll: () => Promise.resolve(worker.windows) },
     };
     const caches = { open: () => Promise.resolve({ addAll: () => Promise.resolve() }) };
     const Request = class {
       constructor(readonly url: string) {}
     };
     runInNewContext(serviceWorker(template, dist), { self, caches, URL, Request });
-    let installed: Promise<unknown> = Promise.resolve();
-    listeners.install({ waitUntil: (done: Promise<unknown>) => (installed = done) });
-    await installed;
-    listeners.message({ data: "something else" });
-    expect(started).toBe(0);
-    listeners.message({ data: "refresh" });
-    expect(started).toBe(1);
+    let done: Promise<unknown> = Promise.resolve();
+    const waitUntil = (promise: Promise<unknown>) => (done = promise);
+    listeners.install({ waitUntil });
+    await done;
+    const message = async (data: string, source = { id: "a" }) => {
+      listeners.message({ data, source, waitUntil });
+      await done;
+    };
+    return { worker, message };
+  }
+
+  it("starts a new version at once only when asked to refresh", async () => {
+    const { worker, message } = await installed();
+    await message("something else");
+    expect(worker.started).toBe(0);
+    await message("refresh");
+    expect(worker.started).toBe(1);
+  });
+
+  it("starts a new version unseen only for the app's one window", async () => {
+    const { worker, message } = await installed();
+    worker.windows = [{ id: "a" }, { id: "b" }];
+    await message("quiet");
+    expect(worker.started).toBe(0);
+    worker.windows = [{ id: "b" }];
+    await message("quiet");
+    expect(worker.started).toBe(0);
+    worker.windows = [{ id: "a" }];
+    await message("quiet");
+    expect(worker.started).toBe(1);
   });
 });

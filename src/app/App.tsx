@@ -62,7 +62,11 @@ function Notebook({ store }: { store: Store }) {
   const hash = useHash();
   const others = useOthersWaiting(store);
   const installable = useCanInstall();
-  const newVersion = useNewVersion(store);
+  // The talk with the assistant and a layout being changed are only on this screen: a new
+  // version does not start by itself over them.
+  const held = useRef(false);
+  held.current = panel === "assistant" || chat.length > 0 || building;
+  const newVersion = useNewVersion(store, held);
   // Without a service worker (a page opened past it, say) a reload alone gets the new version.
   const refreshable =
     newVersion.ready || (syncState === "update" && !navigator.serviceWorker?.controller);
@@ -415,7 +419,24 @@ function useOthersWaiting(store: Store) {
  * stay open for months, so it is looked for every hour and whenever the app is shown again.
  * `refresh` starts it at once (see public/sw.js), and every window of the app opens again in it.
  */
-function useNewVersion(store: Store) {
+/** Text typed outside the notes, such as a new name: only on the screen until it is used. */
+function typedOutside() {
+  return [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
+  ].some(
+    (box) =>
+      !box.classList.contains("cell") &&
+      (box instanceof HTMLTextAreaElement || ["text", "search", "password"].includes(box.type)) &&
+      box.value.trim() !== "",
+  );
+}
+
+/**
+ * A new version of the app. It starts by itself where no one sees it happen: as the app opens,
+ * before anything is pressed, or while the app is out of sight, and only when it is the app's
+ * one window. Never over what only the screen holds (see held). Otherwise "Refresh" starts it.
+ */
+function useNewVersion(store: Store, held: { current: boolean }) {
   const [ready, setReady] = useState(false);
   const asked = useRef(false);
   useEffect(() => {
@@ -423,14 +444,34 @@ function useNewVersion(store: Store) {
     if (!workers) return;
     let registration: ServiceWorkerRegistration | undefined;
     let checked = 0;
+    // A few seconds after the app opens, until a key or a button is pressed.
+    let opening = true;
+    const opened = () => (opening = false);
+    const openTimer = setTimeout(opened, 5000);
+    // Notes this device failed to save are only on the screen: a reload would lose them.
+    const busy = () => store.notSaved || held.current || typedOutside();
+    // Another window started the new version while this one held something: it still shows the
+    // version it opened with.
+    let behind = false;
     // On the first visit the new worker takes the page over as well: nothing to open again then.
     let before = workers.controller;
     const changed = () => {
-      // Notes this device failed to save are only on the screen: a reload would lose them.
-      if ((before || asked.current) && !store.notSaved) location.reload();
+      // "Refresh" pressed here opens this window again unless notes failed to save.
+      if (asked.current ? !store.notSaved : before && !busy()) location.reload();
+      else if (before) behind = true;
       before = workers.controller;
+      look();
     };
-    const look = () => setReady(!!registration?.waiting && !!workers.controller);
+    const quietly = () => {
+      if (busy() || (!opening && document.visibilityState !== "hidden")) return;
+      if (behind) location.reload();
+      else if (registration?.waiting && workers.controller)
+        registration.waiting.postMessage("quiet");
+    };
+    const look = () => {
+      setReady(behind || (!!registration?.waiting && !!workers.controller));
+      quietly();
+    };
     const found = () => registration?.installing?.addEventListener("statechange", look);
     const check = () => {
       if (!registration || Date.now() - checked < 10 * 60_000) return;
@@ -439,9 +480,12 @@ function useNewVersion(store: Store) {
     };
     const shown = () => {
       if (document.visibilityState === "visible") check();
+      else quietly();
     };
     workers.addEventListener("controllerchange", changed);
     document.addEventListener("visibilitychange", shown);
+    addEventListener("keydown", opened, true);
+    addEventListener("pointerdown", opened, true);
     const timer = setInterval(check, 60 * 60_000);
     void workers.ready.then((r) => {
       registration = r;
@@ -452,6 +496,9 @@ function useNewVersion(store: Store) {
     return () => {
       workers.removeEventListener("controllerchange", changed);
       document.removeEventListener("visibilitychange", shown);
+      removeEventListener("keydown", opened, true);
+      removeEventListener("pointerdown", opened, true);
+      clearTimeout(openTimer);
       clearInterval(timer);
       registration?.removeEventListener("updatefound", found);
     };
