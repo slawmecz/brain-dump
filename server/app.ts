@@ -126,7 +126,16 @@ const Ask = v.object({
     v.minLength(1),
     v.maxLength(40),
   ),
+  /** The device's date, so "today" means the owner's day and not the server's. */
+  today: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
 });
+
+/** The owner's date: the device's when it is a day or less from the server's (time zones). */
+function ownersDay(today: string | undefined, now: number): string {
+  const server = new Date(now).toISOString().slice(0, 10);
+  const days = today ? Math.abs(Date.parse(today) - Date.parse(server)) / 86_400_000 : NaN;
+  return days <= 1 ? today! : server;
+}
 
 async function read<S extends v.GenericSchema>(c: Context, schema: S) {
   const parsed = v.safeParse(schema, await c.req.json().catch(() => null));
@@ -506,6 +515,7 @@ export function createApp(deps: Deps) {
           version: account.layout,
           layout: await layoutVersion(db, account.id, account.layout),
           chat,
+          today: ownersDay(body.today, now()),
           now,
           budget,
           spent,
@@ -525,7 +535,9 @@ export function createApp(deps: Deps) {
     keepGoing(c, turn);
     try {
       const answer = await turn;
-      if (answer.budget && !answer.changed) return c.json({ error: "budget" }, 429);
+      if (answer.budget && !answer.changed && !answer.notes) {
+        return c.json({ error: "budget" }, 429);
+      }
       return c.json(answer);
     } catch (e) {
       if (!(e instanceof APIError)) throw e;

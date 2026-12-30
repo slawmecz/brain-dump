@@ -11,11 +11,13 @@ import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
 import { hasDesk, numbersOf, type Page } from "../core/layout";
 import { momentText } from "../core/place";
-import { Assistant, type ChatLine } from "./Assistant";
+import { cellYear } from "../core/sheet";
+import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
 import { setLook } from "./look";
+import type { Restored } from "./restore";
 import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
 import { Tables } from "./Tables";
@@ -129,6 +131,23 @@ function Notebook({ store }: { store: Store }) {
     document.documentElement.lang = lang;
     document.title = page ? `${page.title} · ${t.appName}` : t.appName;
   }, [layout?.fontSize, lang, page?.title]);
+
+  /**
+   * Takes back notes the assistant wrote: each cell that still says what it wrote gets its
+   * earlier text again, as a new edit, so both stay in the history.
+   */
+  async function takeBack(notes: WrittenNote[]): Promise<Restored> {
+    // The assistant's notes reach this device by sync, so it must have them before comparing.
+    await syncer.run();
+    if (syncer.state !== "ok") return syncer.state === "offline" ? "offline" : "failed";
+    await store.loadYears([...new Set(notes.map((n) => cellYear(n.row, n.col)))]);
+    let moved = false;
+    for (const n of notes) {
+      if (store.sheet.get(n.page, n.row, n.col) === n.value) store.set(n.page, n.row, n.col, n.was);
+      else moved = true;
+    }
+    return moved ? "moved" : "ok";
+  }
 
   if (!store.user || signingIn) {
     return <SignIn store={store} t={t} lang={lang} onDone={() => setSigningIn(false)} />;
@@ -272,6 +291,7 @@ function Notebook({ store }: { store: Store }) {
             chat={chat}
             setChat={setChat}
             onAnswer={() => void syncer.run()}
+            takeBack={takeBack}
             onClose={() => setPanel(null)}
           />
         )}
