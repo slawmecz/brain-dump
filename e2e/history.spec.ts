@@ -38,6 +38,10 @@ test("brings back what a note said before it was changed", async ({ page }) => {
   const latest = panel.getByRole("listitem").filter({ hasText: place }).first();
   await expect(latest).toContainText("Przed zmianą: 3");
   await expect(latest).toContainText("Po zmianie: 4");
+  // A change is one line until it is opened.
+  await expect(latest.getByText("Przed zmianą: 3")).toBeHidden();
+  await latest.locator("summary").click();
+  await expect(latest.getByText("Przed zmianą: 3")).toBeVisible();
   await saveScreen(page, "history-notes");
 
   await latest.getByRole("button", { name: "Przywróć to, co było" }).click();

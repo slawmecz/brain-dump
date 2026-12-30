@@ -238,21 +238,24 @@ export function History(props: Props) {
               {changes.map((change) => {
                 const was = change.before?.value ?? "";
                 const now = store.sheet.get(change.page, change.row, change.col);
+                // A line a change, its place and time; a click opens what it was and is.
                 return (
                   <li key={change.id}>
-                    <p>
-                      <b>{cellPlace(store.layout, store.sheet, change, lang)}</b>
-                    </p>
-                    <p>{momentText(change.at, lang)}</p>
-                    <p class="value">
-                      <b>{t.before}</b> {text(change.before)}
-                    </p>
-                    <p class="value">
-                      <b>{t.after}</b> {text(change)}
-                    </p>
-                    {(change.before?.cut || now !== was) && (
-                      <Button onClick={() => void bringBack(change)}>{t.bringBack}</Button>
-                    )}
+                    <details>
+                      <summary>
+                        <b>{cellPlace(store.layout, store.sheet, change, lang)}</b>{" "}
+                        <span>{momentText(change.at, lang)}</span>
+                      </summary>
+                      <p class="value">
+                        <b>{t.before}</b> {text(change.before)}
+                      </p>
+                      <p class="value">
+                        <b>{t.after}</b> {text(change)}
+                      </p>
+                      {(change.before?.cut || now !== was) && (
+                        <Button onClick={() => void bringBack(change)}>{t.bringBack}</Button>
+                      )}
+                    </details>
                   </li>
                 );
               })}
