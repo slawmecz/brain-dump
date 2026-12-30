@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import * as v from "valibot";
 import { checkLayout, hasDesk, type Layout } from "../src/core/layout";
 import { applyPatch, PatchError, type PatchOp } from "../src/core/patch";
+import { builtInTemplates, newId, projectFrom } from "../src/core/starters";
 import { mostCost, usedBy, type Budget, type Used } from "./budget";
 import { hiddenNotes, saveLayout, undoTarget, type Hidden } from "./layouts";
 
@@ -54,6 +55,25 @@ The layout format:
 - Formula: numbers, + - * / and brackets, the ids of other columns in the same row, and round(x, step), min, max, abs. In days pages also day (day of the month), days (days in the month), month and year; in months pages month and year. In lists also nr (the row's number under its date) and gap (days since the previous date).
 - Summary: {fn: "sum" | "avg" | "count" | "min" | "max" | "ytd" (total since January / average per month), per (optional): "days" for an average per day so far instead of per filled cell, round (optional): a step such as 0.5, vs (optional): the id of a computed plan column, which adds the difference such as "120 (-35)", unit (optional): text after the value, label (optional): text before it}.`;
 
+const PROJECTS_PROMPT = `You are the assistant built into a notebook app for keeping track of projects. You talk with the owner, who may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: projects, their sections, a journal's columns, templates. You can't see or change what is written in it.
+
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
+
+Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something, say so plainly.
+
+Hiding a project, a section or a column keeps what was written there, and showing it again brings it back. So never change an existing id; rename through title or label, and hide a project or a section with "hidden": true rather than removing it. New ids use lowercase letters, digits and _, start with a letter and are unique in their list. Before hiding something that may hold entries, make sure that is what the owner wants.
+
+To start a project, call add_project with its title and a template. Make other changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Example: {"op": "add", "path": "/pages/1/sections/-", "from": null, "value": "{\\"id\\": \\"sprzet\\", \\"title\\": \\"Sprzęt\\", \\"kind\\": \\"notes\\"}"}. The value is JSON text. Put all operations for one request into one call. If a call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
+
+The layout format:
+- Layout: {v: 1, lang: "pl" | "en", fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order, templates (optional)}.
+- The first page is the desk: {id, kind: "desk", title}. It shows the to-do list and today's line of every project; only its title can change.
+- A project: {id, kind: "project", title (up to 40 characters), note (optional): a line under the title, hidden (optional): true, sections: 1 to 12}.
+- A section: {id, title, kind: "journal" | "notes", hint (optional): what an entry should hold, shown where one is added, hidden (optional): true}. A project has one journal at most.
+- A journal has a line a day. fields: 1 to 4 columns [{id, label (up to 60 characters), type: "text" | "number", unit (optional, up to 10 characters, shown after a number), total (optional, numbers only): "sum" | "avg" for the month}]. On the desk, a number column with the id "hours" adds up the week.
+- A section of kind "notes" holds entries, each a title and a text.
+- templates (optional, up to 12): [{id, title, sections: as above, without id and hidden}]. A new project starts from one of them or from a built-in template: research, sport or blank.`;
+
 const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "change_layout",
@@ -90,6 +110,28 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
   },
 ];
+
+const ADD_PROJECT: Anthropic.Beta.BetaTool = {
+  name: "add_project",
+  description:
+    "Starts a new project, at the end of the tabs, with the sections of a template. " +
+    "It is checked and saved as a new version, or the mistakes are reported back.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      title: { type: "string", description: "The project's name, up to 40 characters" },
+      template: {
+        type: "string",
+        description: "research, sport, blank, or the id of one of the notebook's templates",
+      },
+    },
+    required: ["title", "template"],
+    additionalProperties: false,
+  },
+};
+
+const NewProject = v.object({ title: v.string(), template: v.string() });
 
 const Operations = v.object({
   operations: v.pipe(
@@ -166,10 +208,17 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   let changed = false;
   let toolRuns = 0;
 
+  // A notebook of projects has its own prompt and one more tool; it stays one of projects.
+  const projects = !!layout && hasDesk(layout);
+  const tools = projects ? [...TOOLS, ADD_PROJECT] : TOOLS;
   // Stays the same for the whole turn: model replies are sent back as they came, so the
   // reasoning in them stays valid (it is tied to the exact conversation before it).
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
-    { type: "text", text: PROMPT, cache_control: { type: "ephemeral" } },
+    {
+      type: "text",
+      text: projects ? PROJECTS_PROMPT : PROMPT,
+      cache_control: { type: "ephemeral" },
+    },
     { type: "text", text: `The current layout:\n${JSON.stringify(layout)}` },
   ];
   const messages: Anthropic.Beta.BetaMessageParam[] = turn.chat.map((m) => ({
@@ -178,7 +227,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   }));
 
   // A token is at least one byte of text, so the prompt has at most this many tokens.
-  let prompt = bytes({ system, tools: TOOLS, messages }) + MARGIN;
+  let prompt = bytes({ system, tools, messages }) + MARGIN;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const most = mostCost(MODEL, prompt, MAX_TOKENS);
@@ -193,7 +242,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         cache_control: { type: "ephemeral" },
-        tools: TOOLS,
+        tools,
         system,
         messages,
       });
@@ -246,6 +295,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       if (!target) return ["There is no earlier change to take back.", true];
       return save(target.layout, "Took back the last change.", target.restores);
     }
+    if (name === "add_project" && projects) return addProject(input);
     if (name !== "change_layout") return [`There is no tool called ${name}.`, true];
     const parsed = v.safeParse(Operations, input);
     if (!parsed.success) return ["The operations don't match the tool's schema.", true];
@@ -258,6 +308,21 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
       throw e;
     }
     return save(next, "Saved.", null);
+  }
+
+  /** A project made as the desk's new-project line makes it. */
+  async function addProject(input: unknown) {
+    const parsed = v.safeParse(NewProject, input);
+    if (!parsed.success || !layout)
+      return ["The input doesn't match the tool's schema.", true] as const;
+    const { title, template: id } = parsed.output;
+    const template = [...builtInTemplates(layout.lang), ...(layout.templates ?? [])].find(
+      (t) => t.id === id,
+    );
+    if (!template) return [`There is no template ${id}.`, true] as const;
+    const name = title.trim() || template.title;
+    const project = { ...projectFrom(template, newId(name, "project")), title: name };
+    return save({ ...layout, pages: [...layout.pages, project] }, "Saved.", null);
   }
 
   async function save(next: unknown, done: string, restores: number | null) {

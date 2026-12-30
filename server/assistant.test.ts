@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import { starterLayout, type Layout } from "../src/core/layout";
+import { starterLayout, type Layout, type PageOf } from "../src/core/layout";
+import { builtInTemplates, projectFrom, projectsLayout } from "../src/core/starters";
 import type { Bindings } from "./app";
 import type { Claude } from "./assistant";
 import { hiddenNotes } from "./layouts";
@@ -57,7 +58,7 @@ const op = (kind: string, path: string, value?: unknown) => ({
 const results = (request: Request) =>
   request.messages.at(-1)!.content as Anthropic.Beta.BetaToolResultBlockParam[];
 
-async function setup(steps: Step[], bindings: Partial<Bindings> = {}) {
+async function setup(steps: Step[], bindings: Partial<Bindings> = {}, first = starterLayout("pl")) {
   const claude = new FakeClaude(steps);
   const t = testApp(
     {
@@ -69,12 +70,12 @@ async function setup(steps: Step[], bindings: Partial<Bindings> = {}) {
     { claude: () => claude },
   );
   const { browser, user } = await signUp(t, "kasia@example.com");
-  await browser.json("/layout", { base: 0, layout: starterLayout("pl") });
+  await browser.json("/layout", { base: 0, layout: first });
   const ask = (said = "Zmień nazwę pierwszej zakładki na Praca") =>
     browser.call("/assistant", { chat: [{ role: "user", text: said }] });
   const current = async () => {
     const reply = await browser.json("/sync", {
-      app: 1,
+      app: 2,
       user: user.id,
       cursor: 0,
       layoutVersion: 0,
@@ -93,6 +94,10 @@ const month = async (key: string) =>
 /** As if other requests had already spent this much (in millionths of a dollar). */
 const spend = (key: string, amount: number) =>
   env.DB.prepare(`INSERT INTO ai_month (month, spent) VALUES (?, ?)`).bind(key, amount).run();
+
+const template = (id: string) => builtInTemplates("pl").find((t) => t.id === id)!;
+/** A new notebook of projects: the desk and a Research project. */
+const projects = () => projectsLayout(template("research"), "pl");
 
 describe("assistant", () => {
   it("is only for accounts on the list", async () => {
@@ -394,6 +399,96 @@ describe("assistant", () => {
         is_error: true,
         content: "Not saved: a notebook of tables can't become one of projects, or back.",
       },
+    ]);
+    expect((await current()).version).toBe(1);
+  });
+
+  it("talks about projects in a notebook of projects, and starts one from a template", async () => {
+    const { ask, claude, current } = await setup(
+      [
+        tool("add_project", { title: "Sport 2027", template: "sport" }),
+        text("Dodałem projekt Sport 2027."),
+      ],
+      {},
+      projects(),
+    );
+    expect(await (await ask("Dodaj projekt Sport 2027 z szablonu sportowego")).json()).toEqual({
+      reply: "Dodałem projekt Sport 2027.",
+      changed: true,
+      undo: { base: 2, version: 1 },
+    });
+    const { data } = await current();
+    const added = data.pages.at(-1) as PageOf<"project">;
+    expect(data.pages).toHaveLength(3);
+    expect(added).toMatchObject({ kind: "project", title: "Sport 2027" });
+    expect(added.id).toMatch(/^sport_2027_[a-z0-9]{4}$/);
+    expect(added.sections).toEqual(projectFrom(template("sport"), added.id).sections);
+
+    const [first, second] = claude.requests;
+    expect(first.tools!.map((t) => (t as { name: string }).name)).toEqual([
+      "change_layout",
+      "undo_layout",
+      "add_project",
+    ]);
+    const system = first.system as Anthropic.Beta.BetaTextBlockParam[];
+    expect(system[0].text).toMatch(
+      /^You are the assistant built into a notebook app for keeping track of projects\./,
+    );
+    expect(results(second)).toMatchObject([{ content: "Saved.", is_error: false }]);
+  });
+
+  it("hands a template it doesn't know back to the model, and saves nothing", async () => {
+    const { ask, claude, current } = await setup(
+      [tool("add_project", { title: "Obiady", template: "cooking" }), text("Nie ma takiego.")],
+      {},
+      projects(),
+    );
+    expect(await (await ask("Dodaj projekt z szablonu gotowania")).json()).toEqual({
+      reply: "Nie ma takiego.",
+      changed: false,
+    });
+    expect(results(claude.requests[1])).toMatchObject([
+      { content: "There is no template cooking.", is_error: true },
+    ]);
+    expect((await current()).version).toBe(1);
+  });
+
+  it("makes a template when asked, and starts a project from it", async () => {
+    const clients = {
+      id: "klienci",
+      title: "Klienci",
+      sections: ["Rozmowy", "Decyzje", "Faktury"].map((title) => ({ title, kind: "notes" })),
+    };
+    const { ask, current } = await setup(
+      [
+        change(op("add", "/templates", [clients])),
+        tool("add_project", { title: "Firma X", template: "klienci" }),
+        text("Zrobiłem szablon Klienci i z niego projekt Firma X."),
+      ],
+      {},
+      projects(),
+    );
+    const res = await ask(
+      "Zrób szablon do pracy z klientami: rozmowy, decyzje, faktury. I projekt Firma X z niego",
+    );
+    expect(res.status).toBe(200);
+    const { data, version } = await current();
+    expect(version).toBe(3);
+    expect(data.templates).toEqual([clients]);
+    const added = data.pages.at(-1) as PageOf<"project">;
+    expect(added.title).toBe("Firma X");
+    expect(added.sections.map((s) => s.id)).toEqual(["rozmowy", "decyzje", "faktury"]);
+  });
+
+  it("has no add_project in a notebook of tables", async () => {
+    const { ask, claude, current } = await setup([
+      tool("add_project", { title: "Sport", template: "sport" }),
+      text("Tego nie mogę zrobić."),
+    ]);
+    expect((await ask("Dodaj projekt Sport")).status).toBe(200);
+    expect(claude.requests[0].tools).toHaveLength(2);
+    expect(results(claude.requests[1])).toMatchObject([
+      { content: "There is no tool called add_project.", is_error: true },
     ]);
     expect((await current()).version).toBe(1);
   });
