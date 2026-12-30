@@ -29,10 +29,10 @@ Accounts are by invitation. The hosted copy runs at https://notes.slawek.page.
   its own), the database refuses to delete or overwrite history, and the History panel brings
   back any earlier value or table layout.
 - Export of all notes to a ZIP with Excel and CSV files.
-- An assistant that changes the tables or the projects, or writes a note in a table, when asked,
-  typed or spoken. It sees the layout of the notebook; of the notes, only one it would write over
-  (it asks first) and the names of the items in a yearly table it writes in. What it writes is a
-  new version like any other.
+- An assistant that changes the tables or the projects, or writes a note when asked, typed or
+  spoken: in a table, or in a project a line of its journal, an entry or a to-do. It sees the
+  layout of the notebook; of the notes, only one it would write over (it asks first) and the names
+  of the items in a yearly table it writes in. What it writes is a new version like any other.
 - Tables can also be changed by hand: a new tab of one of four kinds, new columns, and tabs,
   columns and the rows of a yearly table moved or hidden. Hiding keeps what was written.
 - English or Polish, per account.

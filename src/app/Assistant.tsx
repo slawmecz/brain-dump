@@ -63,6 +63,8 @@ const SpeechRecognition = (globalThis as { webkitSpeechRecognition?: new () => R
 interface Props {
   t: Strings;
   lang: Lang;
+  /** A notebook of projects, whose assistant also speaks of projects. */
+  projects: boolean;
   chat: ChatLine[];
   setChat: Dispatch<StateUpdater<ChatLine[]>>;
   /** Called after every answer: a change may have been saved even when the answer failed. */
@@ -76,7 +78,16 @@ interface Props {
  * A chat that changes how the notebook is built, and writes the notes it is asked to write.
  * It doesn't read the notes; the server shows it a cell only before writing over it.
  */
-export function Assistant({ t, lang, chat, setChat, onAnswer, takeBack, onClose }: Props) {
+export function Assistant({
+  t,
+  lang,
+  projects,
+  chat,
+  setChat,
+  onAnswer,
+  takeBack,
+  onClose,
+}: Props) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -188,7 +199,7 @@ export function Assistant({ t, lang, chat, setChat, onAnswer, takeBack, onClose 
         <Button onClick={onClose}>{t.close}</Button>
       </div>
       <div class="panel-log" ref={log}>
-        <p>{t.assistantIntro}</p>
+        <p>{projects ? t.assistantIntroProjects : t.assistantIntro}</p>
         {chat.map((line, i) => (
           <Fragment key={i}>
             <p class={line.role === "user" ? "asked" : "answered"}>

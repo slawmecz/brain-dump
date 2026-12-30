@@ -46,27 +46,104 @@ const layout: Layout = {
   ],
 };
 
-async function setup() {
+/** Projects: Sport, one whose hours Clockify fills, one of entries only and a hidden one. */
+const projects: Layout = {
+  v: 1,
+  lang: "pl",
+  fontSize: 20,
+  pages: [
+    { id: "desk", kind: "desk", title: "Biurko" },
+    {
+      id: "sport",
+      kind: "project",
+      title: "Sport",
+      sections: [
+        {
+          id: "log",
+          title: "Dziennik",
+          kind: "journal",
+          fields: [
+            { id: "training", label: "Trening", type: "text" },
+            { id: "run", label: "Bieg", type: "number", unit: "km", total: "sum" },
+          ],
+        },
+        { id: "records", title: "Rekordy", kind: "notes" },
+        { id: "plans", title: "Plany", kind: "notes", hidden: true },
+      ],
+    },
+    {
+      id: "thesis",
+      kind: "project",
+      title: "Doktorat",
+      clockify: "c0ffee01",
+      sections: [
+        {
+          id: "log",
+          title: "Dziennik",
+          kind: "journal",
+          fields: [
+            { id: "hours", label: "Godziny", type: "number" },
+            { id: "text", label: "Notatka", type: "text" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "books",
+      kind: "project",
+      title: "Książki",
+      sections: [{ id: "read", title: "Przeczytane", kind: "notes" }],
+    },
+    {
+      id: "garden",
+      kind: "project",
+      title: "Ogród",
+      hidden: true,
+      sections: [{ id: "ideas", title: "Pomysły", kind: "notes" }],
+    },
+  ],
+};
+
+/** What a notebook holds before the assistant writes: page, row, column, text. */
+type Seed = [string, string, string, string][];
+
+const tables: Seed = [
+  ["log", "2027-01-04", "note", "Dentysta 9:00"],
+  ["sport", "legs", "name", "Nogi"],
+  ["sport", "legs", "group", "gym"],
+  ["sport", "old", "name", "Stare"],
+  ["sport", "old", "hidden", "1"],
+  ["money", "rent", "name", "Czynsz"],
+];
+
+/** Milk was bought in December and is to buy again; the flowers stand on the list twice. */
+const desk: Seed = [
+  ["desk", "t1", "task", "Kupić mleko"],
+  ["desk", "t1", "done", "2026-12-20"],
+  ["desk", "t2", "task", "Kupić mleko"],
+  ["desk", "t3", "task", "Oddać książki"],
+  ["desk", "t4", "task", "Zapłacić rachunek"],
+  ["desk", "t4", "done", "2026-12-28"],
+  ["desk", "t5", "task", "Podlać kwiaty"],
+  ["desk", "t6", "task", "Podlać kwiaty"],
+];
+
+async function setup(book = layout, seed = tables) {
   const t = testApp();
   const { browser, user } = await signUp(t);
-  await browser.json("/layout", { base: 0, layout });
+  await browser.json("/layout", { base: 0, layout: book });
   const day = t.clock.now - DAY;
-  const seed = [
-    { page: "log", row: "2027-01-04", col: "note", value: "Dentysta 9:00", at: day },
-    { page: "sport", row: "legs", col: "name", value: "Nogi", at: day },
-    { page: "sport", row: "legs", col: "group", value: "gym", at: day },
-    { page: "sport", row: "old", col: "name", value: "Stare", at: day },
-    { page: "sport", row: "old", col: "hidden", value: "1", at: day },
-    { page: "money", row: "rent", col: "name", value: "Czynsz", at: day },
-  ];
   const sync = (cursor: number, cells: object[] = []) =>
     browser.json<{
       cursor: number;
       cells: { page: string; row: string; col: string; value: string }[];
-    }>("/sync", { app: 1, user: user.id, cursor, layoutVersion: 1, cells, now: t.clock.now });
-  const { cursor } = await sync(0, seed);
+    }>("/sync", { app: 4, user: user.id, cursor, layoutVersion: 1, cells, now: t.clock.now });
+  const { cursor } = await sync(
+    0,
+    seed.map(([page, row, col, value]) => ({ page, row, col, value, at: day })),
+  );
   const write = (entries: Entry[], replace = false) =>
-    writeNotes(env.DB, user.id, layout, entries, replace, t.clock.now);
+    writeNotes(env.DB, user.id, book, entries, replace, t.clock.now, "2027-01-05");
   const cells = async () =>
     (await env.DB.prepare(`SELECT page, row, col, value FROM cells ORDER BY page, row, col`).all())
       .results;
@@ -87,6 +164,9 @@ const entry = (tab: string, row: string, column: string, value: string) => ({
   column,
   value,
 });
+
+/** An entry with nothing wrong in it, in the notebook of projects. */
+const good = entry("sport", "2027-01-06", "training", "nogi");
 
 describe("notes written by the assistant", () => {
   it("are saved like typed ones, and a device gets them on its next sync", async () => {
@@ -244,5 +324,154 @@ describe("notes written by the assistant", () => {
     t.clock.now += DAY;
     expect(await write(hours)).toMatchObject({ written: [{ value: "7", was: "" }] });
     expect(await versions("log", "2027-01-05", "hours")).toEqual(["7"]);
+  });
+});
+
+describe("notes written by the assistant in a notebook of projects", () => {
+  it("are a line of a journal, a new entry in a section and new to-dos", async () => {
+    const { write, cells } = await setup(projects, desk);
+    const result = await write([
+      entry("sport", "2027-01-05", "run", "5"),
+      entry("sport", "2027-01-05", "training", "plecy"),
+      entry("sport", "records/new1", "title", "Wyciskanie 80 kg"),
+      entry("sport", "records/new1", "text", "Trzy powtórzenia"),
+      entry("desk", "new1", "task", "Zadzwonić do hydraulika"),
+      entry("desk", "new2", "task", "Oddać raport"),
+    ]);
+    if (!("written" in result)) throw new Error(result.error);
+    const rows = result.written.map((w) => w.row);
+    expect(rows.slice(0, 2)).toEqual(["2027-01-05", "2027-01-05"]);
+    expect(rows[2]).toMatch(/^records\/[0-9a-z]{13}$/);
+    expect(rows[3]).toBe(rows[2]);
+    // The desk lists to-dos by their rows: the two stand in the order they were asked for.
+    expect(rows[4] < rows[5]).toBe(true);
+    expect(result.text).toBe(
+      'Written: Sport · Dziennik · 5 stycznia 2027 · Bieg: "5"; ' +
+        'Sport · Dziennik · 5 stycznia 2027 · Trening: "plecy"; ' +
+        'Sport · Rekordy · Wyciskanie 80 kg · tytuł: "Wyciskanie 80 kg"; ' +
+        'Sport · Rekordy · Wyciskanie 80 kg · tekst: "Trzy powtórzenia"; ' +
+        'Biurko · Zadzwonić do hydraulika · treść: "Zadzwonić do hydraulika"; ' +
+        'Biurko · Oddać raport · treść: "Oddać raport".',
+    );
+    // A new to-do is only its text: nothing ticks it off or lifts it.
+    expect((await cells()).filter((c) => c.row === rows[4])).toEqual([
+      { page: "desk", row: rows[4], col: "task", value: "Zadzwonić do hydraulika" },
+    ]);
+  });
+
+  it("find a to-do by its text, tick it off, and change one only with the owner's yes", async () => {
+    const { write, cells, versions } = await setup(projects, desk);
+    // The one still to do is meant, not the one ticked off in December.
+    expect(await write([entry("desk", " kupić  mleko", "done", "2027-01-05")])).toEqual({
+      written: [{ page: "desk", row: "t2", col: "done", value: "2027-01-05", was: "" }],
+      text: 'Written: Biurko · Kupić mleko · zrobione: "2027-01-05".',
+    });
+    expect(await write([entry("desk", "Oddać książki", "now", "2027-01-05")])).toMatchObject({
+      written: [{ row: "t3", col: "now", value: "2027-01-05", was: "" }],
+    });
+
+    const before = await cells();
+    const longer = [entry("desk", "Oddać książki", "task", "Oddać książki do biblioteki")];
+    const unticked = [entry("desk", "Zapłacić rachunek", "done", "")];
+    expect(await write(longer)).toEqual({
+      error:
+        'Nothing was written. These cells already hold other text: Biurko · Oddać książki do biblioteki · treść: "Oddać książki". ' +
+        "Tell the owner what is there and ask whether to replace it or add to it.",
+    });
+    expect(await write(unticked)).toMatchObject({
+      error: expect.stringContaining('Biurko · Zapłacić rachunek · zrobione: "2026-12-28"'),
+    });
+    expect(await cells()).toEqual(before);
+
+    expect(await write(longer, true)).toMatchObject({
+      written: [{ row: "t3", col: "task", was: "Oddać książki" }],
+    });
+    expect(await write(unticked, true)).toMatchObject({
+      written: [{ row: "t4", col: "done", value: "", was: "2026-12-28" }],
+    });
+    expect(await versions("desk", "t3", "task")).toEqual([
+      "Oddać książki",
+      "Oddać książki do biblioteki",
+    ]);
+    expect(await versions("desk", "t4", "done")).toEqual(["2026-12-28", ""]);
+  });
+
+  it("write nothing where the projects and the desk have no place for it, and say why", async () => {
+    const { write, cells } = await setup(projects, desk);
+    const before = await cells();
+    const wrong: [Entry, string][] = [
+      [
+        entry("sport", "2027-01-05", "mood", "dobry"),
+        "The journal of Sport has no column mood. Its columns: training, run.",
+      ],
+      [
+        entry("sport", "2027-02-30", "run", "5"),
+        "2027-02-30 is not a day in the journal of Sport: its rows are dates, as 2027-01-04.",
+      ],
+      [
+        entry("sport", "jutro", "run", "5"),
+        "jutro is not a day in the journal of Sport: its rows are dates, as 2027-01-04.",
+      ],
+      [
+        entry("sport", "2029-01-01", "run", "5"),
+        "The journal of Sport takes days up to the end of 2028.",
+      ],
+      [
+        entry("thesis", "2027-01-05", "hours", "3"),
+        "The hours of Doktorat come from Clockify and can't be written.",
+      ],
+      [entry("books", "2027-01-05", "text", "Lem"), "Książki has no journal."],
+      [entry("garden", "ideas/new1", "title", "Róże"), "Ogród is hidden: show it again first."],
+      [
+        entry("sport", "plans/new1", "title", "Maraton"),
+        "Sport has no section of entries with the id plans. Its sections: records.",
+      ],
+      [
+        entry("thesis", "found/new1", "title", "Wynik"),
+        "Doktorat has no section of entries with the id found. It has none.",
+      ],
+      [
+        entry("sport", "records/r1", "text", "81 kg"),
+        "Entries already in Rekordy can't be changed; a new one is records/new1.",
+      ],
+      [
+        entry("sport", "records/new1", "task", "Wyciskanie"),
+        "An entry in Rekordy has a title and a text, not task.",
+      ],
+      [
+        entry("desk", "new1", "note", "Kupić chleb"),
+        "A to-do has the columns task, done and now, not note.",
+      ],
+      [
+        entry("desk", "Oddać książki", "done", "tak"),
+        "The column done of a to-do takes a date, as 2027-01-04, or nothing.",
+      ],
+      [entry("desk", "2027-01/new1", "task", "Kupić chleb"), "A new to-do is new1, with no month."],
+      [
+        entry("desk", "new1", "done", "2027-01-05"),
+        "A new to-do on Biurko needs its text: an entry in the column task.",
+      ],
+      [
+        entry("desk", "Umyć okna", "done", "2027-01-05"),
+        "No to-do on Biurko says Umyć okna. One is found by its whole text: ask the owner how it reads.",
+      ],
+      [
+        entry("desk", "Podlać kwiaty", "done", "2027-01-05"),
+        "More than one to-do on Biurko says Podlać kwiaty.",
+      ],
+    ];
+    const said = [];
+    // A good entry sent with the wrong one is not written either.
+    for (const [bad] of wrong) said.push(await write([bad, good]));
+    expect(said).toEqual(wrong.map(([, why]) => ({ error: `Nothing was written. ${why}` })));
+    expect(await cells()).toEqual(before);
+
+    // The last day the journal takes, and a day of years ago, which it shows when asked for.
+    expect(
+      await write([
+        entry("sport", "2028-12-31", "run", "5"),
+        entry("sport", "2019-06-01", "run", "8"),
+      ]),
+    ).toMatchObject({ written: [{ row: "2028-12-31" }, { row: "2019-06-01" }] });
   });
 });

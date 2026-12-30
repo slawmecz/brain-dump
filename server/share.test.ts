@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { AFTER_PUT_BACK } from "../scripts/epoch";
 import type { JournalField, Layout, Section } from "../src/core/layout";
+import { writeNotes } from "./notes";
 import { DAILY_LOADS, LIVE_LINKS, type Link } from "./share";
 import { Browser, DAY, signIn, SITE, signUp, testApp, type TestApp } from "./test-helpers";
 import { newToken, sha256 } from "./tokens";
@@ -205,6 +206,38 @@ describe("share links", () => {
       .bind(await sha256(forged), user.id, t.clock.now)
       .run();
     expect(await open(t, forged)).toEqual(unknown);
+  });
+
+  it("show what the assistant wrote in the project, and none of the to-dos it wrote", async () => {
+    const { t, user, link } = await setup();
+    const { key } = await link();
+    const write = (tab: string, row: string, column: string, value: string) =>
+      writeNotes(
+        env.DB,
+        user.id,
+        notebook(),
+        [{ tab, row, column, value }],
+        false,
+        t.clock.now,
+        "2027-01-05",
+      );
+    expect(await write("thesis", "2027-01-06", "text", "MARK-P1 written")).toHaveProperty(
+      "written",
+    );
+    expect(await write("desk", "new1", "task", "MARK-TODO written")).toHaveProperty("written");
+    expect(await write("desk", "MARK-TODO buy milk", "done", "2027-01-05")).toHaveProperty(
+      "written",
+    );
+    // A to-do has no place in a project, where a link would show it.
+    expect(await write("thesis", "new1", "task", "MARK-TODO in the thesis")).toHaveProperty(
+      "error",
+    );
+    expect(await write("thesis", "found/new1", "task", "MARK-TODO found")).toHaveProperty("error");
+
+    const answer = await open(t, key);
+    expect(answer.body).toContain("MARK-P1 written");
+    expect(marksIn(answer)).toEqual([]);
+    expect(await everything()).toContain("MARK-TODO written");
   });
 
   it("open no other route with a key, and nothing with a session alone (T4)", async () => {

@@ -79,7 +79,7 @@ const WORDS = {
 type Words = (typeof WORDS)[Lang];
 
 /** The day a row or column key stands for, if the app would show a cell of that key there. */
-function dayOf(key: string): Day | null {
+export function dayOf(key: string): Day | null {
   const [year, month, day] = key.split("-").map(Number);
   const valid =
     Number.isInteger(year) &&

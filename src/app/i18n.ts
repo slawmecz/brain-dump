@@ -42,6 +42,8 @@ const pl = {
   assistant: "Asystent",
   assistantIntro:
     "Napisz albo powiedz, co zmienić w tabelach albo co w nich wpisać, na przykład: „dodaj kolumnę Uwagi w zakładce Sen” albo „wpisz na jutro: dentysta 9:00”. Asystent nie przegląda Twoich notatek i wpisuje tylko to, o co poprosisz.",
+  assistantIntroProjects:
+    "Napisz albo powiedz, co zmienić w projektach albo co w nich wpisać, na przykład: „dodaj sekcję Wyniki do Badań”, „wpisz w dzienniku na dziś: przeczytałem dwa artykuły” albo „dodaj zadanie: wysłać raport”. Asystent nie przegląda Twoich notatek i wpisuje tylko to, o co poprosisz.",
   you: "Ty",
   yourMessage: "Twoja wiadomość",
   send: "Wyślij",
@@ -339,6 +341,8 @@ const en: typeof pl = {
   assistant: "Assistant",
   assistantIntro:
     "Write or say what to change in the tables or what to write in them, for example “add a Remarks column to Sleep” or “write for tomorrow: dentist at 9”. The assistant doesn't look through your notes and writes only what you ask for.",
+  assistantIntroProjects:
+    "Write or say what to change in the projects or what to write in them, for example “add a Results section to Research”, “write in today's journal: read two papers” or “add a to-do: send the report”. The assistant doesn't look through your notes and writes only what you ask for.",
   you: "You",
   yourMessage: "Your message",
   send: "Send",

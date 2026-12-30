@@ -64,15 +64,21 @@ The layout format:
 - Formula: numbers, + - * / and brackets, the ids of other columns in the same row, and round(x, step), min, max, abs. In days pages also day (day of the month), days (days in the month), month and year; in months pages month and year. In lists also nr (the row's number under its date) and gap (days since the previous date).
 - Summary: {fn: "sum" | "avg" | "count" | "min" | "max" | "ytd" (total since January / average per month), per (optional): "days" for an average per day so far instead of per filled cell, round (optional): a step such as 0.5, vs (optional): the id of a computed plan column, which adds the difference such as "120 (-35)", unit (optional): text after the value, label (optional): text before it}.`;
 
-const PROJECTS_PROMPT = `You are the assistant built into a notebook app for keeping track of projects. You talk with the owner, who may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: projects, their sections, a journal's columns, templates. You can't see or change what is written in it.
+const PROJECTS_PROMPT = `You are the assistant built into a notebook app for keeping track of projects. You talk with the owner, who may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: projects, their sections, a journal's columns, templates. You can also write into it, a line of a project's journal, an entry in one of its sections or a to-do, but only when the owner asks you to write, change or remove a particular one, or to tick a to-do off: never on your own, never to tidy up. You don't see what is written; write_notes shows you a text only when you would write over it.
 
-Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed or wrote, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
 
 Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something, say so plainly.
 
 Hiding a project, a section or a column keeps what was written there, and showing it again brings it back. So never change an existing id; rename through title or label, and hide a project or a section with "hidden": true rather than removing it. New ids use lowercase letters, digits and _, start with a letter and are unique in their list. Before hiding something that may hold entries, make sure that is what the owner wants.
 
 To start a project, call add_project with its title and a template. Make other changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Example: {"op": "add", "path": "/pages/1/sections/-", "from": null, "value": "{\\"id\\": \\"sprzet\\", \\"title\\": \\"Sprzęt\\", \\"kind\\": \\"notes\\"}"}. The value is JSON text. Put all operations for one request into one call. If a call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
+
+Write with write_notes, all entries of one request in one call. An entry names a tab by its id, a row and a column:
+- a line of a journal: the tab is the project, the row is the date, as 2027-01-04, and the column is the id of one of the journal's columns. The journal takes days up to the end of next year. Hours that come from Clockify (a project with clockify) can't be written.
+- a new entry in a section of kind "notes": the tab is the project and the row is the section's id and /new1, as findings/new1 (/new2 for a second one), with entries in the columns title and text. Entries already there can't be changed.
+- a to-do: the tab is the desk. A new one is the row new1 (new2 for a second one) with its text in the column task. One already there has its whole text as its row. To tick it off, write the day it was done, usually today, in its column done, and only when the owner says it is done. Today's date in its column now lifts it into the short list of what is being done now. An empty value takes either back.
+Count dates from today, given at the end. If write_notes says a cell already holds other text, tell the owner what is there and ask whether to replace it or add to it; only after they answer, write again with replace true and the whole new text. Then say exactly what you wrote where, with the names the owner sees: the project, the date and the column label, or the to-do.
 
 The layout format:
 - Layout: {v: 1, lang: "pl" | "en", numbers (optional, the app keeps it when lang changes: leave it as it is), fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order, templates (optional)}.
@@ -120,11 +126,11 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
-/** Only in a notebook of tables: one of projects keeps its notes to the owner. */
-const WRITE_NOTES: Anthropic.Beta.BetaTool = {
+/** One tool for both kinds of notebook: they differ in what its rows and columns name. */
+const writeNotesTool = (where: string, row: string, column: string): Anthropic.Beta.BetaTool => ({
   name: "write_notes",
   description:
-    "Writes notes into the tables, only those the owner asked for. Every earlier text stays " +
+    `Writes notes into ${where}, only those the owner asked for. Every earlier text stays ` +
     "in the history. Nothing is written when an entry is wrong, or when a cell holds other " +
     "text and replace is false.",
   strict: true,
@@ -137,8 +143,8 @@ const WRITE_NOTES: Anthropic.Beta.BetaTool = {
           type: "object",
           properties: {
             tab: { type: "string", description: "The id of the tab" },
-            row: { type: "string", description: "A date, a month, an item's name, or new1" },
-            column: { type: "string", description: "A field id, a date, 2027-01:in, or name" },
+            row: { type: "string", description: row },
+            column: { type: "string", description: column },
             value: { type: "string", description: "The whole text of the cell; empty clears it" },
           },
           required: ["tab", "row", "column", "value"],
@@ -153,7 +159,19 @@ const WRITE_NOTES: Anthropic.Beta.BetaTool = {
     required: ["entries", "replace"],
     additionalProperties: false,
   },
-};
+});
+
+const WRITE_NOTES = writeNotesTool(
+  "the tables",
+  "A date, a month, an item's name, or new1",
+  "A field id, a date, 2027-01:in, or name",
+);
+
+const WRITE_PROJECT_NOTES = writeNotesTool(
+  "the projects and the to-do list",
+  "A date, a section id and /new1, a to-do's text, or new1",
+  "A journal column's id; title or text; task, done or now",
+);
 
 const ADD_PROJECT: Anthropic.Beta.BetaTool = {
   name: "add_project",
@@ -268,7 +286,7 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
 
   // A notebook of projects has its own prompt and tools; it stays one of projects.
   const projects = !!layout && hasDesk(layout);
-  const tools = [...TOOLS, projects ? ADD_PROJECT : WRITE_NOTES];
+  const tools = [...TOOLS, ...(projects ? [ADD_PROJECT, WRITE_PROJECT_NOTES] : [WRITE_NOTES])];
   // Stays the same for the whole turn: model replies are sent back as they came, so the
   // reasoning in them stays valid (it is tied to the exact conversation before it).
   const system: Anthropic.Beta.BetaTextBlockParam[] = [
@@ -351,12 +369,12 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
   async function runTool(name: string, input: unknown): Promise<readonly [string, boolean]> {
     toolRuns += name === "write_notes" ? 2 : 1;
     if (toolRuns > MAX_TOOL_RUNS) return ["Too many changes in one go. Stop here.", true];
-    if (name === "write_notes" && !projects) {
+    if (name === "write_notes") {
       const parsed = v.safeParse(Notes, input);
       if (!parsed.success) return ["The entries don't match the tool's schema.", true];
       if (!layout) return ["This notebook has no layout yet.", true];
       const { entries, replace } = parsed.output;
-      const result = await writeNotes(db, user, layout, entries, replace, now());
+      const result = await writeNotes(db, user, layout, entries, replace, now(), turn.today);
       if ("error" in result) return [result.error, true];
       for (const cell of result.written) {
         const same = notes.find(

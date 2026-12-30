@@ -1,8 +1,9 @@
+import { HOURS } from "../src/core/desk";
 import { itemsOf } from "../src/core/items";
-import type { Layout, Page } from "../src/core/layout";
+import type { Layout, Page, PageOf } from "../src/core/layout";
 import { cellPlace } from "../src/core/place";
 import { newRowId, NOTE_LIMIT, Sheet } from "../src/core/sheet";
-import { shownBy } from "../src/export/tables";
+import { dayOf, shownBy } from "../src/export/tables";
 import { noRoom, takeVersions } from "./allowance";
 import { save, type Cell } from "./sync";
 
@@ -27,13 +28,18 @@ export type WriteResult = { written: Written[]; text: string } | { error: string
 
 /** A row the request adds: "new1", or "2027-01/new1" in a list kept per month. */
 const NEW_ROW = /^(?:(\d{4}-\d{2})\/)?new(\d{1,2})$/;
+/** An entry the request adds to a section of a project: "findings/new1". */
+const NEW_ENTRY = /^[^/]+\/new\d{1,2}$/;
+/** What a to-do holds: its text, and the days it was ticked off and lifted into NOW. */
+const TASK_COLUMNS = ["task", "done", "now"];
 /** The most of a note's text the model is shown when it would write over it. */
 const SHOWN = 2000;
 
-const ITEM_ROWS = `
+// What rows are found by: an item's name, and a to-do's text with whether it is ticked off.
+const NAMED_ROWS = `
   SELECT page, row, col, value FROM cells
   WHERE user = ?1 AND page IN (SELECT value FROM json_each(?2))
-    AND col IN ('name', 'group', 'hidden') AND value <> ''`;
+    AND col IN ('name', 'group', 'hidden', 'task', 'done') AND value <> ''`;
 
 const TARGETS = `
   SELECT c.page, c.row, c.col, c.value, c.at
@@ -53,8 +59,9 @@ const quote = (text: string) => `"${text.length > SHOWN ? `${text.slice(0, SHOWN
 
 /**
  * Writes notes the owner asked for, through the same save as typing, so every earlier text
- * stays in the history. Only cells the tables show are written, and nothing that holds other
- * text unless `replace` says the owner agreed; then nothing at all is written.
+ * stays in the history. Only cells the tables, the projects or the to-do list show are written,
+ * and nothing that holds other text unless `replace` says the owner agreed; then nothing at all
+ * is written. `today` is the owner's date, as 2027-01-04.
  */
 export async function writeNotes(
   db: D1Database,
@@ -63,6 +70,7 @@ export async function writeNotes(
   entries: Entry[],
   replace: boolean,
   now: number,
+  today: string,
 ): Promise<WriteResult> {
   const pages = new Map(layout.pages.map((p) => [p.id, p]));
   const problems: string[] = [];
@@ -71,13 +79,13 @@ export async function writeNotes(
     entries
       .filter((e) => !NEW_ROW.test(e.row))
       .map((e) => pages.get(e.tab))
-      .filter((p): p is Page => p?.kind === "items" || p?.kind === "ledger")
+      .filter((p): p is Page => p?.kind === "items" || p?.kind === "ledger" || p?.kind === "desk")
       .map((p) => p.id),
   );
   const known = new Sheet();
   if (named.size) {
     const { results } = await db
-      .prepare(ITEM_ROWS)
+      .prepare(NAMED_ROWS)
       .bind(user, JSON.stringify([...named]))
       .all<{ page: string; row: string; col: string; value: string }>();
     for (const c of results) known.set(c.page, c.row, c.col, c.value);
@@ -106,7 +114,98 @@ export async function writeNotes(
     });
   }
 
+  /** The id of a row the request adds: the same for each of its entries. */
+  function newRow(page: Page, asked: string): string {
+    const slot = `${page.id}\u001f${asked}`;
+    let id = added.get(slot);
+    if (!id) {
+      // A millisecond apart, so new rows stand in the order they were asked for.
+      do id = newRowId(now + added.size);
+      while ([...added.values()].includes(id) || known.rows(page.id).has(id));
+      added.set(slot, id);
+    }
+    return id;
+  }
+
+  /** A line of a project's journal, or a new entry in one of its sections. */
+  function projectRow(page: PageOf<"project">, { row, column }: Entry) {
+    if (page.hidden) return { problem: `${page.title} is hidden: show it again first.` };
+    const sections = page.sections.filter((s) => !s.hidden);
+    const slash = row.indexOf("/");
+    if (slash >= 0) {
+      const notes = sections.filter((s) => s.kind === "notes");
+      const section = notes.find((s) => s.id === row.slice(0, slash));
+      if (!section) {
+        const ids = notes.map((s) => s.id).join(", ");
+        return {
+          problem:
+            `${page.title} has no section of entries with the id ${row.slice(0, slash)}. ` +
+            (ids ? `Its sections: ${ids}.` : "It has none."),
+        };
+      }
+      if (!NEW_ENTRY.test(row)) {
+        return {
+          problem: `Entries already in ${section.title} can't be changed; a new one is ${section.id}/new1.`,
+        };
+      }
+      if (column !== "title" && column !== "text")
+        return { problem: `An entry in ${section.title} has a title and a text, not ${column}.` };
+      return `${section.id}/${newRow(page, row)}`;
+    }
+    const journal = sections.find((s) => s.kind === "journal");
+    if (!journal) return { problem: `${page.title} has no journal.` };
+    const day = dayOf(row);
+    if (!day) {
+      return {
+        problem: `${row} is not a day in the journal of ${page.title}: its rows are dates, as 2027-01-04.`,
+      };
+    }
+    // The app shows the journal's lines up to the end of next year.
+    const last = Number(today.slice(0, 4)) + 1;
+    if (day.year > last)
+      return { problem: `The journal of ${page.title} takes days up to the end of ${last}.` };
+    const field = journal.fields?.find((f) => f.id === column);
+    if (!field) {
+      const ids = (journal.fields ?? []).map((f) => f.id).join(", ");
+      return {
+        problem: `The journal of ${page.title} has no column ${column}. Its columns: ${ids}.`,
+      };
+    }
+    // The next reading from Clockify would write over them.
+    if (page.clockify && field.id === HOURS && field.type === "number")
+      return { problem: `The hours of ${page.title} come from Clockify and can't be written.` };
+    return row;
+  }
+
+  /** A to-do of the desk: a new one, or one found by its text. */
+  function taskRow(page: PageOf<"desk">, { row, column, value }: Entry) {
+    if (!TASK_COLUMNS.includes(column))
+      return { problem: `A to-do has the columns task, done and now, not ${column}.` };
+    if (column !== "task" && value && !dayOf(value)) {
+      return {
+        problem: `The column ${column} of a to-do takes a date, as 2027-01-04, or nothing.`,
+      };
+    }
+    const fresh = NEW_ROW.exec(row);
+    if (fresh)
+      return fresh[1] ? { problem: "A new to-do is new1, with no month." } : newRow(page, row);
+    const tasks = [...known.rows(page.id)].filter(([, cells]) => cells.get("task"));
+    const called = (list: typeof tasks) =>
+      list.filter(([, cells]) => sameName(cells.get("task")!, row));
+    // One ticked off long ago may say the same as one still to do: that one is meant.
+    const open = called(tasks.filter(([, cells]) => !cells.get("done")));
+    const found = open.length ? open : called(tasks);
+    if (found.length === 1) return found[0][0];
+    return {
+      problem: found.length
+        ? `More than one to-do on ${page.title} says ${row}.`
+        : `No to-do on ${page.title} says ${row}. One is found by its whole text: ask the owner how it reads.`,
+    };
+  }
+
   function rowOf(page: Page, entry: Entry): string | { problem: string } {
+    if (page.kind === "project") return projectRow(page, entry);
+    if (page.kind === "desk") return taskRow(page, entry);
     const fresh = NEW_ROW.exec(entry.row);
     if (fresh) {
       const [, month] = fresh;
@@ -119,13 +218,7 @@ export async function writeNotes(
             : `${page.title} is not kept per month: a new row is new1.`,
         };
       if (page.kind !== "list" && month) return { problem: `A new item is new1, with no month.` };
-      const slot = `${page.id}\u001f${entry.row}`;
-      let id = added.get(slot);
-      if (!id) {
-        do id = newRowId(now);
-        while ([...added.values()].includes(id) || known.rows(page.id).has(id));
-        added.set(slot, id);
-      }
+      const id = newRow(page, entry.row);
       return month ? `${month}/${id}` : id;
     }
     if (page.kind === "list") {
@@ -158,8 +251,11 @@ export async function writeNotes(
     seen.add(key(cell));
     if (cell.value.length > NOTE_LIMIT) problems.push(`The text for ${where} is too long.`);
     const itemColumn = page.kind === "items" || page.kind === "ledger";
+    // A to-do's place was checked with its row: `shown` looks for its text, and that of a new
+    // one is only being written.
+    const placed = page.kind === "desk" || shown(cell);
     if (
-      !shown(cell) ||
+      !placed ||
       (itemColumn && (cell.col === "order" || cell.col === "show")) ||
       (cell.added && cell.col === "group" && !cell.value)
     ) {
@@ -170,8 +266,11 @@ export async function writeNotes(
     const page = pages.get(slot.split("\u001f")[0])!;
     const mine = cells.filter((c) => c.page === page.id && c.row.split("/").at(-1) === id);
     if (!mine.some((c) => c.value)) problems.push(`A new row in ${page.title} needs some text.`);
-    if (page.kind !== "list" && !mine.some((c) => c.col === "name" && c.value.trim()))
+    const item = page.kind === "items" || page.kind === "ledger";
+    if (item && !mine.some((c) => c.col === "name" && c.value.trim()))
       problems.push(`A new item in ${page.title} needs a name: an entry in the column name.`);
+    if (page.kind === "desk" && !mine.some((c) => c.col === "task" && c.value.trim()))
+      problems.push(`A new to-do on ${page.title} needs its text: an entry in the column task.`);
   }
   if (problems.length) return { error: `Nothing was written. ${problems.join(" ")}` };
 

@@ -6,6 +6,7 @@ import { builtInTemplates, projectFrom, projectsLayout } from "../src/core/start
 import type { Bindings } from "./app";
 import type { Claude } from "./assistant";
 import { hiddenNotes } from "./layouts";
+import type { Written } from "./notes";
 import { DAY, signUp, SITE, testApp } from "./test-helpers";
 
 type Request = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -50,6 +51,7 @@ const undo = () => tool("undo_layout", {});
 const write = (replace: boolean, ...entries: unknown[]) =>
   tool("write_notes", { entries, replace });
 const hours = (value: string, row = "2027-01-05") => ({ tab: "log", row, column: "hours", value });
+const todo = (row: string, column: string, value: string) => ({ tab: "desk", row, column, value });
 const op = (kind: string, path: string, value?: unknown) => ({
   op: kind,
   path,
@@ -86,8 +88,41 @@ async function setup(steps: Step[], bindings: Partial<Bindings> = {}, first = st
     });
     return reply.layout as { version: number; data: Layout };
   };
-  return { t, claude, browser, user, ask, current };
+  /** As the app takes notes back: a minute later it writes what they held before. */
+  const takeBack = (notes: Written[]) => {
+    t.clock.now += 60_000;
+    return browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: notes.map(({ page, row, col, was }) => ({
+        page,
+        row,
+        col,
+        value: was,
+        at: t.clock.now,
+      })),
+    });
+  };
+  return { t, claude, browser, user, ask, current, takeBack };
 }
+
+/** What the desk holds of its to-dos. */
+const desk = async () =>
+  (
+    await env.DB.prepare(
+      `SELECT col, value FROM cells WHERE page = 'desk' AND value <> '' ORDER BY col`,
+    ).all()
+  ).results;
+
+/** Every text a column has held, the oldest first. */
+const versions = async (col: string) =>
+  (
+    await env.DB.prepare(`SELECT value FROM history WHERE col = ? ORDER BY at, id`)
+      .bind(col)
+      .all<{ value: string }>()
+  ).results.map((h) => h.value);
 
 const month = async (key: string) =>
   (await env.DB.prepare(`SELECT spent, held FROM ai_month WHERE month = ?`)
@@ -434,6 +469,7 @@ describe("assistant", () => {
       "change_layout",
       "undo_layout",
       "add_project",
+      "write_notes",
     ]);
     const system = first.system as Anthropic.Beta.BetaTextBlockParam[];
     expect(system[0].text).toMatch(
@@ -502,27 +538,147 @@ describe("assistant", () => {
     expect((await current()).version).toBe(1);
   });
 
-  it("writes no notes in a notebook of projects", async () => {
+  it("writes a journal's line, an entry and a to-do in a notebook of projects when asked", async () => {
+    const book = projects();
+    const research = book.pages[1].id;
     const { ask, claude, current } = await setup(
       [
-        tool("write_notes", {
-          entries: [{ tab: "desk", row: "new1", column: "task", value: "Kupić mleko" }],
-          replace: false,
-        }),
-        text("Tego nie mogę zrobić."),
+        write(
+          false,
+          { tab: research, row: "2027-01-05", column: "text", value: "Czytałem o aliasingu" },
+          { tab: research, row: "wyniki/new1", column: "title", value: "Filtr pomaga" },
+          todo("new1", "task", "Kupić mleko"),
+        ),
+        text("Wpisałem notatkę i wynik w Badaniach, a na listę dopisałem mleko."),
+      ],
+      {},
+      book,
+    );
+    const said = "Wpisz w Badaniach na dziś: czytałem o aliasingu, dodaj wynik i dopisz mleko";
+    expect(await (await ask(said)).json()).toEqual({
+      reply: "Wpisałem notatkę i wynik w Badaniach, a na listę dopisałem mleko.",
+      changed: false,
+      notes: [
+        { page: research, row: "2027-01-05", col: "text", value: "Czytałem o aliasingu", was: "" },
+        {
+          page: research,
+          row: expect.stringMatching(/^wyniki\/[0-9a-z]{13}$/),
+          col: "title",
+          value: "Filtr pomaga",
+          was: "",
+        },
+        {
+          page: "desk",
+          row: expect.stringMatching(/^[0-9a-z]{13}$/),
+          col: "task",
+          value: "Kupić mleko",
+          was: "",
+        },
+      ],
+    });
+    expect(results(claude.requests[1])).toMatchObject([
+      {
+        content:
+          'Written: Badania · Dziennik · 5 stycznia 2027 · Notatka: "Czytałem o aliasingu"; ' +
+          'Badania · Wyniki · Filtr pomaga · tytuł: "Filtr pomaga"; ' +
+          'Biurko · Kupić mleko · treść: "Kupić mleko".',
+        is_error: false,
+      },
+    ]);
+    expect(await desk()).toEqual([{ col: "task", value: "Kupić mleko" }]);
+    expect((await current()).version).toBe(1);
+
+    // The model is told the rule as in a notebook of tables: only what the owner asked for.
+    const [first] = claude.requests;
+    expect(first.tools!.at(-1)).toMatchObject({
+      name: "write_notes",
+      description: expect.stringContaining("only those the owner asked for"),
+    });
+    expect((first.system as Anthropic.Beta.BetaTextBlockParam[])[0].text).toContain(
+      "only when the owner asks you to write, change or remove a particular one, or to tick a " +
+        "to-do off: never on your own, never to tidy up",
+    );
+  });
+
+  it("ticks a to-do off only when asked, and the tick can be taken back", async () => {
+    const { ask, claude, takeBack } = await setup(
+      [
+        write(false, todo("new1", "task", "Kupić mleko")),
+        text("Dopisałem."),
+        write(false, todo("kupić mleko", "done", "2027-01-05")),
+        text("Odhaczyłem."),
       ],
       {},
       projects(),
     );
-    expect(await (await ask("Dopisz do listy: kupić mleko")).json()).toEqual({
-      reply: "Tego nie mogę zrobić.",
+    await ask("Dopisz zadanie: kupić mleko");
+    expect(await desk()).toEqual([{ col: "task", value: "Kupić mleko" }]);
+
+    const ticked = await (await ask("Mleko kupione, odhacz")).json<{ notes: Written[] }>();
+    expect(ticked.notes).toMatchObject([
+      { page: "desk", col: "done", value: "2027-01-05", was: "" },
+    ]);
+    expect(results(claude.requests[3])).toMatchObject([
+      { content: 'Written: Biurko · Kupić mleko · zrobione: "2027-01-05".', is_error: false },
+    ]);
+    expect(await desk()).toEqual([
+      { col: "done", value: "2027-01-05" },
+      { col: "task", value: "Kupić mleko" },
+    ]);
+
+    await takeBack(ticked.notes);
+    expect(await desk()).toEqual([{ col: "task", value: "Kupić mleko" }]);
+    expect(await versions("done")).toEqual(["2027-01-05", ""]);
+  });
+
+  it("hands back a journal's line before writing over it, keeps it in the history, and the app can bring it back", async () => {
+    const book = projects();
+    const research = book.pages[1].id;
+    const line = (value: string) => ({ tab: research, row: "2027-01-04", column: "text", value });
+    const { t, ask, claude, browser, user, takeBack } = await setup(
+      [
+        write(false, line("Seminarium")),
+        text("Wczoraj jest już wpisane: Pomiary. Zastąpić czy dopisać?"),
+        write(true, line("Pomiary, seminarium")),
+        text("Dopisałem seminarium."),
+      ],
+      {},
+      book,
+    );
+    const typed = { page: research, row: "2027-01-04", col: "text", value: "Pomiary" };
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [{ ...typed, at: t.clock.now - DAY }],
+    });
+    const stored = () =>
+      env.DB.prepare(`SELECT value FROM cells WHERE page = ?`).bind(research).first("value");
+
+    expect(await (await ask("Wpisz w Badaniach wczoraj: seminarium")).json()).toEqual({
+      reply: "Wczoraj jest już wpisane: Pomiary. Zastąpić czy dopisać?",
       changed: false,
     });
     expect(results(claude.requests[1])).toMatchObject([
-      { content: "There is no tool called write_notes.", is_error: true },
+      {
+        content:
+          "Nothing was written. These cells already hold other text: " +
+          'Badania · Dziennik · 4 stycznia 2027 · Notatka: "Pomiary". ' +
+          "Tell the owner what is there and ask whether to replace it or add to it.",
+        is_error: true,
+      },
     ]);
-    expect(await env.DB.prepare(`SELECT count(*) AS n FROM cells`).first("n")).toBe(0);
-    expect((await current()).version).toBe(1);
+    expect(await stored()).toBe("Pomiary");
+
+    const answer = await (await ask("Dopisz")).json<{ notes: Written[] }>();
+    expect(answer.notes).toEqual([{ ...typed, value: "Pomiary, seminarium", was: "Pomiary" }]);
+    expect(await stored()).toBe("Pomiary, seminarium");
+    expect(await versions("text")).toEqual(["Pomiary", "Pomiary, seminarium"]);
+
+    await takeBack(answer.notes);
+    expect(await stored()).toBe("Pomiary");
+    expect(await versions("text")).toEqual(["Pomiary", "Pomiary, seminarium", "Pomiary"]);
   });
 
   it("keeps numbers read as they were typed when it changes the language", async () => {

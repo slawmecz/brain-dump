@@ -4,6 +4,7 @@ import type { Plugin } from "vite";
 import { dayKey } from "../src/core/dates.ts";
 import { keepNumbers, numbersOf, type Layout } from "../src/core/layout.ts";
 import { sharedView } from "../src/core/share.ts";
+import { newRowId } from "../src/core/sheet.ts";
 import { isStarterCell } from "../src/core/starters.ts";
 import { demoNotebook, demoProjects } from "./demo.ts";
 
@@ -240,6 +241,24 @@ export function mockApi(): Plugin {
             today: string;
           };
           const said = chat.at(-1)?.text ?? "";
+          const pages = account.layout?.layout.pages ?? [];
+          const project = pages.find((p) => p.kind === "project");
+          if (/wpisz|write/i.test(said) && project) {
+            // In a notebook of projects: today's note in the first project, and a to-do.
+            const notes = [
+              { page: project.id, row: today, col: "text", value: "Pomiary" },
+              { page: pages[0].id, row: newRowId(), col: "task", value: "Oddać raport" },
+            ].map((note) => ({
+              ...note,
+              was: account.cells.get(`${note.page}|${note.row}|${note.col}`)?.value ?? "",
+            }));
+            for (const { was: _, ...note } of notes) account.put({ ...note, at: Date.now() });
+            return send(res, 200, {
+              reply: "Wpisałem notatkę na dziś i dopisałem zadanie.",
+              changed: false,
+              notes,
+            });
+          }
           if (/wpisz|write/i.test(said)) {
             const was = account.cells.get(`log|${today}|hours`)?.value ?? "";
             account.put({ page: "log", row: today, col: "hours", value: "7", at: Date.now() });

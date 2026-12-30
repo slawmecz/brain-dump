@@ -295,6 +295,7 @@ function Notebook({ store }: { store: Store }) {
           <Assistant
             t={t}
             lang={lang}
+            projects={modern}
             chat={chat}
             setChat={setChat}
             onAnswer={() => void syncer.run()}
