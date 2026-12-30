@@ -1,9 +1,12 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Lang } from "../core/dates";
 import type { Field, Summary } from "../core/layout";
-import { normalizeTime } from "../core/values";
+import { listKey } from "../core/lists";
+import { withLinks } from "../core/project";
+import { normalizeTime, uncounted } from "../core/values";
 
-/** Rough length of a total, as in "12,5", "6,5 h", "105 (-50)" against a plan, or "310/25,8". */
+/** Rough length of a total, as in "12,5", "6,5 h", "120 (-35)" against a plan, or "310/25,8". */
 function totalChars(s: Summary): number {
   if (s.fn === "ytd") return 10;
   const extra = (text?: string) => (text ? text.length + 1 : 0);
@@ -72,6 +75,22 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
 
 export const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 20;
 
+/**
+ * Column widths for a table that fills its box. The widths in em are estimates, and the box is a
+ * scrollbar narrower than the page once the table scrolls down: a table a little too wide gets
+ * narrower data columns, by a tenth at most, rather than a sliver to scroll sideways. Fixed
+ * columns (the day and its weekday) keep their width, as their labels just fit. Null when the
+ * table is too wide for that.
+ */
+export function fitColumns(width: number, fixedEm: number, dataEm: number) {
+  const rem = remPx();
+  const room = width - rem;
+  const shrink = (room - fixedEm * rem) / (dataEm * rem);
+  if (!dataEm || shrink >= 1) return (em: number) => `${em}em`;
+  if (shrink < 0.9) return null;
+  return (em: number, fixed?: boolean) => `${(100 * em * rem * (fixed ? 1 : shrink)) / room}%`;
+}
+
 /** Enter and the up and down arrows move between rows, like on paper going down a column. */
 function moveFocus(event: KeyboardEvent) {
   const down = event.key === "Enter" || event.key === "ArrowDown";
@@ -110,12 +129,21 @@ interface CellProps {
   onChange: (value: string) => void;
   type?: Field["type"];
   label: string;
+  /** How the notebook reads numbers (see numbersOf). */
+  numbers: Lang;
   multiline?: boolean;
+  /** Bullet points: "- " starts one and Enter the next (see core/lists.ts). Not in tables. */
+  lists?: boolean;
   onFocus?: () => void;
+  /** Shown while the cell is empty, such as what to write in it. */
+  placeholder?: string;
 }
 
-export function CellInput({ value, onChange, type, label, multiline, onFocus }: CellProps) {
+export function CellInput(props: CellProps) {
+  const { value, onChange, type, label, numbers, multiline, lists, onFocus, placeholder } = props;
   const numeric = type === "number" || type === "time";
+  // Shown in red, so that a typo is not quietly left out of a total.
+  const wrong = numeric && uncounted(type, value, numbers);
   // Only what was typed here is tidied up: just passing through a cell must not save its value
   // again, as that would make an old copy newer than a change made on another device.
   const typed = useRef(false);
@@ -124,9 +152,11 @@ export function CellInput({ value, onChange, type, label, multiline, onFocus }: 
     onChange(text);
   };
   const common = {
-    class: `cell ${type ?? "text"}`,
+    class: `cell ${type ?? "text"}${wrong ? " uncounted" : ""}`,
     value,
     "aria-label": label,
+    "aria-invalid": wrong || undefined,
+    placeholder,
     spellcheck: false,
     onFocus: () => {
       typed.current = false;
@@ -149,6 +179,21 @@ export function CellInput({ value, onChange, type, label, multiline, onFocus }: 
         rows={1}
         cols={1}
         ref={grow}
+        onBeforeInput={(e) => {
+          const box = e.currentTarget;
+          const edit = lists && listKey(e, box.value, box.selectionStart, box.selectionEnd);
+          if (!edit) return;
+          e.preventDefault();
+          // Typed through the browser, so that Ctrl+Z takes it back like any typing.
+          box.setSelectionRange(edit.from, edit.to);
+          if (!document.execCommand("insertText", false, edit.text)) {
+            box.setRangeText(edit.text);
+            grow(box);
+            input(box.value);
+          }
+          const cursor = edit.from + edit.text.length;
+          box.setSelectionRange(cursor, cursor);
+        }}
         onInput={(e) => {
           grow(e.currentTarget);
           input(e.currentTarget.value);
@@ -175,10 +220,72 @@ export function Button(props: {
   onClick: () => void;
   children: ComponentChildren;
   pressed?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <button type="button" class={props.pressed ? "pressed" : undefined} onClick={props.onClick}>
+    <button
+      type="button"
+      class={props.pressed ? "pressed" : undefined}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       {props.children}
     </button>
+  );
+}
+
+/** Text with its web addresses as links that open in a new tab; only http and https. */
+export function Linked({ text }: { text: string }) {
+  return (
+    <>
+      {withLinks(text).map((part, i) =>
+        typeof part === "string" ? (
+          part
+        ) : (
+          <a key={i} href={part.href} target="_blank" rel="noopener noreferrer">
+            {part.href}
+          </a>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A name in a box, saved on Enter or on leaving the box; left empty, it goes back. */
+export function NameBox(props: {
+  value: string;
+  label: string;
+  big?: boolean;
+  /** 40 for a name of a tab, project or section; 60 for a column. */
+  max?: number;
+  onSave: (name: string) => Promise<boolean>;
+}) {
+  const { value, label, big, max = 40, onSave } = props;
+  const [text, setText] = useState(value);
+  // Follows a name changed elsewhere, such as on another device. Not when the box first shows:
+  // the effect runs a frame later and would undo what was typed in that frame.
+  const shown = useRef(value);
+  useEffect(() => {
+    if (value === shown.current) return;
+    shown.current = value;
+    setText(value);
+  }, [value]);
+  return (
+    <input
+      class={big ? "cell name-box big" : "cell name-box"}
+      value={text}
+      maxLength={max}
+      aria-label={label}
+      autoComplete="off"
+      onInput={(e) => setText(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setText(value);
+      }}
+      onBlur={async () => {
+        const name = text.trim();
+        if (!name || name === value || !(await onSave(name))) setText(value);
+      }}
+    />
   );
 }

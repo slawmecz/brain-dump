@@ -69,7 +69,7 @@ export function ledgerTotals(
       const any = page.fields.some((f) => fieldTotals[f.id][m] !== null);
       if (!any) continue;
       const value = evaluate(expr, (name) =>
-        name in fieldTotals ? (fieldTotals[name][m] ?? 0) : null,
+        Object.hasOwn(fieldTotals, name) ? (fieldTotals[name][m] ?? 0) : null,
       );
       if (value === null) continue;
       if (total.running && m > 0) {

@@ -8,6 +8,7 @@ import {
   parseNumber,
   parseTime,
   roundTo,
+  uncounted,
 } from "./values";
 
 describe("parseNumber", () => {
@@ -15,11 +16,11 @@ describe("parseNumber", () => {
     ["4", 4],
     ["4,5", 4.5],
     ["4.5", 4.5],
-    [" 1 600 ", 1600],
-    ["6.200", 6200],
-    ["6.200,50", 6200.5],
-    ["900+1600", 2500],
-    ["900 + 1 600 + 500", 3000],
+    [" 1 500 ", 1500],
+    ["5.800", 5800],
+    ["5.800,50", 5800.5],
+    ["700+1500", 2200],
+    ["700 + 1 500 + 300", 2500],
     ["10+4", 14],
     ["-20", -20],
     ["+50", 50],
@@ -39,9 +40,51 @@ describe("parseNumber", () => {
   });
 
   it("treats the comma as a thousands separator in English", () => {
-    expect(parseNumber("6,200", "en")).toBe(6200);
+    expect(parseNumber("5,800", "en")).toBe(5800);
     expect(parseNumber("2.5", "en")).toBe(2.5);
-    expect(parseNumber("6,200")).toBe(6.2);
+    expect(parseNumber("5,800")).toBe(5.8);
+  });
+
+  it("reads a comma before one or two last digits as a decimal mark in English too", () => {
+    expect(parseNumber("81,4", "en")).toBe(81.4);
+    expect(parseNumber("12,50 kg", "en")).toBe(12.5);
+    expect(parseNumber("1,234", "en")).toBe(1234);
+    expect(parseNumber("1,234,56", "en")).toBe(123456);
+    expect(parseNumber("81,4")).toBe(81.4);
+  });
+
+  it("adds up amounts after a comma and a space, or a semicolon", () => {
+    expect(parseNumber("700, 1 500")).toBe(2200);
+    expect(parseNumber("700; 1500")).toBe(2200);
+    expect(parseNumber("700 zł, 1 500 zł, -200")).toBe(2000);
+    expect(parseNumber("1:30; 2:15")).toBe(3.75);
+    expect(parseNumber("700, 1,500", "en")).toBe(2200);
+    expect(parseNumber("700;")).toBe(700);
+  });
+
+  it("joins digits across spaces only in groups of thousands", () => {
+    expect(parseNumber("700 1500")).toBeNull();
+    expect(parseNumber("700 1 500")).toBeNull();
+    expect(parseNumber("4 5")).toBeNull();
+    expect(parseNumber("12 345 678")).toBe(12345678);
+  });
+
+  it("gives up at once on a long run of dots", () => {
+    expect(parseNumber(`1${".".repeat(99_998)}!`)).toBeNull();
+  });
+});
+
+describe("uncounted", () => {
+  it("marks digits that a number or time column cannot read", () => {
+    expect(uncounted("number", "700 1500", "pl")).toBe(true);
+    expect(uncounted("number", "ok. 5", "pl")).toBe(true);
+    expect(uncounted("number", "700, 1 500", "pl")).toBe(false);
+    expect(uncounted("number", "urlop", "pl")).toBe(false);
+    expect(uncounted("number", "", "pl")).toBe(false);
+    expect(uncounted("time", "25:00", "pl")).toBe(true);
+    expect(uncounted("time", "13:30", "pl")).toBe(false);
+    expect(uncounted("text", "700 1500", "pl")).toBe(false);
+    expect(uncounted("mark", "2 3", "pl")).toBe(false);
   });
 });
 
@@ -102,16 +145,16 @@ describe("parseDate", () => {
 
 describe("numbers on screen", () => {
   it("rounds to a step", () => {
-    expect(roundTo(105 / 31, 0.5)).toBe(3.5);
-    expect(roundTo(96 / 31, 0.5)).toBe(3);
+    expect(roundTo(80 / 31, 0.5)).toBe(2.5);
+    expect(roundTo(90 / 31, 0.5)).toBe(3);
     expect(roundTo(0.1 + 0.2, 0.1)).toBe(0.3);
   });
 
   it("formats the Polish way with a sign when asked", () => {
     const nbsp = "\u00a0";
     expect(formatNumber(3.5, "pl")).toBe("3,5");
-    expect(formatNumber(6200, "pl")).toBe(`6${nbsp}200`);
-    expect(formatNumber(-50, "pl", { sign: true })).toBe("-50");
+    expect(formatNumber(5800, "pl")).toBe(`5${nbsp}800`);
+    expect(formatNumber(-35, "pl", { sign: true })).toBe("-35");
     expect(formatNumber(5, "pl", { sign: true })).toBe("+5");
     expect(formatNumber(3.5, "en")).toBe("3.5");
   });

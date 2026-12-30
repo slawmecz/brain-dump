@@ -46,6 +46,49 @@ for (const { tab, kind, cell, typed, shows = typed } of cases) {
   });
 }
 
+test("says why a note waits when the server takes no more from this account today", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("**/api/sync", async (route) => {
+    const { cells } = route.request().postDataJSON() as { cells: unknown[] };
+    if (!cells.length) return route.fallback();
+    await route.fulfill({ status: 429, json: { error: "allowance" } });
+  });
+  await openApp(page);
+  await openTab(page, "Praca");
+  const day = (isMobile ? phone : laptop).day + 1;
+  const field = page.getByRole("textbox", { name: `Godz. ${day}.${month}.${year}`, exact: true });
+  await field.fill("7");
+  await field.press("Tab");
+
+  const status = page.getByRole("status").filter({ hasText: "Serwer przyjął już dziś" });
+  await expect(status).toContainText("resztę wyślę jutro");
+  await page.reload();
+  await expect(field).toHaveValue("7");
+});
+
+test("amounts after a comma add up, and digits the app cannot read show in red", async ({
+  page,
+  isMobile,
+}) => {
+  await openApp(page);
+  await openTab(page, "Budżet");
+  const roman = isMobile ? "XI" : "V";
+  const field = page.getByRole("textbox", { name: `Zakupy ${roman} Wyd.`, exact: true });
+  const column = await field.evaluate((el) => el.closest("td")!.cellIndex);
+  const total = page.locator("tfoot tr.summary > *").nth(column);
+
+  await field.fill("700 1500");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(field).toHaveCSS("color", "rgb(176, 0, 0)");
+  await expect(total).toHaveText("");
+
+  await field.fill("700, 1 500");
+  await expect(field).not.toHaveAttribute("aria-invalid");
+  await expect(total).toHaveText("2 200");
+});
+
 test("passing through a cell without typing changes nothing", async ({ page }) => {
   await openApp(page);
   const field = page.getByRole("textbox", { name: `Start 4.${month}.${year}`, exact: true });

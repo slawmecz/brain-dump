@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { starterLayout } from "../core/layout";
+import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { Store } from "./store";
 import { Syncer, type SyncState } from "./sync";
 
@@ -19,23 +20,29 @@ interface Sent {
 }
 
 /**
- * A server that keeps notes up to 100,000 characters, like the real one. The first requests
- * get the given failures instead of an answer, the next ones the given replies.
+ * A server, signed in to `account` on this browser, that takes requests up to 1 MiB and keeps
+ * notes up to 100,000 characters, like the real one. The first requests get the given failures
+ * instead of an answer, the next ones the given replies.
  */
 function server({
   failures = [] as (Response | Error)[],
   replies = [] as object[],
   epoch = "e1",
   onLine = true,
+  account = 1,
 } = {}) {
   const sent: Sent[] = [];
   vi.stubGlobal("navigator", { onLine });
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const { cells } = JSON.parse(init.body as string) as { cells: SentCell[] };
     sent.push({ cells, keepalive: !!init.keepalive });
+    if (new Headers(init.headers).get("x-account") !== String(account)) {
+      return new Response(null, { status: 401 });
+    }
     const failure = failures.shift();
     if (failure instanceof Error) throw failure;
     if (failure) return failure;
+    if (new Blob([init.body as string]).size > 1 << 20) return new Response(null, { status: 413 });
     const refused = cells
       .filter((c) => c.value.length > 100_000)
       .map(({ page, row, col, at }) => ({ page, row, col, at, reason: "too long" }));
@@ -52,11 +59,7 @@ async function signedIn(name: string) {
 }
 
 const syncer = (store: Store, states: SyncState[] = []) =>
-  new Syncer(
-    store,
-    (state) => states.push(state),
-    () => starterLayout("pl"),
-  );
+  new Syncer(store, (state) => states.push(state));
 
 const rows = (sent: Sent[]) => sent.map(({ cells }) => cells.map((c) => c.row));
 const unsentRows = (store: Store) => store.unsentCells().map((c) => c.row);
@@ -66,19 +69,43 @@ describe("syncer", () => {
     vi.unstubAllGlobals();
   });
 
-  it("sends the other notes when the server refuses one, and keeps that one here", async () => {
+  it("never sends a note longer than the server keeps, and keeps it here", async () => {
     const store = await signedIn("syncer-refused");
-    store.set("log", "2027-01-05", "note", "x".repeat(400_000), 1000);
+    store.set("log", "2027-01-05", "note", "x".repeat(1_100_000), 1000);
     store.set("log", "2027-01-06", "note", "Dentysta 9:00", 1001);
     const sent = server();
     const states: SyncState[] = [];
+    const sync = syncer(store, states);
 
-    await syncer(store, states).run();
+    await sync.run();
+    await sync.run();
 
-    expect(rows(sent)).toEqual([["2027-01-05"], ["2027-01-06"]]);
+    expect(rows(sent)).toEqual([["2027-01-06"], []]);
     expect(states).toEqual(["refused"]);
-    expect(store.unsentCells().map((c) => c.row)).toEqual(["2027-01-05"]);
-    expect(store.sheet.get("log", "2027-01-05", "note")).toHaveLength(400_000);
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
+    expect(store.sheet.get("log", "2027-01-05", "note")).toHaveLength(1_100_000);
+  });
+
+  it("keeps a note too long for the server in this device's history once it is replaced", async () => {
+    const store = await signedIn("syncer-replaced");
+    store.set("log", "2027-01-05", "note", "x".repeat(400_000), 1000);
+    const sent = server();
+    const sync = syncer(store);
+    await sync.run();
+    expect(sync.state).toBe("refused");
+
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 2000);
+    await sync.run();
+
+    expect(sync.state).toBe("ok");
+    expect(rows(sent)).toEqual([[], ["2027-01-05"]]);
+    const { log } = await store.everything();
+    expect(log.map((edit) => [edit.value.length, edit.sent])).toEqual([
+      [400_000, 2],
+      [13, 1],
+    ]);
+    const again = await Store.open("syncer-replaced", new Date(2027, 0, 5));
+    expect(again.unsentCells()).toEqual([]);
   });
 
   it("tries even when the browser says it is offline", async () => {
@@ -112,6 +139,48 @@ describe("syncer", () => {
     expect(sync.state).toBe("ok");
     expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("waits with what the server takes no more today, and sends less at a time", async () => {
+    const store = await signedIn("syncer-allowance");
+    for (const day of ["05", "06", "07"]) {
+      store.set("log", `2027-01-${day}`, "note", "x".repeat(90_000), 1000);
+    }
+    const sent = server({ failures: [new Response(null, { status: 429 })] });
+    const sync = syncer(store);
+
+    await sync.run();
+    expect(sync.state).toBe("limit");
+    expect(unsentRows(store)).toHaveLength(3);
+    await sync.run();
+
+    expect(sync.state).toBe("ok");
+    expect(sent.map(({ cells }) => cells.length)).toEqual([3, 1, 2]);
+    expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("keeps the notes here when the account has no more room on the server", async () => {
+    const store = await signedIn("syncer-full");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    server({ failures: [new Response(null, { status: 507 })] });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe("full");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
+  });
+
+  it("keeps the notes here when another account signed in on this browser", async () => {
+    const store = await signedIn("syncer-other-account");
+    store.set("log", "2027-01-05", "note", "Dentysta 9:00", 1000);
+    server({ account: 2 });
+    const sync = syncer(store);
+
+    await sync.run();
+
+    expect(sync.state).toBe("signedOut");
+    expect(unsentRows(store)).toEqual(["2027-01-05"]);
   });
 
   it("lets a second call wait until a note typed during a sync has gone out too", async () => {
@@ -164,6 +233,103 @@ describe("syncer", () => {
     expect(store.sheet.get("log", "2027-01-04", "note")).toBe("Dentysta 9:00");
     expect(store.epoch).toBe("e2");
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("asks what the notebook starts with when neither this device nor the server has a layout", async () => {
+    const store = await Store.open("syncer-choose", new Date(2027, 0, 5));
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });
+    server();
+    const states: SyncState[] = [];
+
+    await syncer(store, states).run();
+
+    expect(states).toEqual(["choose"]);
+    expect(store.layout).toBeNull();
+  });
+
+  it("saves the layout chosen for a new notebook, then sends the rows it starts with", async () => {
+    const store = await Store.open("syncer-chosen", new Date(2027, 0, 5));
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });
+    const requests: { url: string; body: { cells?: SentCell[] } }[] = [];
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      requests.push({ url, body });
+      if (url === "/api/layout") return Response.json({ version: 1, layout: body.layout });
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1" });
+    });
+    const layout = paperLayout("pl");
+    const starter = starterCells(paperRows("pl"));
+    const sync = syncer(store);
+
+    expect(await sync.saveLayout(layout, starter)).toBe(true);
+    await sync.run();
+
+    expect(requests[0]).toEqual({ url: "/api/layout", body: { base: 0, layout } });
+    expect(store.layout).toEqual(layout);
+    expect(store.layoutVersion).toBe(1);
+    const sent = requests.flatMap(({ body }) => body.cells ?? []);
+    const cells = sent.map(({ page, row, col, value }) => [page, row, col, value]);
+    expect(cells.sort()).toEqual([...starter].sort());
+    expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("keeps the layout as the server saved it, which reads numbers as they were typed", async () => {
+    const store = await signedIn("syncer-layout-saved");
+    const english = { ...store.layout!, lang: "en" as const };
+    const saved = { ...english, numbers: "pl" as const };
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/layout") return Response.json({ version: 2, layout: saved });
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1" });
+    });
+
+    expect(await syncer(store).saveLayout(english)).toBe(true);
+
+    expect(store.layout).toEqual(saved);
+    expect(store.layoutVersion).toBe(2);
+  });
+
+  it("takes the layout another device chose first, without the rows of this choice", async () => {
+    const store = await Store.open("syncer-chosen-elsewhere", new Date(2027, 0, 5));
+    await store.setUser({ id: 1, email: "anna@example.com", name: "Anna", ai: false });
+    const theirs = paperLayout("en");
+    const sent: SentCell[] = [];
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url === "/api/layout") return new Response(null, { status: 409 });
+      sent.push(...(JSON.parse(init.body as string) as { cells: SentCell[] }).cells);
+      const layout = { version: 1, data: theirs };
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1", layout });
+    });
+    const sync = syncer(store);
+
+    expect(await sync.saveLayout(paperLayout("pl"), starterCells(paperRows("pl")))).toBe(false);
+    await sync.run();
+
+    expect(store.layout).toEqual(theirs);
+    expect(sync.state).toBe("ok");
+    expect(sent).toEqual([]);
+    expect(store.sheet.get("events", "cinema", "name")).toBe("");
+  });
+
+  it("gives its layout back when the server was put back to an older one", async () => {
+    const store = await signedIn("syncer-layout-back");
+    const requests: { url: string; body: object }[] = [];
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push({ url, body: JSON.parse(init.body as string) });
+      if (url === "/api/layout/resend") return Response.json({ version: 1 });
+      const ahead = requests.length === 1 ? { layoutAhead: true } : {};
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1", ...ahead });
+    });
+    const states: SyncState[] = [];
+
+    await syncer(store, states).run();
+
+    expect(requests.map((r) => r.url)).toEqual(["/api/sync", "/api/layout/resend", "/api/sync"]);
+    expect(requests[1].body).toEqual({ version: 1, layout: starterLayout("pl") });
+    expect(states).toEqual([]);
   });
 
   it("asks for a newer app when the server no longer syncs with this one", async () => {

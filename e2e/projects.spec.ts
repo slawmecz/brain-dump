@@ -1,0 +1,560 @@
+import { expect, test, type Page } from "@playwright/test";
+import { dayKey } from "../src/core/dates";
+import { parseCsv } from "../src/export/test-helpers";
+import { projectsNotebook, saveCopy, sentToServer, tabLink } from "./helpers.ts";
+
+const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
+
+/** A journal's box, named as the app names it: "Godziny 29.12.2026". */
+const dayBox = (page: Page, field: string, date = new Date()) =>
+  box(page, `${field} ${date.getDate()}.${date.getMonth() + 1}.${date.getFullYear()}`);
+
+const section = (page: Page, title: string) =>
+  page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) }),
+  });
+
+/** The titles of a section's entries, as they stand on the page. */
+const titles = (page: Page, title: string) =>
+  section(page, title)
+    .locator(".entry:not(.new) .entry-head textarea")
+    .evaluateAll((boxes) => boxes.map((box) => (box as HTMLTextAreaElement).value));
+
+async function openProject(page: Page, title: string) {
+  await tabLink(page, title).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+}
+
+/** Adds an entry from the add line and leaves it, as when one clicks elsewhere. */
+async function addEntry(page: Page, sectionTitle: string, title: string) {
+  const add = box(page, `Nowy wpis: ${sectionTitle}`);
+  await add.fill(title);
+  await add.blur();
+  await expect(add).toHaveValue("");
+}
+
+test("a journal adds up the month, reads words after a number and marks what it can't read", async ({
+  page,
+  baseURL,
+}) => {
+  // A Friday in November first, so the run of that day is an older day under its own month.
+  await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const sent = sentToServer(page, "7 km easy");
+  await box(page, "Bieg 20.11.2026").fill("7 km easy");
+  await sent;
+
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await page.reload();
+  await box(page, "Bieg 29.12.2026").fill("5K slow pace");
+  await box(page, "Bieg 28.12.2026").fill("10");
+  await box(page, "Bieg 27.12.2026").fill("run 5K");
+  await box(page, "Waga 29.12.2026").fill("81,4");
+  await box(page, "Waga 28.12.2026").fill("82");
+
+  await expect(page.getByRole("heading", { level: 2, name: /^Dziennik/ })).toHaveText(
+    "Dziennik Grudzień · 15 km · śr. 81,7 kg",
+  );
+  await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Listopad · 7 km"]);
+  await expect(box(page, "Bieg 20.11.2026")).toHaveValue("7 km easy");
+  await expect(box(page, "Bieg 27.12.2026")).toHaveAttribute("aria-invalid", "true");
+  await expect(box(page, "Bieg 29.12.2026")).not.toHaveAttribute("aria-invalid");
+  await expect(page.getByText(/^Na czerwono: nie dodane do miesiąca/)).toBeVisible();
+});
+
+test("a Sport project sums up the weeks and months, the parts trained and the newest records", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  // Nothing written yet: no summary.
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Rekordy/]);
+  const sent = sentToServer(page, "83");
+  await box(page, "Waga 20.11.2026").fill("83");
+  await sent;
+
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await page.reload();
+  for (const [day, training, run, weight] of [
+    ["21", "plecy i biceps", "", "82"],
+    ["23", "Nogi, pośladki", "5K slow pace", ""],
+    ["26", "", "10 km", ""],
+    ["28", "plecy, biceps", "", "81,6"],
+    ["29", "back and biceps, then a long stretch for the shoulders", "run 5K", "81,4"],
+  ]) {
+    if (training) await box(page, `Trening ${day}.12.2026`).fill(training);
+    if (run) await box(page, `Bieg ${day}.12.2026`).fill(run);
+    if (weight) await box(page, `Waga ${day}.12.2026`).fill(weight);
+  }
+  // Entries made in the same millisecond could come in any order.
+  for (const [minute, title] of [
+    "Wyciskanie 75 kg",
+    "Biceps 37 cm",
+    "wyciskanie 80 kg",
+  ].entries()) {
+    await page.clock.setFixedTime(new Date(2026, 11, 29, 12, minute));
+    await addEntry(page, "Rekordy", title);
+  }
+
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+    /^Dziennik/,
+    "Podsumowanie",
+    /^Rekordy/,
+  ]);
+  const summary = section(page, "Podsumowanie");
+  // Each week and month against the one before it; November has a weight but no training.
+  // Then the newest record of each exercise.
+  await expect(summary.locator(".line > p:first-child")).toHaveText([
+    "Ten tydzień · 2 dni treningu · śr. 81,5 kg (-0,5)",
+    "Zeszły tydzień · 3 dni treningu · 15 km · śr. 82 kg",
+    "Grudzień · 5 dni treningu · 15 km · śr. 81,7 kg (-1,3)",
+    "Listopad · 0 dni treningu · śr. 83 kg",
+    "Rekordy · wyciskanie 80 kg (29 gru) · Biceps 37 cm (29 gru)",
+  ]);
+  await expect(summary.locator(".parts")).toHaveText([
+    "biceps 2 · back 1 · plecy 1",
+    "biceps 1 · nogi 1 · plecy 1 · pośladki 1",
+    "biceps 3 · plecy 2 · back 1 · nogi 1 · pośladki 1",
+  ]);
+
+  // The journal's own page is for writing: no summary there.
+  await page.getByRole("link", { name: "Dziennik", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Dziennik" })).toBeVisible();
+  await expect(page.getByText("Podsumowanie")).toHaveCount(0);
+});
+
+test("a new entry keeps the cursor, then goes to the top with its links and under today", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const findings = section(page, "Wyniki");
+  const add = box(page, "Nowy wpis: Wyniki");
+  await add.click();
+  await page.keyboard.type("Loader bug");
+  await expect(add).toBeFocused();
+  await expect(add).toHaveValue("Loader bug");
+
+  // Enter goes on to the text, and the cursor stays there too.
+  await page.keyboard.press("Enter");
+  const text = findings.getByRole("textbox", { name: "Treść" });
+  await expect(text).toBeFocused();
+  await page.keyboard.type("Coordinates, see https://example.org/runs/41. Not javascript:alert(1)");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(
+    "Coordinates, see https://example.org/runs/41. Not javascript:alert(1)",
+  );
+
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(add).toHaveValue("");
+  expect(await titles(page, "Wyniki")).toEqual(["Loader bug"]);
+  const link = findings.getByRole("link", { name: "https://example.org/runs/41" });
+  await expect(link).toHaveAttribute("href", "https://example.org/runs/41");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(findings.locator(".body a")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 2, name: /^Wyniki/ })).toHaveText("Wyniki 1");
+  await expect(page.locator(".made").getByRole("link", { name: "Loader bug" })).toHaveAttribute(
+    "href",
+    /^#badania_[a-z0-9]{4}\/wyniki$/,
+  );
+
+  // A click on the text opens it for typing again; a click on the link would open the link.
+  await findings.locator(".body").click({ position: { x: 5, y: 5 } });
+  await expect(text).toBeFocused();
+});
+
+test("an entry keeps its place while it is cleared and typed again, and goes when left empty", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  await addEntry(page, "Pomysły", "First");
+  await addEntry(page, "Pomysły", "Second");
+  await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second", "First"]);
+
+  const first = section(page, "Pomysły").getByRole("textbox", { name: "Tytuł" }).nth(1);
+  await first.click();
+  await first.press("Control+a");
+  await first.press("Backspace");
+  await expect(first).toBeFocused();
+  await page.keyboard.type("Renamed");
+  await expect(first).toBeFocused();
+  await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second", "Renamed"]);
+
+  await first.press("Control+a");
+  await first.press("Backspace");
+  await first.blur();
+  await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second"]);
+});
+
+test("days and entries typed while the server can't be reached stay after a reload and go out later", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  await page.route("**/api/sync", (route) => route.abort("internetdisconnected"));
+  await dayBox(page, "Godziny").fill("3,5");
+  await addEntry(page, "Pomysły", "Prune by opacity");
+  await expect(page.getByRole("status")).toContainText("Niewysłane zmiany: 2");
+
+  await page.reload();
+  await expect(dayBox(page, "Godziny")).toHaveValue("3,5");
+  expect(await titles(page, "Pomysły")).toEqual(["Prune by opacity"]);
+  // Only the Sport template's journal has a summary of training.
+  await expect(page.getByRole("heading", { name: "Podsumowanie" })).toHaveCount(0);
+
+  const sent = sentToServer(page, "Prune by opacity");
+  await page.unroute("**/api/sync");
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await sent;
+  await expect(page.getByRole("status")).toBeHidden();
+});
+
+test("a section opens alone with all its entries, and leads back to its project", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  for (const n of [1, 2, 3, 4, 5, 6]) await addEntry(page, "Literatura", `Paper ${n}`);
+  await expect(page.getByRole("heading", { level: 2, name: /^Literatura/ })).toHaveText(
+    "Literatura 6",
+  );
+  expect(await titles(page, "Literatura")).toEqual([
+    "Paper 6",
+    "Paper 5",
+    "Paper 4",
+    "Paper 3",
+    "Paper 2",
+  ]);
+
+  await page.getByRole("link", { name: "Wszystkie wpisy (6)" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Literatura" })).toBeVisible();
+  await expect(page).toHaveURL(/#badania_[a-z0-9]{4}\/literatura$/);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await expect(page.locator(".entry:not(.new)")).toHaveCount(6);
+  await expect(tabLink(page, "Badania")).toHaveAttribute("aria-current", "page");
+
+  await page.locator(".up").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Badania" })).toBeVisible();
+  await page.getByRole("link", { name: "Dziennik", exact: true }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Dziennik" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Wcześniej/ })).toBeVisible();
+});
+
+test("the desk makes a project from a template, or a plain one with Enter", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  const name = box(page, "Nazwa nowego projektu");
+
+  // Without the server the project is not made, and the desk says so.
+  await page.route("**/api/layout", (route) => route.abort("internetdisconnected"));
+  await name.fill("Bieganie");
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Nie udało się dodać projektu. Sprawdź internet i spróbuj jeszcze raz.",
+  );
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText(["Biurko", "Badania"]);
+
+  await page.unroute("**/api/layout");
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(tabLink(page, "Bieganie")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Rekordy/]);
+
+  await tabLink(page, "Biurko").click();
+  await name.fill("Viewer app");
+  await name.press("Enter");
+  await expect(tabLink(page, "Viewer app")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Dziennik/, /^Notatki/]);
+
+  await page.reload();
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText([
+    "Biurko",
+    "Badania",
+    "Bieganie",
+    "Viewer app",
+  ]);
+});
+
+test("a copy on disk has the tasks, the journal and each section as tables, words and all", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!, "Sport");
+  await box(page, "Nowe zadanie").fill("Kupić nowe buty");
+  await box(page, "Nowe zadanie").press("Enter");
+  await page.getByRole("button", { name: "Zrobione: Kupić nowe buty" }).click();
+  await openProject(page, "Sport");
+  await dayBox(page, "Trening").fill("Plecy i biceps");
+  await dayBox(page, "Bieg").fill("5K slow pace");
+  const sent = sentToServer(page, "Wyciskanie 80 kg");
+  await addEntry(page, "Rekordy", "Wyciskanie 80 kg");
+  await sent;
+
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Historia" });
+  const copy = await saveCopy(page, panel.getByRole("button", { name: "Zapisz kopię na dysk" }));
+
+  const table = (section: string) => {
+    const name = [...copy.files.keys()].find((n) => n.endsWith(`-${section}.csv`));
+    expect(name).toMatch(/^tabele\/sport_[a-z0-9]+-/);
+    return parseCsv(copy.text(name!));
+  };
+  const now = new Date();
+  const today = dayKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  expect(table("dziennik")).toEqual([
+    ["Data", "Trening", "Bieg (km)", "Bieg (jak wpisano)", "Waga (kg)"],
+    [today, "Plecy i biceps", "5", "5K slow pace", ""],
+  ]);
+  expect(table("rekordy")).toEqual([
+    ["Data", "Tytuł", "Treść"],
+    [today, "Wyciskanie 80 kg", ""],
+  ]);
+  const tasks = [...copy.files.keys()]
+    .filter((n) => n.startsWith("tabele/"))
+    .map((n) => parseCsv(copy.text(n)))
+    .find(([header]) => header[0] === "Zadanie");
+  expect(tasks).toEqual([
+    ["Zadanie", "Dodane", "Teraz", "Zrobione"],
+    ["Kupić nowe buty", today, "", today],
+  ]);
+  expect(parseCsv(copy.text("tabele/ukryte.csv"))).toHaveLength(1);
+});
+
+test("the structure changes by hand, each change a version History can take back, no note lost", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const sent = sentToServer(page, "Loader bug");
+  await addEntry(page, "Wyniki", "Loader bug");
+  await sent;
+  const headings = page.locator(".modern-page").getByRole("heading", { level: 2 });
+
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Zmień układ", exact: true }).click();
+  await expect(page.getByText(/^Zmieniasz układ/)).toBeVisible();
+  // Nothing to type a note into meanwhile.
+  await expect(page.getByRole("textbox", { name: /^(Godziny|Notatka|Nowy wpis)/ })).toHaveCount(0);
+  const names = () =>
+    page
+      .locator(".parts-list .name-box")
+      .evaluateAll((boxes) => boxes.map((b) => (b as HTMLInputElement).value));
+
+  await box(page, "Nazwa nowej sekcji").fill("Sprzęt");
+  await page.getByRole("button", { name: "wpisy", exact: true }).click();
+  await expect(box(page, "Nazwa: Sprzęt")).toBeVisible();
+  // The project has its journal, so a new section can only hold entries.
+  await expect(page.getByRole("button", { name: /^dziennik/ })).toHaveCount(0);
+  await box(page, "Nazwa: Pomysły").fill("Pomysły na później");
+  await box(page, "Nazwa: Pomysły").press("Enter");
+  await expect(box(page, "Nazwa: Pomysły na później")).toBeVisible();
+  await page.getByRole("button", { name: "Wyżej: Sprzęt" }).click();
+  await expect
+    .poll(names)
+    .toEqual(["Dziennik", "Wyniki", "Literatura", "Zrozumienie", "Sprzęt", "Pomysły na później"]);
+  await expect(page.getByRole("button", { name: "Wyżej: Dziennik" })).toBeDisabled();
+  await page.getByRole("button", { name: "Ukryj: Wyniki" }).click();
+  await expect(page.getByText("Ukryta. Jej wpisy (1) zostają i wrócą z „pokaż”.")).toBeVisible();
+  await page.getByRole("button", { name: "Gotowe" }).click();
+
+  const shown = [/^Dziennik/, /^Literatura/, /^Zrozumienie/, /^Sprzęt/, /^Pomysły na później/];
+  await expect(headings).toHaveText(shown);
+  await addEntry(page, "Sprzęt", "Nowa karta graficzna");
+  await page.reload();
+  await expect(headings).toHaveText(shown);
+  expect(await titles(page, "Sprzęt")).toEqual(["Nowa karta graficzna"]);
+
+  // The hidden section's entry is in the copy on disk, with what is hidden.
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Historia" });
+  const copy = await saveCopy(page, panel.getByRole("button", { name: "Zapisz kopię na dysk" }));
+  expect(copy.text("tabele/ukryte.csv")).toContain("Loader bug");
+
+  // Each change is a version, newest first; the layout from before the hiding brings the
+  // section back with its entry.
+  await panel.getByRole("button", { name: "Układ tabel" }).click();
+  const changes = panel.locator(".changes > li");
+  await expect(changes).toHaveCount(5);
+  await expect(changes.nth(0)).toContainText("Ukryto sekcję »Wyniki« w projekcie »Badania«");
+  await expect(changes.nth(1)).toContainText("Zmieniono kolejność sekcji w projekcie »Badania«");
+  await expect(changes.nth(2)).toContainText(
+    "Zmieniono nazwę sekcji »Pomysły« na »Pomysły na później« w projekcie »Badania«",
+  );
+  await expect(changes.nth(3)).toContainText("Dodano sekcję »Sprzęt« w projekcie »Badania«");
+  await changes.nth(0).getByRole("button", { name: "Przywróć układ sprzed tej zmiany" }).click();
+  await panel.getByRole("button", { name: "Tak, przywróć" }).click();
+  await expect(panel.getByText(/^Przywrócono układ/)).toBeVisible();
+  await expect(headings).toHaveText([/^Dziennik/, /^Wyniki/, ...shown.slice(1)]);
+  expect(await titles(page, "Wyniki")).toEqual(["Loader bug"]);
+});
+
+test("a project kept as a template starts new projects with its shown sections", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Zmień układ", exact: true }).click();
+  await box(page, "Nazwa nowej sekcji").fill("Pomiary");
+  await box(page, "Nazwa nowej sekcji").press("Enter");
+  await page.getByRole("button", { name: "Ukryj: Rekordy" }).click();
+  await page.getByRole("button", { name: "Zapisz jako szablon" }).click();
+  await expect(
+    page.getByText("Zapisano szablon „Sport 2”. Jest na biurku, przy nowym projekcie."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Gotowe" }).click();
+
+  await tabLink(page, "Biurko").click();
+  await box(page, "Nazwa nowego projektu").fill("Sport 2027");
+  await page.getByRole("button", { name: "Sport 2", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sport 2027" })).toBeVisible();
+  await expect(page.locator(".modern-page").getByRole("heading", { level: 2 })).toHaveText([
+    /^Dziennik/,
+    /^Pomiary/,
+  ]);
+  await expect(dayBox(page, "Trening")).toBeVisible();
+});
+
+test("a day holds paragraphs, and a long day stays ten lines high until it is typed in", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const today = dayBox(page, "Notatka");
+  await today.click();
+  await page.keyboard.type("Pierwsza linia");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Druga linia");
+  await expect(today).toHaveValue("Pierwsza linia\nDruga linia");
+
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const day = dayBox(page, "Notatka", yesterday);
+  const paragraphs = Array.from({ length: 30 }, (_, i) => `Akapit ${i + 1}: co dziś wyszło.`);
+  await day.fill(paragraphs.join("\n\n"));
+  await today.click();
+  const heights = () => day.evaluate((box) => [box.clientHeight, box.scrollHeight]);
+  const [shown, all] = await heights();
+  expect(shown).toBeLessThan(all / 3);
+  await day.click();
+  const [open, full] = await heights();
+  expect(open).toBeGreaterThanOrEqual(full - 2);
+});
+
+test("a day and an entry take bullet points: a dash starts them, Enter goes on, an empty one ends them, Ctrl+Z takes one back", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const today = dayBox(page, "Notatka");
+  await today.click();
+  await page.keyboard.type("Plan:");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- czytać");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("liczyć");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Koniec");
+  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("- ");
+  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n• ");
+  await page.keyboard.press("Control+z");
+  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n-");
+
+  // A browser that cannot type for the page still makes them.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+  });
+  await box(page, "Nowy wpis: Literatura").click();
+  await page.keyboard.type("Przegląd");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. Kerbl 2023");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Mip-Splatting");
+  const text = section(page, "Literatura").getByRole("textbox", { name: "Treść" });
+  await expect(text).toHaveValue("1. Kerbl 2023\n2. Mip-Splatting");
+});
+
+test("Start again leaves the menu once a journal holds a note", async ({ page, baseURL }) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  await dayBox(page, "Godziny").fill("2");
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await expect(page.getByRole("navigation").getByRole("listitem")).toHaveText([
+    "Historia",
+    "Asystent",
+    "Linki do czytania",
+    "Clockify",
+    "Zmień układ",
+  ]);
+});
+
+test("switching to English leaves every number of a notebook of projects as it was typed", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!);
+  await box(page, "Nazwa nowego projektu").fill("Sport");
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
+  // Typed in Polish: 5.25 km, 81.5 kg and 1.5 hours. Read the English way: 5250, 81500, 1500.
+  await box(page, "Bieg 29.12.2026").fill("5,250");
+  await box(page, "Waga 29.12.2026").fill("81,500");
+  await tabLink(page, "Biurko").click();
+  const sent = sentToServer(page, "1,500");
+  await box(page, "Badania: Godziny").fill("1,500");
+  await sent;
+
+  const shown = async () => {
+    await tabLink(page, "Biurko").click();
+    const week = await page.locator(".week-total").textContent();
+    await openProject(page, "Sport");
+    const month = await page.getByRole("heading", { level: 2, name: /^Dziennik/ }).textContent();
+    const summary = section(page, "(Podsumowanie|Summary)");
+    const lines = await summary.locator(".line > p:first-child").allTextContents();
+    // The summary keeps a dot with the piece before it by a no-break space.
+    return [week, month, ...lines].map((text) => text?.replace(/\s+/g, " "));
+  };
+  expect(await shown()).toEqual([
+    "1,5 h w tym tygodniu",
+    "Dziennik Grudzień · 5,25 km · śr. 81,5 kg",
+    "Ten tydzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
+    "Grudzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
+  ]);
+
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Historia" });
+  await panel.getByRole("button", { name: "English", exact: true }).click();
+  const english = page.getByRole("complementary", { name: "History" });
+  await expect(english).toContainText("App language: English.");
+  await english.getByRole("button", { name: "Close", exact: true }).click();
+  const numbers = [
+    "1,5 h this week",
+    "Dziennik December · 5,25 km · avg 81,5 kg",
+    "This week · 1 training day · 5,25 km · avg 81,5 kg",
+    "December · 1 training day · 5,25 km · avg 81,5 kg",
+  ];
+  expect(await shown()).toEqual(numbers);
+  await page.reload();
+  expect(await shown()).toEqual(numbers);
+});

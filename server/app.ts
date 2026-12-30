@@ -4,12 +4,17 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { APIError } from "@anthropic-ai/sdk";
 import * as v from "valibot";
-import { checkLayout } from "../src/core/layout";
+import { appFor, checkLayout, hasDesk } from "../src/core/layout";
+import { NOTE_LIMIT } from "../src/core/sheet";
+import { STORED_LIMIT, takeLayout, takeVersions } from "./allowance";
 import { claudeClient, runAssistant, type Claude } from "./assistant";
-import { Budget, monthBudget } from "./budget";
+import { Budget, dailyLimit, monthBudget } from "./budget";
+import { clockifyGet, connect, connection, disconnect, projects, readHours } from "./clockify";
+import type { ClockifyGet } from "./clockify";
 import type { GoogleProfile } from "./google";
 import { changes, historyAfter, version, versions } from "./history";
-import { layoutsBefore, layoutVersion, saveLayout } from "./layouts";
+import { holdsNotes, layoutsBefore, layoutVersion, saveLayout } from "./layouts";
+import { listLinks, makeLink, openLink, switchOff } from "./share";
 import { sync, type Account } from "./sync";
 import { newToken, sha256 } from "./tokens";
 
@@ -19,7 +24,7 @@ export interface Bindings {
   /** Accounts that may use the assistant, comma separated. */
   AI_EMAILS?: string;
   ANTHROPIC_API_KEY?: string;
-  /** Assistant requests per account per day, 40 when not set. */
+  /** Assistant requests per account per day, 40 when not set; 0 turns the assistant off. */
   AI_DAILY_LIMIT?: string;
   /**
    * Dollars all accounts together may spend on the assistant per month (UTC), with exceptions
@@ -31,6 +36,7 @@ export interface Bindings {
 export interface Deps {
   verifyGoogle: (token: string, clientId: string) => Promise<GoogleProfile>;
   claude?: (apiKey: string) => Claude;
+  clockify?: ClockifyGet;
   now?: () => number;
 }
 
@@ -63,7 +69,7 @@ const Cell = v.object({
  * book, say) never holds back the others; the device keeps it and says so.
  */
 function problem({ page, row, col, value, at }: v.InferOutput<typeof Cell>): string | null {
-  if (value.length > 100_000) return "too long";
+  if (value.length > NOTE_LIMIT) return "too long";
   const fits =
     page.length >= 1 &&
     page.length <= 40 &&
@@ -94,6 +100,21 @@ const RestoreLayout = v.object({
   version: v.pipe(v.number(), v.integer(), v.minValue(1)),
 });
 
+const ResendLayout = v.object({
+  version: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1_000_000_000)),
+  layout: v.unknown(),
+});
+
+const MakeLink = v.object({
+  page: v.pipe(v.string(), v.maxLength(40)),
+  label: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+});
+
+const LinkOff = v.object({ id: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)) });
+
+// Printable characters only: the key goes to Clockify in a header.
+const ClockifyKey = v.object({ key: v.pipe(v.string(), v.trim(), v.regex(/^[!-~]{8,200}$/)) });
+
 const Ask = v.object({
   chat: v.pipe(
     v.array(
@@ -110,6 +131,15 @@ const Ask = v.object({
 async function read<S extends v.GenericSchema>(c: Context, schema: S) {
   const parsed = v.safeParse(schema, await c.req.json().catch(() => null));
   return parsed.success ? parsed.output : null;
+}
+
+/** Lets `work` run to its end on the platform even when the browser goes away first. */
+function keepGoing(c: Context, work: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(work.catch(() => undefined));
+  } catch {
+    // Called without the platform's context, as in the tests: the request waits for it anyway.
+  }
 }
 
 /** A whole number from the address, `missing` when it isn't there, null when it isn't one. */
@@ -143,12 +173,16 @@ const ACCOUNT = `SELECT id, email, name, seq, layout FROM users`;
 
 export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
+  const clockify = deps.clockify ?? clockifyGet;
   const app = new Hono<AppEnv>().basePath("/api");
 
   app.use(async (c, next) => {
     await next();
     c.res.headers.set("Cache-Control", "no-store");
     c.res.headers.set("X-Robots-Tag", "noindex");
+    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    c.res.headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    c.res.headers.set("Referrer-Policy", "no-referrer");
   });
 
   // Anything that changes data must come from the app's own pages, as JSON. A form on another
@@ -173,7 +207,7 @@ export function createApp(deps: Deps) {
     const hash = await sha256(token);
     const time = now();
     const row = await c.env.DB.prepare(
-      `SELECT u.id, u.email, u.name, u.seq, u.layout, s.expires
+      `SELECT u.id, u.email, u.name, u.seq, u.layout, u.stored, s.expires
        FROM sessions AS s JOIN users AS u ON u.id = s.user
        WHERE s.hash = ? AND s.expires > ?`,
     )
@@ -192,9 +226,25 @@ export function createApp(deps: Deps) {
     return account;
   }
 
+  /** The answer when the account may not save another layout now, or null. */
+  async function overLimit(c: Context<AppEnv>, account: Account) {
+    if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+    if (!(await takeLayout(c.env.DB, account.id, now()))) {
+      return c.json({ error: "allowance" }, 429);
+    }
+    return null;
+  }
+
   const signedIn = createMiddleware<AppEnv>(async (c, next) => {
     const account = await signedInAccount(c);
     if (!account) return c.json({ error: "signed out" }, 401);
+    // A tab still showing another account, after this one signed in on the same browser: for
+    // that account the browser is signed out. Older versions of the app name no account here,
+    // and /sync checks theirs in the body.
+    const shown = c.req.header("x-account");
+    if (shown !== undefined && shown !== String(account.id)) {
+      return c.json({ error: "other account" }, 401);
+    }
     c.set("account", account);
     await next();
   });
@@ -220,28 +270,34 @@ export function createApp(deps: Deps) {
     const find = () => db.prepare(`${ACCOUNT} WHERE email = ?`).bind(email).first<Account>();
 
     let account = await find();
-    if (!account && body.invite) {
-      // Using up the invite is one statement, so a link can't make two accounts.
-      const invite = await db
+    if (body.invite) {
+      // The first account that opens a link uses it up, a known one too, so that it can't be
+      // passed on. A new account is made in the same batch, so a failure leaves the link open.
+      const hash = await sha256(body.invite);
+      const use = db
         .prepare(
-          `UPDATE invites SET used = ?1
-           WHERE hash = ?2 AND used IS NULL AND created > ?3 AND (email IS NULL OR email = ?4)
-           RETURNING hash`,
+          `UPDATE invites SET used = ?1, used_by = ?5
+           WHERE hash = ?2 AND used IS NULL AND created > ?3 AND (email IS NULL OR email = ?4)`,
         )
-        .bind(time, await sha256(body.invite), time - INVITE_DAYS * DAY, email)
-        .first<{ hash: string }>();
-      if (invite) {
+        .bind(time, hash, time - INVITE_DAYS * DAY, email, account?.id ?? null);
+      if (account) await use.run();
+      else {
+        // used_by is still empty only on the invite this batch has just used.
+        const fresh = `SELECT 1 FROM invites WHERE hash = ?4 AND used = ?3 AND used_by IS NULL`;
         await db.batch([
+          use,
           db
             .prepare(
-              `INSERT INTO users (email, name, created) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+              `INSERT INTO users (email, name, created) SELECT ?1, ?2, ?3 WHERE EXISTS (${fresh})
+               ON CONFLICT DO NOTHING`,
             )
-            .bind(email, profile.name, time),
+            .bind(email, profile.name, time, hash),
           db
             .prepare(
-              `UPDATE invites SET used_by = (SELECT id FROM users WHERE email = ?) WHERE hash = ?`,
+              `UPDATE invites SET used_by = (SELECT id FROM users WHERE email = ?1)
+               WHERE hash = ?2 AND used = ?3 AND used_by IS NULL`,
             )
-            .bind(email, invite.hash),
+            .bind(email, hash, time),
         ]);
         account = await find();
       }
@@ -273,10 +329,16 @@ export function createApp(deps: Deps) {
   app.post("/sync", signedIn, async (c) => {
     const body = await read(c, Sync);
     if (!body) return c.json({ error: "bad request" }, 400);
-    if ((body.app ?? 0) < OLDEST_APP) return c.json({ error: "update" }, 426);
+    const client = body.app ?? 0;
+    if (client < OLDEST_APP) return c.json({ error: "update" }, 426);
     const account = c.get("account");
     // The device still holds notes of another account: they must not end up in this one.
     if (body.user !== account.id) return c.json({ error: "other account" }, 409);
+    // An app too old for the account's layout (the first can't draw projects) updates first.
+    if (body.layoutVersion !== account.layout) {
+      const layout = await layoutVersion(c.env.DB, account.id, account.layout);
+      if (layout && appFor(layout) > client) return c.json({ error: "update" }, 426);
+    }
     // Correct for a device clock that is off, using the time the device says it sent this.
     const time = now();
     const skew = body.now === undefined ? 0 : time - body.now;
@@ -288,6 +350,16 @@ export function createApp(deps: Deps) {
         refused.push({ page: cell.page, row: cell.row, col: cell.col, at: cell.at, reason });
       else cells.push({ ...cell, at: Math.max(0, Math.min(cell.at + (resent ? 0 : skew), time)) });
     }
+    // Over the account's limits nothing is saved; the device keeps its edits and says why.
+    if (cells.length) {
+      if (account.stored >= STORED_LIMIT) return c.json({ error: "full" }, 507);
+      if (!(await takeVersions(c.env.DB, account.id, cells, time))) {
+        return c.json({ error: "allowance" }, 429);
+      }
+    }
+    // Hours from Clockify, at most every five minutes, come in before the reply, which then
+    // brings them along. Clockify failing or slow never fails a sync.
+    await readHours(c.env.DB, account, clockify, time).catch((e) => console.error(e));
     const reply = await sync(c.env.DB, account, cells, body.cursor, body.layoutVersion);
     return c.json(refused.length ? { ...reply, refused } : reply);
   });
@@ -299,10 +371,22 @@ export function createApp(deps: Deps) {
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
     const account = c.get("account");
     if (body.base !== account.layout) return c.json({ version: account.layout }, 409);
-    const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    // Tables or projects are chosen when a notebook is made, and again only while it is empty.
+    const current = await layoutVersion(c.env.DB, account.id, account.layout);
+    if (
+      current &&
+      hasDesk(current) !== hasDesk(checked.layout) &&
+      (await holdsNotes(c.env.DB, account.id))
+    ) {
+      return c.json({ errors: ["a notebook that holds notes keeps tables or projects"] }, 400);
+    }
+    const over = await overLimit(c, account);
+    if (over) return over;
+    const saved = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
     // null: another device saved this version first.
-    if (version === null) return c.json({ version: account.layout }, 409);
-    return c.json({ version });
+    if (saved === null) return c.json({ version: account.layout }, 409);
+    // The layout as saved, which can read numbers as before (see keepNumbers).
+    return c.json(saved);
   });
 
   // Taking back a change of the layout never needs the assistant: an old version is saved
@@ -316,9 +400,28 @@ export function createApp(deps: Deps) {
     if (!old) return c.json({ error: "not found" }, 404);
     const checked = checkLayout(old);
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
-    const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
-    if (version === null) return c.json({ version: account.layout }, 409);
-    return c.json({ version });
+    const over = await overLimit(c, account);
+    if (over) return over;
+    const saved = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    if (saved === null) return c.json({ version: account.layout }, 409);
+    return c.json({ version: saved.version });
+  });
+
+  // After the database was put back, a device that holds a newer layout gives it back under its
+  // own number, so devices that hold an older one take it, as they would have before.
+  app.post("/layout/resend", signedIn, async (c) => {
+    const body = await read(c, ResendLayout);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const account = c.get("account");
+    if (body.version <= account.layout) return c.json({ version: account.layout }, 409);
+    const checked = checkLayout(body.layout);
+    if (!checked.ok) return c.json({ errors: checked.errors }, 400);
+    const over = await overLimit(c, account);
+    if (over) return over;
+    const { id, layout: base } = account;
+    const saved = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);
+    if (saved === null) return c.json({ version: account.layout }, 409);
+    return c.json({ version: saved.version });
   });
 
   app.get("/layouts", signedIn, async (c) => {
@@ -371,46 +474,115 @@ export function createApp(deps: Deps) {
     // Counted before the model is called, in one statement, so parallel requests can't go over.
     const db = c.env.DB;
     const day = new Date(now()).toISOString().slice(0, 10);
-    const counted = await db
-      .prepare(
-        `INSERT INTO ai_usage (user, day, requests) VALUES (?1, ?2, 1)
-         ON CONFLICT (user, day) DO UPDATE SET requests = requests + 1 WHERE requests < ?3
-         RETURNING requests`,
-      )
-      .bind(account.id, day, Number(c.env.AI_DAILY_LIMIT) || 40)
-      .first();
+    const limit = dailyLimit(c.env.AI_DAILY_LIMIT);
+    const counted =
+      limit > 0 &&
+      (await db
+        .prepare(
+          `INSERT INTO ai_usage (user, day, requests) VALUES (?1, ?2, 1)
+           ON CONFLICT (user, day) DO UPDATE SET requests = requests + 1 WHERE requests < ?3
+           RETURNING requests`,
+        )
+        .bind(account.id, day, limit)
+        .first());
     if (!counted) return c.json({ error: "limit" }, 429);
 
     const month = day.slice(0, 7);
     const budget = new Budget(db, month, monthBudget(c.env.AI_BUDGET, month));
     const spent = { input: 0, output: 0, cost: 0 };
+    const turn = (async () => {
+      try {
+        return await runAssistant({
+          claude: (deps.claude ?? claudeClient)(key),
+          db,
+          user: account.id,
+          version: account.layout,
+          layout: await layoutVersion(db, account.id, account.layout),
+          chat,
+          now,
+          budget,
+          spent,
+        });
+      } finally {
+        await db
+          .prepare(
+            `UPDATE ai_usage SET input = input + ?, output = output + ?, cost = cost + ?
+             WHERE user = ? AND day = ?`,
+          )
+          .bind(spent.input, spent.output, spent.cost, account.id, day)
+          .run();
+      }
+    })();
+    // A closed tab must not stop the turn half way: what a model call holds of the month's
+    // budget is given back only when the call ends.
+    keepGoing(c, turn);
     try {
-      const answer = await runAssistant({
-        claude: (deps.claude ?? claudeClient)(key),
-        db,
-        user: account.id,
-        version: account.layout,
-        layout: await layoutVersion(db, account.id, account.layout),
-        chat,
-        now,
-        budget,
-        spent,
-      });
+      const answer = await turn;
       if (answer.budget && !answer.changed) return c.json({ error: "budget" }, 429);
       return c.json(answer);
     } catch (e) {
       if (!(e instanceof APIError)) throw e;
       console.error("Claude API error", e.status, e.requestID);
       return c.json({ error: "claude" }, 502);
-    } finally {
-      await db
-        .prepare(
-          `UPDATE ai_usage SET input = input + ?, output = output + ?, cost = cost + ?
-           WHERE user = ? AND day = ?`,
-        )
-        .bind(spent.input, spent.output, spent.cost, account.id, day)
-        .run();
     }
+  });
+
+  // Read-only links to one project, for someone without an account (see share.ts).
+  app.post("/share-links", signedIn, async (c) => {
+    const body = await read(c, MakeLink);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const account = c.get("account");
+    // A link made counts as a change of the layout, so links can't be made without end.
+    if (!(await takeLayout(c.env.DB, account.id, now()))) {
+      return c.json({ error: "allowance" }, 429);
+    }
+    const made = await makeLink(c.env.DB, account.id, body.page, body.label, now());
+    if (made === "not a project") return c.json({ error: "not a project" }, 400);
+    if (made === "too many") return c.json({ error: "too many" }, 429);
+    return c.json(made);
+  });
+
+  app.get("/share-links", signedIn, async (c) =>
+    c.json({ links: await listLinks(c.env.DB, c.get("account").id) }),
+  );
+
+  app.post("/share-links/off", signedIn, async (c) => {
+    const body = await read(c, LinkOff);
+    if (!body) return c.json({ error: "bad request" }, 400);
+    const done = await switchOff(c.env.DB, c.get("account").id, body.id, now());
+    return done ? c.json({ ok: true }) : c.json({ error: "not found" }, 404);
+  });
+
+  // Clockify: the key goes in once and never comes back out; the app sees the name only.
+  app.get("/clockify", signedIn, async (c) => {
+    const found = await connection(c.env.DB, c.get("account").id);
+    return c.json(found ? { connected: true, ...found } : { connected: false });
+  });
+
+  app.post("/clockify", signedIn, async (c) => {
+    const body = await read(c, ClockifyKey);
+    if (!body) return c.json({ error: "refused" }, 400);
+    const done = await connect(c.env.DB, c.get("account").id, body.key, clockify);
+    return "name" in done ? c.json(done) : c.json({ error: done.problem }, 502);
+  });
+
+  app.post("/clockify/off", signedIn, async (c) => {
+    await disconnect(c.env.DB, c.get("account").id);
+    return c.json({ ok: true });
+  });
+
+  app.get("/clockify/projects", signedIn, async (c) => {
+    const list = await projects(c.env.DB, c.get("account").id, clockify, now());
+    if (!list) return c.json({ error: "not connected" }, 404);
+    return "problem" in list ? c.json({ error: list.problem }, 502) : c.json({ projects: list });
+  });
+
+  // The reader's page sends the key in a header, so it is in no address and in no log.
+  app.get("/share", async (c) => {
+    const shared = await openLink(c.env.DB, c.req.header("share-key") ?? "", now());
+    if (shared === "not found") return c.json({ error: "not found" }, 404);
+    if (shared === "busy") return c.json({ error: "busy" }, 429);
+    return c.json(shared);
   });
 
   app.notFound((c) => c.json({ error: "not found" }, 404));

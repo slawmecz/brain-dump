@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Layout } from "../core/layout";
+import type { Layout, PageOf } from "../core/layout";
+import { newRowId } from "../core/sheet";
+import { builtInTemplates, projectFrom } from "../core/starters";
 import { buildExport, type ExportCell, type ExportData } from "./build";
 import { parseCsv, unpack, xmlProblems, type Unpacked } from "./test-helpers";
 
@@ -214,6 +216,7 @@ describe("buildExport", () => {
     expect(readme.replaceAll("\r\n", "")).not.toMatch(/[\r\n]/);
     expect(readme.indexOf("KOPIA WSZYSTKICH NOTATEK")).toBeLessThan(readme.indexOf("A COPY OF"));
     for (const line of [
+      /To jest pełna kopia notatek z aplikacji Brain Dump\./,
       /Kopia z dnia:\s+05\.01\.2027, godz\. 12:00 \(czas tego komputera\)\r\n/,
       /Konto:\s+anna@example\.com\r\n/,
       /Zakładki:\s+3\r\n/,
@@ -224,6 +227,7 @@ describe("buildExport", () => {
       /tabele\/sport-dni\.csv\s+Sport \(dni\)\r\n/,
       /Jest ich: 6\. Nic nie zginęło\./,
       /najwyżej 32 767 znaków/,
+      /This is a complete copy of the notes in the Brain Dump app\./,
       /Made:\s+2027-01-05, 12:00/,
       /Account:\s+anna@example\.com\r\n/,
       /There are 6\. Nothing was lost\./,
@@ -233,24 +237,48 @@ describe("buildExport", () => {
     }
   });
 
-  it("puts every note in ukryte.csv and in one sheet when there is no layout", () => {
+  it("names the files in English for an English account, and says it in English first", () => {
+    const english = buildExport({ ...data, layout: { ...layout, lang: "en" } });
+    expect(english.name).toBe("notes-anna-zolc-lecka-2027-01-05.zip");
+    const copy = unpack(english.bytes);
+    expect(copy.names).toEqual([
+      "README.txt",
+      "notes.json",
+      "notes.xlsx",
+      "tables/work.csv",
+      "tables/sport.csv",
+      "tables/sport-days.csv",
+      "tables/notes.csv",
+      "tables/hidden.csv",
+      "history.csv",
+    ]);
+    const readme = text(copy, "README.txt");
+    expect(readme.indexOf("A COPY OF ALL NOTES")).toBeLessThan(
+      readme.indexOf("KOPIA WSZYSTKICH NOTATEK"),
+    );
+    expect(readme).toMatch(/tables\/sport-days\.csv\s+Sport \(days\)\r\n/);
+    expect(readme).toMatch(/Excel: otwórz plik notes\.xlsx\./);
+    expect(readme).not.toMatch(/tabele\/|ukryte\.csv|historia\.csv|notatki\.xlsx|CZYTAJ/);
+  });
+
+  it("puts every note in hidden.csv and in one sheet when there is no layout", () => {
     const bare = unpack(buildExport({ ...data, layout: null, layouts: [] }).bytes);
     expect(bare.names).toEqual([
-      "CZYTAJ.txt",
+      "README.txt",
       "notes.json",
-      "notatki.xlsx",
-      "tabele/ukryte.csv",
-      "historia.csv",
+      "notes.xlsx",
+      "tables/hidden.csv",
+      "history.csv",
     ]);
-    const hidden = csvOf(bare, "tabele/ukryte.csv");
+    const hidden = csvOf(bare, "tables/hidden.csv");
     expect(hidden.slice(1)).toHaveLength(13);
     expect(hidden.slice(1)).toEqual(expect.arrayContaining(filledRows(cells)));
     expect(JSON.parse(text(bare, "notes.json")).layout).toBeNull();
-    expect(text(bare, "CZYTAJ.txt")).toMatch(/Nie ma zapisanego układu zakładek/);
+    expect(text(bare, "README.txt")).toMatch(/No layout of tabs was saved/);
 
-    const book = unpack(bare.files.get("notatki.xlsx")!);
+    const book = unpack(bare.files.get("notes.xlsx")!);
     const workbook = text(book, "xl/workbook.xml");
-    expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual(["Notatki"]);
+    expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual(["Notes"]);
     const sheet = text(book, "xl/worksheets/sheet1.xml");
     expect(xmlProblems(sheet)).toEqual([]);
     expect(sheet.match(/<row /g)).toHaveLength(14);
@@ -275,5 +303,116 @@ describe("buildExport", () => {
       expect.arrayContaining(filledRows(cells)),
     );
     expect(text(copy, "CZYTAJ.txt")).toMatch(/układu zakładek nie udało się odczytać/);
+  });
+});
+
+describe("an export of a notebook of projects", () => {
+  // A project of every built-in template, and a marker in every place one can type in it.
+  const projects = builtInTemplates("pl").map((template, i) => projectFrom(template, `p${i}`));
+  const desk = { id: "desk", kind: "desk", title: "Biurko" } as const;
+  const notebook: Layout = { v: 1, lang: "pl", fontSize: 20, pages: [desk, ...projects] };
+  const marked: ExportCell[] = [];
+  for (const project of projects) {
+    for (const section of project.sections) {
+      for (const field of section.fields ?? []) {
+        const n = marked.length + 1;
+        // Words after a number too: the table must keep them as well as the number.
+        const value = field.type === "number" ? `${n}K MARK-${n}` : `MARK-${n}`;
+        marked.push(cell(project.id, "2027-01-04", field.id, value, at(4)));
+      }
+      if (section.kind === "notes") {
+        const row = `${section.id}/${newRowId(at(4))}`;
+        marked.push(cell(project.id, row, "title", `MARK-${marked.length + 1}`, at(4)));
+        marked.push(cell(project.id, row, "text", `MARK-${marked.length + 1}`, at(4)));
+      }
+    }
+  }
+  // Tasks on the desk: one to do, one in NOW, one done.
+  for (const col of ["", "now", "done"]) {
+    const row = newRowId(at(4));
+    marked.push(cell(desk.id, row, "task", `MARK-${marked.length + 1}`, at(4)));
+    if (col) marked.push(cell(desk.id, row, col, "2027-01-05", at(5)));
+  }
+  const exported = (layout: Layout, cells = marked) =>
+    unpack(
+      buildExport({
+        ...data,
+        layout,
+        layouts: [{ version: 1, layout }],
+        cells,
+        history: [],
+        log: [],
+      }).bytes,
+    );
+  const tablesOf = (copy: Unpacked) =>
+    new Set(
+      copy.names
+        .filter((name) => name.startsWith("tabele/") && name !== "tabele/ukryte.csv")
+        .flatMap((name) => csvOf(copy, name).flat()),
+    );
+
+  it("puts every note in a table and none in ukryte.csv", () => {
+    const copy = exported(notebook);
+    const inTables = tablesOf(copy);
+    for (const c of marked) expect(inTables.has(c.value), `${c.page} ${c.row} ${c.col}`).toBe(true);
+    expect(csvOf(copy, "tabele/ukryte.csv")).toEqual([CELL_COLUMNS]);
+
+    const book = unpack(copy.files.get("notatki.xlsx")!);
+    const workbook = text(book, "xl/workbook.xml");
+    expect([...workbook.matchAll(/<sheet name="([^"]*)"/g)].map((m) => m[1])).toEqual([
+      "Biurko",
+      "Badania (Dziennik)",
+      "Badania (Wyniki)",
+      "Badania (Literatura)",
+      "Badania (Zrozumienie)",
+      "Badania (Pomysły)",
+      "Sport (Dziennik)",
+      "Sport (Rekordy)",
+      "Projekt (Dziennik)",
+      "Projekt (Notatki)",
+    ]);
+    expect(text(copy, "CZYTAJ.txt")).toContain("Dziennik projektu ma wiersz na dzień");
+    expect(text(copy, "CZYTAJ.txt")).toContain("Pierwsza zakładka ma wiersz na zadanie");
+    expect(text(copy, "CZYTAJ.txt")).not.toContain("W tabeli z pozycjami");
+  });
+
+  it("keeps the notes of a hidden section, project or column in ukryte.csv", () => {
+    const [research, sport, blank] = projects;
+    const hide = (page: PageOf<"project">, id: string) => ({
+      ...page,
+      sections: page.sections.map((s) => (s.id === id ? { ...s, hidden: true as const } : s)),
+    });
+    const fewer = {
+      ...sport,
+      sections: sport.sections.map((s) =>
+        s.kind === "journal" ? { ...s, fields: s.fields!.filter((f) => f.id !== "weight") } : s,
+      ),
+    };
+    // A task whose text was cleared: its other cells are in no row of the desk's table.
+    const cleared = cell(desk.id, newRowId(at(5)), "done", "MARK-cleared", at(5));
+    const cells = [...marked, cleared];
+    const copy = exported(
+      {
+        ...notebook,
+        pages: [desk, hide(research, "literatura"), fewer, { ...blank, hidden: true }],
+      },
+      cells,
+    );
+    const away = cells.filter(
+      (c) =>
+        c === cleared ||
+        c.page === blank.id ||
+        (c.page === research.id && c.row.startsWith("literatura/")) ||
+        (c.page === sport.id && c.col === "weight"),
+    );
+    expect(away).toHaveLength(2 + 1 + 4 + 1);
+    expect(csvOf(copy, "tabele/ukryte.csv").slice(1)).toEqual(
+      expect.arrayContaining(filledRows(away)),
+    );
+    expect(csvOf(copy, "tabele/ukryte.csv")).toHaveLength(1 + away.length);
+    const inTables = tablesOf(copy);
+    for (const c of cells) {
+      expect(inTables.has(c.value), `${c.page} ${c.row} ${c.col}`).toBe(!away.includes(c));
+    }
   });
 });

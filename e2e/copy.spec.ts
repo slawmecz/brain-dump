@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { dayKey } from "../src/core/dates";
-import { parseCsv, unpack } from "../src/export/test-helpers";
-import { openApp, ownAccount, saveScreen, sentToServer } from "./helpers.ts";
+import { parseCsv } from "../src/export/test-helpers";
+import { openApp, ownAccount, saveCopy, saveScreen, sentToServer } from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -23,16 +22,6 @@ test.beforeEach(async ({ page, baseURL }) => {
   await ownAccount(page, baseURL!);
   await openApp(page);
 });
-
-/** Clicks the button and unpacks the file the app gives the browser to save. */
-async function saveCopy(page: Page, button: Locator) {
-  const downloading = page.waitForEvent("download");
-  await button.click();
-  const download = await downloading;
-  const files = unpack(readFileSync(await download.path())).files;
-  const text = (name: string) => String(files.get(name)).replace(/^\uFEFF/, "");
-  return { name: download.suggestedFilename(), files, text, notes: JSON.parse(text("notes.json")) };
-}
 
 test("saves every note with its whole history to one file", async ({ page }) => {
   for (const value of ["3", "4"]) {

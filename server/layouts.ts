@@ -1,4 +1,5 @@
-import { hiddenParts, type Layout } from "../src/core/layout";
+import { hiddenParts, inPart, keepNumbers, numbersOf, type Layout } from "../src/core/layout";
+import { isStarterCell, paperRows, starterCells } from "../src/core/starters";
 
 export async function layoutVersion(
   db: D1Database,
@@ -14,31 +15,61 @@ export async function layoutVersion(
 }
 
 /**
- * Saves a checked layout as the version after `base` and returns its number, or null when
- * another device saved that version first. Old versions are never changed or removed.
+ * Saves a checked layout as the version after `base` (or as `version`) and returns its number
+ * and the layout as saved, or null when another device changed the layout first. Old versions
+ * are never changed or removed, and nothing is saved unless the account is still at `base`.
  */
 export async function saveLayout(
   db: D1Database,
   user: number,
   base: number,
-  layout: Layout,
+  next: Layout,
   at: number,
   restores: number | null = null,
-): Promise<number | null> {
-  const version = base + 1;
-  try {
-    await db.batch([
-      db
-        .prepare(`INSERT INTO layouts (user, version, body, at, restores) VALUES (?, ?, ?, ?, ?)`)
-        .bind(user, version, JSON.stringify(layout), at, restores),
-      db
-        .prepare(`UPDATE users SET layout = ? WHERE id = ? AND layout = ?`)
-        .bind(version, user, base),
-    ]);
-  } catch {
-    return null;
+  version = base + 1,
+): Promise<{ version: number; layout: Layout } | null> {
+  let layout = next;
+  // Numbers already typed are read as they were typed, whatever language the notebook takes.
+  // One with nothing written yet, such as a new one started again, reads them in the new one.
+  // A layout given back after the database was put back is one this server saved: it stays so.
+  const before = version === base + 1 ? await layoutVersion(db, user, base) : null;
+  if (before) {
+    const kept = keepNumbers(before, next);
+    if (numbersOf(kept) === numbersOf(next) || (await holdsNotes(db, user))) layout = kept;
   }
-  return version;
+  try {
+    const [, moved] = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO layouts (user, version, body, at, restores)
+           SELECT ?1, ?2, ?3, ?4, ?5 FROM users WHERE id = ?1 AND layout = ?6`,
+        )
+        .bind(user, version, JSON.stringify(layout), at, restores, base),
+      db
+        .prepare(`UPDATE users SET layout = ?2 WHERE id = ?1 AND layout = ?3`)
+        .bind(user, version, base),
+    ]);
+    if (!moved.meta.changes) return null;
+  } catch (e) {
+    // Another device saved this version first. Anything else (the day's writes used up, a full
+    // database) is an error that trying again won't fix.
+    if (/a saved layout never changes|UNIQUE constraint/.test(String(e))) return null;
+    throw e;
+  }
+  return { version, layout };
+}
+
+// Cells of the paper calendar's starter rows, in both languages.
+const STARTER_CELLS = (["pl", "en"] as const).flatMap((l) => starterCells(paperRows(l))).length;
+
+/** Whether the account holds notes, besides the rows a new paper calendar starts with. */
+export async function holdsNotes(db: D1Database, user: number): Promise<boolean> {
+  // More cells than the starter rows have would hold a note anyway.
+  const { results } = await db
+    .prepare(`SELECT page, row, col, value FROM cells WHERE user = ? AND value <> '' LIMIT ?`)
+    .bind(user, STARTER_CELLS + 1)
+    .all<{ page: string; row: string; col: string; value: string }>();
+  return results.some((c) => !isStarterCell(c.page, c.row, c.col, c.value));
 }
 
 /**
@@ -100,13 +131,15 @@ export async function layoutsBefore(
 export interface Hidden {
   /** The tab's title. */
   page: string;
+  /** The section's title, when only a section of a project, or one of its columns, was hidden. */
+  section?: string;
   /** The column's label, when only a column was hidden. */
   column?: string;
   /** Cells with text in it, which stay stored. */
   notes: number;
 }
 
-/** Tabs and columns `after` no longer shows that hold notes, so the owner can be told. */
+/** Parts `after` no longer shows that hold notes, so the owner can be told. */
 export async function hiddenNotes(
   db: D1Database,
   user: number,
@@ -115,31 +148,45 @@ export async function hiddenNotes(
 ): Promise<Hidden[]> {
   const parts = before ? hiddenParts(before, after) : [];
   if (!parts.length) return [];
-  const counts = await db.batch<{ n: number }>(
-    parts.map((part) => {
-      const [page, col] = part.split("/");
-      return col === undefined
-        ? db
-            .prepare(`SELECT count(*) AS n FROM cells WHERE user = ? AND page = ? AND value <> ''`)
-            .bind(user, page)
-        : db
-            .prepare(
-              `SELECT count(*) AS n FROM cells
-               WHERE user = ? AND page = ? AND col = ? AND value <> ''`,
-            )
-            .bind(user, page, col);
-    }),
+  // One count per tab, by column and by what comes before "/" in the row: a project's section.
+  const pages = [...new Set(parts.map((part) => part.page))];
+  const counts = await db.batch<{ section: string; col: string; n: number }>(
+    pages.map((page) =>
+      db
+        .prepare(
+          `SELECT substr(row, 1, instr(row, '/')) AS section, col, count(*) AS n FROM cells
+           WHERE user = ? AND page = ? AND value <> ''
+           GROUP BY section, col`,
+        )
+        .bind(user, page),
+    ),
   );
-  return parts.flatMap((part, i) => {
-    const notes = counts[i].results[0]?.n ?? 0;
+  return parts.flatMap((part) => {
+    const notes = counts[pages.indexOf(part.page)].results
+      .filter((c) => inPart(part, c.section, c.col))
+      .reduce((sum, c) => sum + c.n, 0);
     if (!notes) return [];
-    const [id, col] = part.split("/");
-    const page = before!.pages.find((p) => p.id === id)!;
-    if (col === undefined) return [{ page: page.title, notes }];
+    const page = before!.pages.find((p) => p.id === part.page)!;
+    if (page.kind === "project") {
+      const section = page.sections.find((s) =>
+        part.journal ? s.kind === "journal" : s.id === part.section,
+      );
+      const field = section?.fields?.find((f) => f.id === part.column);
+      return [
+        {
+          page: page.title,
+          ...(section && (part.section || field) ? { section: section.title } : {}),
+          ...(part.column ? { column: field?.label ?? part.column } : {}),
+          notes,
+        },
+      ];
+    }
+    if (!part.column) return [{ page: page.title, notes }];
     const fields = [
       ...("fields" in page ? page.fields : []),
       ...(page.kind === "list" ? (page.monthFields ?? []) : []),
     ];
-    return [{ page: page.title, column: fields.find((f) => f.id === col)?.label ?? col, notes }];
+    const column = fields.find((f) => f.id === part.column)?.label ?? part.column;
+    return [{ page: page.title, column, notes }];
   });
 }

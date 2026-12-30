@@ -1,6 +1,8 @@
-import { expect, test } from "@playwright/test";
-import { demoLayout } from "./demo.ts";
-import { openApp } from "./helpers.ts";
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import type { Page as Tab } from "../src/core/layout";
+import { demoNotebook, demoProjects } from "./demo.ts";
+import { openApp, tabLink } from "./helpers.ts";
 
 /** An old laptop: Chrome runs the page this many times slower than the test computer. */
 const slowdown = 4;
@@ -38,8 +40,8 @@ function clickTab(title: string): Promise<number> {
   });
 }
 
-test(`tabs are ready within ${limit} ms on a ${slowdown}x slower computer`, async ({ page }) => {
-  const tabs = demoLayout.pages;
+/** Opens the last tab, then clicks every tab twice on a slowed down computer. */
+async function visitTabs(page: Page, tabs: Tab[]) {
   // Opened on the last tab, so that clicking the others draws each of them for the first time.
   await openApp(page, tabs.at(-1));
   const cdp = await page.context().newCDPSession(page);
@@ -53,4 +55,21 @@ test(`tabs are ready within ${limit} ms on a ${slowdown}x slower computer`, asyn
       expect.soft(ms, name).toBeLessThan(limit);
     }
   }
+}
+
+test(`tabs are ready within ${limit} ms on a ${slowdown}x slower computer`, async ({ page }) => {
+  await visitTabs(page, demoNotebook().layout.pages);
+});
+
+test(`a notebook of projects used for a year is as quick`, async ({ page, baseURL }) => {
+  await page
+    .context()
+    .addCookies([{ name: "demo", value: `projects-${randomUUID()}`, url: baseURL! }]);
+  await visitTabs(page, demoProjects().layout.pages);
+  // It was the year of notes that was drawn.
+  await tabLink(page, "Biurko").click();
+  await expect(page.getByRole("heading", { level: 2, name: /^Do zrobienia/ })).toHaveText(
+    "Do zrobienia 24",
+  );
+  await expect(page.locator(".tasks .done-text")).toHaveCount(5);
 });

@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { Budget, monthBudget, mostCost, usedBy } from "./budget";
+import { Budget, dailyLimit, monthBudget, mostCost, usedBy } from "./budget";
 
 const answer = (usage: object, model = "claude-sonnet-5-6") =>
   ({ model, usage }) as unknown as Anthropic.Beta.BetaMessage;
@@ -24,6 +24,16 @@ describe("the assistant's budget", () => {
     expect(monthBudget("2.5", "2030-12")).toBe(2_500_000);
     expect(monthBudget(undefined, "2027-01")).toBe(0);
     expect(monthBudget("five", "2027-01")).toBe(0);
+  });
+
+  it("turns the assistant off when a setting reads otherwise than it looks", () => {
+    for (const setting of ["2,5", "$5", "5 2027-01: 20", "5; 2027-01: 20"]) {
+      expect(monthBudget(setting, "2027-01")).toBe(0);
+    }
+    expect(dailyLimit(undefined)).toBe(40);
+    expect(dailyLimit("15")).toBe(15);
+    expect(dailyLimit("0")).toBe(0);
+    expect(dailyLimit("forty")).toBe(0);
   });
 
   it("prices every kind of token, in millionths of a dollar", () => {

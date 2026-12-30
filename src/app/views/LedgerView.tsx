@@ -12,7 +12,7 @@ import type { ViewProps } from "./props";
 type LedgerPage = PageOf<"ledger">;
 
 /** Categories as rows, a few numbers per month, totals below and a chart of one total. */
-export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage>) {
+export function LedgerView({ page, store, lang, numbers, today, t }: ViewProps<LedgerPage>) {
   const [year, setYear] = useState(today.year);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -30,7 +30,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
     store.sheet,
     items.map((i) => i.id),
     year,
-    lang,
+    numbers,
   );
   const groups = page.groups?.length ? page.groups : [{ id: "", label: "" }];
   const fields = page.fields;
@@ -89,7 +89,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
               {groups.map((group) => (
                 <LedgerGroup
                   key={group.id}
-                  {...{ page, store, lang, t, year, columns }}
+                  {...{ page, store, numbers, t, year, columns }}
                   group={group}
                   items={items.filter((item) => item.group === group.id || !page.groups?.length)}
                   showHeader={groups.length > 1 || !!group.label}
@@ -103,7 +103,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
                   const m = i === 12 ? 0 : i + 1;
                   return fields.map((f, j) => (
                     <td class={j === 0 ? "first" : undefined} key={`${m}-${f.id}`}>
-                      {formatAmount(fieldTotals[f.id][m], lang)}
+                      {formatAmount(fieldTotals[f.id][m], numbers)}
                     </td>
                   ));
                 })}
@@ -113,7 +113,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
                   <th class="name">{total.label}</th>
                   {months.map((i) => (
                     <td colSpan={fields.length} class="first" key={i}>
-                      {formatAmount(totals[r][i === 12 ? 0 : i + 1], lang, true)}
+                      {formatAmount(totals[r][i === 12 ? 0 : i + 1], numbers, true)}
                     </td>
                   ))}
                 </tr>
@@ -125,7 +125,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
           <BarChart
             title={page.totals![chartIndex].label}
             values={totals[chartIndex].slice(1)}
-            lang={lang}
+            numbers={numbers}
           />
         )}
       </div>
@@ -137,7 +137,7 @@ export function LedgerView({ page, store, lang, today, t }: ViewProps<LedgerPage
 interface GroupProps {
   page: LedgerPage;
   store: ViewProps<LedgerPage>["store"];
-  lang: Lang;
+  numbers: Lang;
   t: Strings;
   year: number;
   columns: number;
@@ -149,7 +149,7 @@ interface GroupProps {
 function LedgerGroup({
   page,
   store,
-  lang,
+  numbers,
   t,
   year,
   columns,
@@ -179,6 +179,7 @@ function LedgerGroup({
           <CellInput
             value={item.name}
             label={item.name}
+            numbers={numbers}
             multiline
             onChange={(value) => store.set(page.id, item.id, "name", value)}
           />
@@ -192,6 +193,7 @@ function LedgerGroup({
                   value={store.sheet.get(page.id, item.id, col)}
                   type="number"
                   label={`${item.name} ${roman} ${f.label}`}
+                  numbers={numbers}
                   onChange={(value) => store.set(page.id, item.id, col, value)}
                 />
               </td>
@@ -200,7 +202,7 @@ function LedgerGroup({
         )}
         {page.fields.map((f, i) => (
           <td class={`year${i === 0 ? " first" : ""}`} key={f.id}>
-            {formatAmount(itemYear(page, store.sheet, item.id, f.id, year, lang), lang)}
+            {formatAmount(itemYear(page, store.sheet, item.id, f.id, year, numbers), numbers)}
           </td>
         ))}
       </tr>,
@@ -212,6 +214,7 @@ function LedgerGroup({
         <CellInput
           value=""
           label={group.label ? `${t.newItem}: ${group.label}` : t.newItem}
+          numbers={numbers}
           multiline
           onChange={(name) => {
             store.set(page.id, nextId, "name", name);
@@ -236,11 +239,11 @@ function LedgerGroup({
 function BarChart({
   title,
   values,
-  lang,
+  numbers,
 }: {
   title: string;
   values: (number | null)[];
-  lang: Lang;
+  numbers: Lang;
 }) {
   const max = Math.max(1, ...values.map((v) => Math.abs(v ?? 0)));
   const hasNegative = values.some((v) => (v ?? 0) < 0);
@@ -265,7 +268,7 @@ function BarChart({
               />
             ) : null}
           </span>
-          <span class="bar-value">{formatAmount(v, lang, true)}</span>
+          <span class="bar-value">{formatAmount(v, numbers, true)}</span>
         </div>
       ))}
     </figure>

@@ -1,12 +1,26 @@
 import type { Layout } from "../core/layout";
+import { NOTE_LIMIT } from "../core/sheet";
+import { api } from "./api";
 import type { Edit } from "./db";
 import { cellKey, type CellValue, type Store } from "./store";
 
 /**
  * "refused": the server can't keep a note (too long, say); it stays on this device.
  * "update": the server needs a newer version of the app.
+ * "choose": the account has no layout yet; its owner picks what the notebook starts with.
  */
-export type SyncState = "ok" | "offline" | "signedOut" | "failed" | "refused" | "update";
+export type SyncState =
+  | "ok"
+  | "offline"
+  | "signedOut"
+  | "failed"
+  | "refused"
+  | "update"
+  /** The account saved as much as it may today; the rest waits here until tomorrow. */
+  | "limit"
+  /** The account keeps as much as it may on the server. */
+  | "full"
+  | "choose";
 
 interface SyncReply {
   cursor: number;
@@ -16,8 +30,15 @@ interface SyncReply {
   restart?: true;
   refused?: { page: string; row: string; col: string; at: number; reason: string }[];
   layout?: { version: number; data: Layout };
+  /** This device's layout is newer than the server's, which was put back. */
+  layoutAhead?: true;
 }
 
+/**
+ * What this version of the app can draw: 2 is notebooks of projects too, 3 numbers read in the
+ * language they were typed in, 4 hours from Clockify (see appFor).
+ */
+const APP = 4;
 const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;
@@ -28,6 +49,9 @@ const BATCH_CHARS = 300_000;
 const KEEPALIVE_CHARS = 20_000;
 /** How long a slow connection gets for one request, before it is tried again with less. */
 const TIMEOUT = 30_000;
+
+/** A note the server would refuse is never sent: it could hold back every other one. */
+const tooLong = (cell: Edit) => cell.value.length > NOTE_LIMIT;
 
 const sizeOf = (cell: Edit) =>
   cell.page.length + cell.row.length + cell.col.length + cell.value.length + 60;
@@ -44,7 +68,7 @@ function nextBatch(cells: Edit[], count: number, chars: number): Edit[] {
 }
 
 const post = (url: string, body: unknown, init: RequestInit = {}) =>
-  fetch(url, {
+  api(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -68,8 +92,6 @@ export class Syncer {
   constructor(
     private store: Store,
     private onState: (state: SyncState) => void,
-    /** The layout a new account starts with. */
-    private firstLayout: () => Layout,
   ) {}
 
   soon(delay = 1500): void {
@@ -124,7 +146,7 @@ export class Syncer {
 
   private body(cells: Edit[]) {
     return {
-      app: 1,
+      app: APP,
       user: this.store.user!.id,
       cursor: this.store.cursor,
       layoutVersion: this.store.layoutVersion,
@@ -154,12 +176,19 @@ export class Syncer {
     const refused = new Set<string>();
     try {
       for (;;) {
-        const unsent = this.store.unsentCells().filter((cell) => !refused.has(cell.k));
+        const waiting = this.store.unsentCells();
+        const unsent = waiting.filter((cell) => !tooLong(cell) && !refused.has(cell.k));
         const sent = nextBatch(unsent, this.batch, this.chars);
         const res = await post("/api/sync", this.body(sent));
         // 409: the browser is signed in to another account than the one these notes belong to.
         if (res.status === 401 || res.status === 409) return "signedOut";
         if (res.status === 426) return "update";
+        if (res.status === 507) return "full";
+        if (res.status === 429) {
+          // Less at a time, so what still fits in today's allowance goes out.
+          this.shrink();
+          return "limit";
+        }
         if (res.status === 413 || res.status >= 500) this.shrink();
         if (!res.ok) return "failed";
         if (sent.length) this.grow();
@@ -177,12 +206,14 @@ export class Syncer {
         await this.store.receive(reply.cells, reply.cursor);
         if (reply.layout) await this.store.setLayout(reply.layout.data, reply.layout.version);
         if (reply.more || sent.length < unsent.length) continue;
-        if (!this.store.layout && !triedLayout) {
+        // The server has no layout either, or it would have sent it.
+        if (!this.store.layout) return "choose";
+        if (reply.layoutAhead && !triedLayout) {
           triedLayout = true;
-          // Another device may have saved one first; the next round brings it.
-          if (!(await this.startLayout())) continue;
+          await this.resendLayout();
+          continue;
         }
-        return refused.size ? "refused" : "ok";
+        return refused.size || waiting.some(tooLong) ? "refused" : "ok";
       }
     } catch (e) {
       if ((e as Error).name === "TimeoutError") this.shrink();
@@ -190,13 +221,35 @@ export class Syncer {
     }
   }
 
-  private async startLayout(): Promise<boolean> {
-    const layout = this.firstLayout();
-    const res = await post("/api/layout", { base: 0, layout });
-    if (res.status === 409) return false;
+  /**
+   * Saves a new layout, such as what a new notebook starts with or one more project, and the
+   * rows it starts with. False when another device changed the layout first: then the sync that
+   * follows brings that one.
+   */
+  async saveLayout(
+    layout: Layout,
+    rows: [string, string, string, string][] = [],
+  ): Promise<boolean> {
+    const res = await post("/api/layout", { base: this.store.layoutVersion, layout });
+    if (res.status === 409) {
+      void this.run();
+      return false;
+    }
     if (!res.ok) throw new Error(`Saving the layout failed: ${res.status}`);
-    const { version } = (await res.json()) as { version: number };
-    await this.store.setLayout(layout, version);
+    // As the server saved it: after a change of language it reads numbers as before.
+    const saved = (await res.json()) as { version: number; layout: Layout };
+    await this.store.setLayout(saved.layout, saved.version);
+    for (const [page, row, col, value] of rows) this.store.set(page, row, col, value);
+    void this.run();
     return true;
+  }
+
+  /** The server was put back to an older layout than this device's: this one goes back up. */
+  private async resendLayout(): Promise<void> {
+    const { layout, layoutVersion: version } = this.store;
+    if (!layout) return;
+    const res = await post("/api/layout/resend", { version, layout });
+    // 409: the server has as new a layout by now; the next round brings it.
+    if (!res.ok && res.status !== 409) throw new Error(`Sending the layout failed: ${res.status}`);
   }
 }

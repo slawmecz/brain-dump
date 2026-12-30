@@ -67,15 +67,30 @@ export function mostCost(model: string, promptTokens: number, maxTokens: number)
 
 /**
  * The month's budget in millionths of a dollar. The setting gives dollars, with exceptions for
- * single months: "5, 2027-01: 20". Without a setting the budget is 0 and the assistant is off.
+ * single months: "5, 2027-01: 20". Without a setting the budget is 0 and the assistant is off;
+ * a setting that can't be read ("2,5", "$5") turns it off too, and says why in the log.
  */
 export function monthBudget(setting: string | undefined, month: string): number {
   const dollars = new Map<string, number>();
   for (const part of (setting ?? "").split(",")) {
+    if (!part.trim()) continue;
     const found = /^\s*(?:(\d{4}-\d{2})\s*:)?\s*(\d+(?:\.\d+)?)\s*$/.exec(part);
-    if (found) dollars.set(found[1] ?? "", Number(found[2]));
+    if (!found || dollars.has(found[1] ?? "")) {
+      console.error(`AI_BUDGET can't be read: "${setting}"`);
+      return 0;
+    }
+    dollars.set(found[1] ?? "", Number(found[2]));
   }
   return Math.round((dollars.get(month) ?? dollars.get("") ?? 0) * 1_000_000);
+}
+
+/** Assistant requests one account may make in a day: 40 when not set, 0 turns it off. */
+export function dailyLimit(setting: string | undefined): number {
+  if (!setting?.trim()) return 40;
+  const limit = Number(setting);
+  if (Number.isInteger(limit) && limit >= 0) return limit;
+  console.error(`AI_DAILY_LIMIT can't be read: "${setting}"`);
+  return 0;
 }
 
 /** What all accounts together may spend on the assistant in one month. */

@@ -11,7 +11,7 @@ import {
   type ListRow,
 } from "../../core/list";
 import { newRowId } from "../../core/sheet";
-import { Button, CellInput, fieldEm, Toolbar } from "../ui";
+import { Button, CellInput, fieldEm, fitColumns, Toolbar, useWidth } from "../ui";
 import type { ViewProps } from "./props";
 
 type ListPage = PageOf<"list">;
@@ -22,7 +22,9 @@ const isLong = (f: Field) => (f.type ?? "text") === "text" && (f.width ?? 10) >=
  * A list of rows in the order they were written (recipes, products, car notes),
  * optionally grouped by a category column, and for monthly lists one page per month.
  */
-export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
+export function ListView({ page, store, lang, numbers, today, t }: ViewProps<ListPage>) {
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useWidth(ref);
   const [month, setMonth] = useState<YearMonth>(today);
   // Rows being edited keep their place until the cursor leaves the table.
   // null marks a row that was just added at the bottom.
@@ -35,7 +37,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
     if (page.monthly) void store.loadYears([String(month.year)]);
   }, [month.year]);
 
-  const rows = listRows(page, store.sheet, lang, monthId);
+  const rows = listRows(page, store.sheet, numbers, monthId);
   const ids = new Set(rows.map((r) => r.id));
   if (ids.has(rowId(next.current))) next.current = newRowId();
   const newId = rowId(next.current);
@@ -58,7 +60,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
     all.filter((r) => pinned.get(r.id) !== null),
     stays,
   );
-  const bottom = listSummaries(page, rows, lang);
+  const bottom = listSummaries(page, rows, numbers);
   const grouped = !!page.groupBy;
 
   const pin = (id: string, group: string | null) =>
@@ -77,6 +79,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
               value={row.values[i]}
               type={f.type}
               label={`${f.label} ${n}`}
+              numbers={numbers}
               multiline={isLong(f)}
               onFocus={() => pin(row.id, group)}
               onChange={(value) => store.set(page.id, row.id, f.id, value)}
@@ -115,6 +118,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
               value=""
               type={f.type}
               label={`${f.label} ${t.newRow}`}
+              numbers={numbers}
               multiline={isLong(f)}
               onFocus={() => pin(newId, null)}
               onChange={(value) => store.set(page.id, newId, f.id, value)}
@@ -126,9 +130,11 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
   );
 
   const isNow = compareMonths(month, today) === 0;
+  const dataEm = fields.reduce((sum, f) => sum + fieldEm(f), 0);
+  const colWidth = fitColumns(width, 0, dataEm) ?? ((em: number) => `${em}em`);
 
   return (
-    <div class="page">
+    <div class="page" ref={ref}>
       {page.monthly && (
         <Toolbar>
           <Button onClick={() => setMonth(addMonths(month, -1))}>◀ {t.previous}</Button>
@@ -141,7 +147,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
       )}
       <div class="scroll">
         {monthId && page.monthFields?.length ? (
-          <MonthFields {...{ page, store, lang }} month={monthId} />
+          <MonthFields {...{ page, store, numbers }} month={monthId} />
         ) : null}
         <table
           class="grid list"
@@ -151,7 +157,7 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
         >
           <colgroup>
             {fields.map((f) => (
-              <col key={f.id} style={{ width: `${fieldEm(f)}em` }} />
+              <col key={f.id} style={{ width: colWidth(fieldEm(f)) }} />
             ))}
           </colgroup>
           <thead>
@@ -183,11 +189,11 @@ export function ListView({ page, store, lang, today, t }: ViewProps<ListPage>) {
 function MonthFields({
   page,
   store,
-  lang,
+  numbers,
   month,
-}: Pick<ViewProps<ListPage>, "page" | "store" | "lang"> & { month: string }) {
+}: Pick<ViewProps<ListPage>, "page" | "store" | "numbers"> & { month: string }) {
   const fields = page.monthFields ?? [];
-  const values = monthFieldValues(page, store.sheet, month, lang);
+  const values = monthFieldValues(page, store.sheet, month, numbers);
   // A few numbers: on a narrow phone the columns get narrower and their labels wrap.
   const ems = fields.map(fieldEm);
   const total = ems.reduce((sum, em) => sum + em, 0);
@@ -218,6 +224,7 @@ function MonthFields({
                   value={values[i]}
                   type={f.type}
                   label={f.label}
+                  numbers={numbers}
                   onChange={(value) => store.set(page.id, month, f.id, value)}
                 />
               </td>

@@ -1,0 +1,314 @@
+import { expect, test, type Page } from "@playwright/test";
+import { dayKey } from "../src/core/dates";
+import { parseCsv } from "../src/export/test-helpers";
+import {
+  openApp,
+  openTab,
+  ownAccount,
+  projectsNotebook,
+  saveCopy,
+  saveScreen,
+  tabLink,
+} from "./helpers.ts";
+
+const today = new Date();
+const month = today.getMonth() + 1;
+const year = today.getFullYear();
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const historyPanel = (page: Page) => page.getByRole("complementary", { name: "Historia" });
+
+/** One part of the view that changes the tables, by its heading: "Ta zakładka", "Kolumny"... */
+const part = (page: Page, heading: string) =>
+  page
+    .locator(".build section")
+    .filter({ has: page.getByRole("heading", { name: heading, exact: true, level: 2 }) });
+
+/** The names of the columns, as their boxes show them. */
+const columnNames = (page: Page) =>
+  part(page, "Kolumny")
+    .locator(".parts-list input")
+    .evaluateAll((boxes) => boxes.map((box) => (box as HTMLInputElement).value));
+
+/** An account without the assistant: its tables change only by hand. */
+async function withoutAssistant(page: Page) {
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    const { user } = (await response.json()) as { user: Record<string, unknown> };
+    await route.fulfill({ response, json: { user: { ...user, ai: false } } });
+  });
+}
+
+async function openHistoryLayouts(page: Page) {
+  await button(page, "Historia").click();
+  const panel = historyPanel(page);
+  await panel.getByRole("button", { name: "Układ tabel" }).click();
+  return panel;
+}
+
+/** Brings back the layout from before the change History lists under this text. */
+async function bringBack(page: Page, change: string) {
+  const panel = await openHistoryLayouts(page);
+  const item = panel.getByRole("listitem").filter({ hasText: change });
+  await item.getByRole("button", { name: "Przywróć układ sprzed tej zmiany" }).click();
+  await item.getByRole("button", { name: "Tak, przywróć" }).click();
+  await expect(panel.getByRole("status")).toHaveText(
+    "Przywrócono układ. Ta zmiana też jest zapisana w historii.",
+  );
+  // On a phone the panel covers the table.
+  await panel.getByRole("button", { name: "Zamknij" }).click();
+}
+
+test("a table made by hand takes notes; its columns and its tab change, hide and come back", async ({
+  page,
+  baseURL,
+}) => {
+  test.slow();
+  await withoutAssistant(page);
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await expect(button(page, "Asystent")).toHaveCount(0);
+  await button(page, "Zmień tabele").click();
+  await expect(page.getByText("Zmieniasz tabele: nazwy, kolejność i kolumny.")).toBeVisible();
+  await expect(part(page, "Ta zakładka").getByRole("textbox")).toHaveValue("Praca");
+  await expect(button(page, "W lewo: Praca")).toBeDisabled();
+  await saveScreen(page, "tables-open");
+
+  // A column that another one is worked out from stays, and the view says why.
+  await button(page, "Ukryj: Godz.").click();
+  await expect(page.locator(".confirm")).toContainText("Ukryć kolumnę „Godz.”?");
+  await button(page, "Tak, ukryj").click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Z tej kolumny liczy się inna kolumna albo podział tabeli, więc zostaje.",
+  );
+  await expect.poll(() => columnNames(page)).toEqual(["Start", "Godz.", "Narast.", "Plan"]);
+
+  const form = part(page, "Nowa tabela");
+  await form.getByRole("textbox", { name: "Nazwa nowej tabeli" }).fill("Spacery");
+  await expect(form.getByRole("radio", { name: /^Dni miesiąca/ })).toBeChecked();
+  await form.getByRole("textbox", { name: "Nazwa kolumny" }).fill("Kroki");
+  await form.getByRole("combobox", { name: "Rodzaj: Kroki" }).selectOption("Liczba");
+  await form.getByRole("checkbox", { name: "Suma na dole" }).check();
+  await form.getByRole("button", { name: "Jeszcze jedna kolumna" }).click();
+  await form.getByRole("textbox", { name: "Nazwa kolumny" }).nth(1).fill("Uwagi");
+  await saveScreen(page, "tables-new");
+  await button(page, "Utwórz tabelę").click();
+
+  // The new table opens, ready for notes.
+  await expect(tabLink(page, "Spacery")).toHaveAttribute("aria-current", "page");
+  await expect(button(page, "Gotowe")).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Uwagi" }).first()).toBeVisible();
+  const steps = (d: number) =>
+    page.getByRole("textbox", { name: `Kroki ${d}.${month}.${year}`, exact: true });
+  await steps(12).fill("12");
+  await steps(13).fill("30");
+  await steps(13).press("Tab");
+  await expect(page.locator("tfoot").first()).toContainText("42");
+
+  await button(page, "Zmień tabele").click();
+  const notes = page.getByRole("textbox", { name: "Nazwa: Uwagi" });
+  await notes.fill("Notatki");
+  await notes.press("Enter");
+  await expect.poll(() => columnNames(page)).toEqual(["Kroki", "Notatki"]);
+  await button(page, "W lewo: Notatki").click();
+  await expect.poll(() => columnNames(page)).toEqual(["Notatki", "Kroki"]);
+  const columns = part(page, "Kolumny");
+  await columns.getByRole("textbox", { name: "Nazwa kolumny" }).fill("Sen");
+  await columns.getByRole("combobox", { name: "Rodzaj: Sen" }).selectOption("Godzina");
+  await columns.getByRole("button", { name: "Dodaj kolumnę" }).click();
+  await expect.poll(() => columnNames(page)).toEqual(["Notatki", "Kroki", "Sen"]);
+  await expect(columns.getByRole("textbox", { name: "Nazwa kolumny" })).toHaveValue("");
+
+  await button(page, "Ukryj: Kroki").click();
+  await button(page, "Anuluj").click();
+  await expect(page.locator(".confirm")).toHaveCount(0);
+  await button(page, "Ukryj: Kroki").click();
+  await expect(page.locator(".confirm")).toContainText(
+    "Ukryć kolumnę „Kroki”? To, co w niej wpisano, zostaje zapisane.",
+  );
+  await saveScreen(page, "tables-hide-column");
+  await button(page, "Tak, ukryj").click();
+  await expect.poll(() => columnNames(page)).toEqual(["Notatki", "Sen"]);
+
+  const title = part(page, "Ta zakładka").getByRole("textbox", { name: "Nazwa zakładki" });
+  await title.fill("Spacery z psem");
+  await title.press("Enter");
+  await expect(tabLink(page, "Spacery z psem")).toHaveAttribute("aria-current", "page");
+  await expect(button(page, "W prawo: Spacery z psem")).toBeDisabled();
+  await button(page, "W lewo: Spacery z psem").click();
+  await expect(page.getByRole("navigation").getByRole("link")).toHaveText([
+    "Praca",
+    "Waga",
+    "Sport",
+    "Wydarzenia",
+    "Budżet",
+    "Przepisy",
+    "Spacery z psem",
+    "Rachunki",
+  ]);
+  await button(page, "Gotowe").click();
+  await expect(page.getByRole("columnheader", { name: "Sen" }).first()).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Kroki" })).toHaveCount(0);
+
+  // What was typed in the hidden column comes back with the layout from before.
+  await bringBack(page, "Ukryto kolumnę »Kroki« w zakładce »Spacery«");
+  await expect(tabLink(page, "Spacery")).toHaveAttribute("aria-current", "page");
+  await expect(steps(12)).toHaveValue("12");
+  await expect(steps(13)).toHaveValue("30");
+  await expect(page.locator("tfoot").first()).toContainText("42");
+
+  // A hidden tab keeps its notes too: in the copy on disk, and when it comes back.
+  await button(page, "Zmień tabele").click();
+  await part(page, "Ta zakładka").getByRole("button", { name: "Ukryj: Spacery" }).click();
+  await expect(page.locator(".confirm")).toContainText("Ukryć zakładkę „Spacery”?");
+  await button(page, "Tak, ukryj").click();
+  await expect(tabLink(page, "Spacery")).toHaveCount(0);
+  // The first tab opens in its place, with no question left over from the one hidden.
+  await expect(part(page, "Ta zakładka").getByRole("textbox")).toHaveValue("Praca");
+  await expect(page.locator(".confirm")).toHaveCount(0);
+  await button(page, "Gotowe").click();
+  await button(page, "Historia").click();
+  const copy = await saveCopy(
+    page,
+    historyPanel(page).getByRole("button", { name: "Zapisz kopię na dysk" }),
+  );
+  const hidden = parseCsv(copy.text("tabele/ukryte.csv")).map((row) => row[3]);
+  expect(hidden).toEqual(expect.arrayContaining(["12", "30"]));
+  await historyPanel(page).getByRole("button", { name: "Zamknij" }).click();
+  await bringBack(page, "Ukryto zakładkę »Spacery«");
+  await openTab(page, "Spacery");
+  await expect(steps(12)).toHaveValue("12");
+});
+
+test("every other kind of new table opens ready for notes", async ({ page, baseURL }) => {
+  test.slow();
+  await withoutAssistant(page);
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  /** Makes a table of the kind whose description starts so, with one column if it has any. */
+  const make = async (title: string, kind: RegExp, column?: string) => {
+    await button(page, "Zmień tabele").click();
+    const form = part(page, "Nowa tabela");
+    await form.getByRole("textbox", { name: "Nazwa nowej tabeli" }).fill(title);
+    await form.getByRole("radio", { name: kind }).check();
+    const columns = form.getByRole("textbox", { name: "Nazwa kolumny" });
+    await expect(columns).toHaveCount(column ? 1 : 0);
+    if (column) await columns.fill(column);
+    await button(page, "Utwórz tabelę").click();
+    await expect(tabLink(page, title)).toHaveAttribute("aria-current", "page");
+    await expect(button(page, "Gotowe")).toHaveCount(0);
+  };
+  const type = async (name: string, value: string) => {
+    const box = page.getByRole("textbox", { name, exact: true });
+    await box.fill(value);
+    await box.press("Tab");
+  };
+
+  await make("Książki", /^Lista/, "Tytuł");
+  await type("Tytuł dopisz", "Lalka");
+  await expect(page.getByRole("textbox", { name: "Tytuł 1", exact: true })).toHaveValue("Lalka");
+
+  await make("Pomiary", /^Miesiące roku/, "Talia");
+  await type(`Talia Styczeń ${year}`, "80");
+  await expect(page.getByRole("textbox", { name: `Talia Styczeń ${year}` })).toHaveValue("80");
+
+  await make("Ogród", /^Cały rok/);
+  await type("dopisz nową pozycję", "Podlewanie");
+  await type(`Podlewanie 3.${month}`, "x");
+  await expect(page.getByRole("textbox", { name: `Podlewanie 3.${month}` })).toHaveValue("×");
+  await saveScreen(page, "tables-new-year");
+
+  // The notes are on the device after a reload, each in its own new tab.
+  await page.reload();
+  await openTab(page, "Książki");
+  await expect(page.getByRole("textbox", { name: "Tytuł 1", exact: true })).toHaveValue("Lalka");
+  await openTab(page, "Ogród");
+  await expect(page.getByRole("textbox", { name: `Podlewanie 3.${month}` })).toHaveValue("×");
+});
+
+test("the rows of a whole year go up, down and out of sight, and keep their marks", async ({
+  page,
+  baseURL,
+}) => {
+  test.slow();
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await openTab(page, "Sport");
+  // With the assistant, changing by hand waits in History, beside the versions of the layout.
+  await expect(button(page, "Zmień tabele")).toHaveCount(0);
+  const panel = await openHistoryLayouts(page);
+  await panel.getByRole("button", { name: "Zmień tabele ręcznie" }).click();
+  await expect(panel).toBeHidden();
+
+  const rows = part(page, "Wiersze");
+  const shown = rows.locator("ul").first().locator(".name");
+  await expect(shown).toHaveText([
+    "Bieganie (km) · Wytrzymałość",
+    "Basen · Wytrzymałość",
+    "Nogi · Siłownia",
+  ]);
+  // A row moves only among the rows of its group.
+  await expect(button(page, "Wyżej: Bieganie (km)")).toBeDisabled();
+  await expect(button(page, "Niżej: Basen")).toBeDisabled();
+  await expect(button(page, "Wyżej: Nogi")).toBeDisabled();
+  await expect(button(page, "Niżej: Nogi")).toBeDisabled();
+  await button(page, "Niżej: Bieganie (km)").click();
+  await expect(shown).toHaveText([
+    "Basen · Wytrzymałość",
+    "Bieganie (km) · Wytrzymałość",
+    "Nogi · Siłownia",
+  ]);
+  await button(page, "Ukryj: Basen").click();
+  await expect(shown).toHaveText(["Bieganie (km) · Wytrzymałość", "Nogi · Siłownia"]);
+  await expect(rows.getByRole("heading", { name: "Ukryte wiersze" })).toBeVisible();
+  await saveScreen(page, "tables-rows");
+  await button(page, "Gotowe").click();
+
+  const names = () =>
+    page
+      .locator("th.name textarea")
+      .evaluateAll((boxes) =>
+        boxes.map((box) => (box as HTMLTextAreaElement).value).filter(Boolean),
+      );
+  await expect.poll(names).toEqual(["Bieganie (km)", "Nogi"]);
+  await expect(
+    page.getByRole("textbox", { name: `Bieganie (km) 1.${month}`, exact: true }),
+  ).toHaveValue("5");
+
+  await button(page, "Historia").click();
+  const copy = await saveCopy(page, panel.getByRole("button", { name: "Zapisz kopię na dysk" }));
+  const hidden = parseCsv(copy.text("tabele/ukryte.csv"));
+  const basen = hidden.filter((row) => row[0] === "sport" && row[1] === "0000000012");
+  expect(basen.map((row) => [row[2], row[3]])).toEqual(
+    expect.arrayContaining([
+      ["name", "Basen"],
+      [dayKey(year, month, 2), "×"],
+    ]),
+  );
+
+  await panel.getByRole("button", { name: "Układ tabel" }).click();
+  await panel.getByRole("button", { name: "Zmień tabele ręcznie" }).click();
+  await button(page, "Pokaż: Basen").click();
+  await expect(shown).toHaveText([
+    "Basen · Wytrzymałość",
+    "Bieganie (km) · Wytrzymałość",
+    "Nogi · Siłownia",
+  ]);
+  await expect(rows.getByRole("heading", { name: "Ukryte wiersze" })).toHaveCount(0);
+  await button(page, "Gotowe").click();
+  await expect.poll(names).toEqual(["Basen", "Bieganie (km)", "Nogi"]);
+  await expect(page.getByRole("textbox", { name: `Basen 2.${month}`, exact: true })).toHaveValue(
+    "×",
+  );
+});
+
+test("a notebook of projects keeps its own way of changing, without the paper one", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await button(page, "Więcej").click();
+  const panel = await openHistoryLayouts(page);
+  await expect(panel.getByRole("heading", { name: "Historia" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Zmień tabele ręcznie" })).toHaveCount(0);
+});

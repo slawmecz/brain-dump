@@ -1,0 +1,1035 @@
+/* The modern look: dark, one centred column. Loaded only with the screens that use it, so the
+   paper calendar's own styles stay as they are. Every text colour is at least 4.5:1 against
+   the backgrounds it is used on. src/app/look.ts gives <html> the same background and text
+   colours (and public/boot.js, before the app has loaded). */
+
+html.modern,
+.choose {
+  --bg: #0f1215;
+  --surface: #171c20;
+  --rule: #2b343a;
+  --ink: #eef1ef;
+  --ink-2: #a8b3b8;
+  --ink-3: #8b979d;
+  --accent: #ffc247;
+}
+
+/* The parts a notebook of tables has too (status line, History, the assistant) in the same
+   colours: their lines, their yellow and the focus ring. */
+html.modern {
+  --line: var(--rule);
+  --today: #2e2713;
+  --focus: var(--accent);
+}
+
+html.modern button,
+.choose button {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+}
+
+html.modern button:hover,
+.choose button:hover {
+  border-color: var(--ink-3);
+}
+
+/* Such as "up" on the first line: still readable, plainly not for clicking. */
+html.modern button:disabled {
+  border-color: var(--rule);
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.choose button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+html.modern button:active,
+html.modern button[aria-pressed="true"],
+.choose button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+html.modern #app {
+  padding: 0;
+}
+
+html.modern .panel {
+  background: var(--surface);
+}
+
+html.modern .assistant textarea {
+  color: var(--ink);
+  background: var(--bg);
+}
+
+/* The tabs in one line, the current one underlined; the menu at the end. */
+.rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0 clamp(1rem, 4vw, 2.2rem);
+  border-bottom: 1px solid var(--rule);
+}
+
+.rail-tabs {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: clamp(1rem, 3vw, 1.6rem);
+  min-width: 0;
+}
+
+.rail-tabs a {
+  padding: 0.65rem 0 0.5rem;
+  border-bottom: 3px solid transparent;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.rail-tabs a:hover {
+  color: var(--ink);
+}
+
+.rail-tabs a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.rail .more {
+  position: relative;
+  padding: 0.45rem 0;
+}
+
+.rail .more > button {
+  padding: 0.05rem 0.7rem;
+  letter-spacing: 0.12em;
+}
+
+.rail .more ul {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 12rem;
+  margin: 0;
+  padding: 0.4rem;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 50%);
+}
+
+.rail .more li button {
+  width: 100%;
+  padding: 0.3rem 0.6rem;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.rail .more li button:hover {
+  border-color: transparent;
+  background: var(--rule);
+}
+
+.rail .more li button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--ink);
+}
+
+/* A page of a notebook of projects: a centred column that scrolls. */
+.modern-page {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.modern-page .column {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 4vw, 2rem) 3rem;
+  font-size: max(16px, 0.9rem);
+  line-height: 1.45;
+}
+
+.modern-page h1 {
+  margin: 0;
+  font-size: 2em;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.modern-page .note {
+  margin: 0.4rem 0 0;
+  color: var(--ink-2);
+}
+
+.modern-page h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin: 1.6rem 0 0;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  font:
+    600 max(16px, 0.8rem) / 1.2 ui-monospace,
+    "Cascadia Mono",
+    Consolas,
+    "SF Mono",
+    Menlo,
+    monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* Links keep the colour of their text, with a yellow line under it. */
+.modern-page a {
+  color: inherit;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+.modern-page a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.modern-page h2 a {
+  text-decoration: none;
+}
+
+.modern-page h2 a:hover {
+  text-decoration: underline;
+}
+
+/* The month's totals or the number of entries, at the end of a section's heading. */
+.modern-page h2 span {
+  font-family:
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.modern-page .up {
+  display: inline-block;
+  margin-bottom: 0.4rem;
+  color: var(--ink-2);
+}
+
+.modern-page .outline {
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.modern-page .hint {
+  margin: 0.5rem 0 0;
+  font-size: max(16px, 0.8rem);
+  color: var(--ink-3);
+}
+
+.modern-page .all {
+  display: inline-block;
+  margin-top: 0.6rem;
+  color: var(--ink-2);
+}
+
+.modern-page .problem {
+  color: #ffb4ab;
+}
+
+/* Boxes to type in. */
+.modern-page .cell {
+  height: auto;
+  padding: 0.25rem 0.5rem;
+  line-height: 1.35;
+  color: var(--ink);
+  text-align: left;
+}
+
+.modern-page .cell:focus {
+  background: var(--surface);
+}
+
+.modern-page .cell::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+/* Digits no total can read, as on paper but in a red that reads on the dark. */
+.modern-page .cell.uncounted {
+  color: #ffb4ab;
+  text-decoration-color: #ffb4ab;
+}
+
+/* The journal: a line a day, the date and then the columns. */
+.journal .day {
+  display: grid;
+  grid-template-columns: var(--columns);
+  column-gap: 0.8rem;
+  align-items: start;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.journal .labels {
+  padding: 0.5rem 0 0;
+  border: 0;
+  font-size: max(16px, 0.8rem);
+  color: var(--ink-3);
+}
+
+.journal .date {
+  padding-top: 0.3rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A day may hold paragraphs: today's box starts three lines high. */
+.journal .day.first .box.text .cell {
+  min-height: calc(3.75em + 0.3rem);
+}
+
+/*
+ * A long day takes at most ten lines of a project's page or the desk and scrolls inside its
+ * box; typed in, it opens in full. The journal's own page shows every day in full.
+ */
+.journal:not(.whole) .box.text .cell:not(:focus),
+.today-line .box.text .cell:not(:focus) {
+  max-height: calc(12.5em + 0.3rem);
+  overflow-y: auto;
+}
+
+/* A box to type a journal's value in, its unit inside it: on a project's page and on the desk. */
+.modern-page .box {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.modern-page .box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.modern-page .box .cell:focus {
+  outline: none;
+}
+
+.modern-page .box.number .cell {
+  text-align: right;
+}
+
+/* Hours that come from Clockify: shown, not typed, so the box has no fill. */
+.modern-page .box:has(.from-clockify) {
+  background: transparent;
+  border-style: dashed;
+}
+
+.modern-page .unit {
+  padding-right: 0.5rem;
+  color: var(--ink-3);
+}
+
+.journal .month {
+  margin: 1rem 0 0;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: max(16px, 0.8rem);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+/* Under a day, the entries made that day. */
+.journal .made {
+  grid-column: 2 / -1;
+  margin: 0.2rem 0 0;
+}
+
+.journal .made a {
+  display: block;
+  width: fit-content;
+  color: var(--ink-2);
+}
+
+.journal .made a::before {
+  content: "›";
+  display: inline-block;
+  margin-right: 0.4em;
+  color: var(--accent);
+}
+
+.journal .earlier {
+  margin-top: 0.8rem;
+  padding: 0.3rem 0.9rem;
+}
+
+/* An entry: its title and date, the text under them. */
+.entry {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.entry.new {
+  border-bottom-style: dashed;
+}
+
+.entry-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.entry .cell {
+  margin: 0 -0.5rem;
+  width: calc(100% + 1rem);
+}
+
+.entry-head .cell {
+  flex: 1;
+  margin-right: 0;
+  font-weight: 600;
+}
+
+.entry-head .cell::placeholder {
+  font-weight: 400;
+}
+
+.entry .date {
+  padding-top: 0.25rem;
+  line-height: 1.35;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.entry .body {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  cursor: text;
+}
+
+/* The Sport template's summary: a line a week or month with the parts trained under it, then
+   the newest record of each exercise. A piece of a line wraps whole when it fits a line. */
+.training .line {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.training p {
+  margin: 0;
+}
+
+.training .piece {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+.training b {
+  font-weight: 600;
+}
+
+.training .parts {
+  font-size: max(16px, 0.8rem);
+  color: var(--ink-2);
+}
+
+/* The desk: the time and the week across the top, then the tasks and today's lines, side by
+   side when there is room. Nothing on it moves but the clock. */
+.modern-page .column.desk {
+  max-width: 72rem;
+}
+
+.desk-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem 2rem;
+}
+
+.desk-head .clock {
+  margin: 0;
+  font-size: 3rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-head h1 {
+  margin-top: 0.4rem;
+  font-size: 1.25rem;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.desk-head h1 span {
+  white-space: nowrap;
+}
+
+.week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.8rem 1.4rem;
+}
+
+.week ol {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A day: its hours, the bar, the weekday, from the top. */
+.week li {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  min-width: 2.2rem;
+}
+
+.week .hours-bar {
+  display: flex;
+  align-items: flex-end;
+  width: 1.2rem;
+  height: 3.5rem;
+  margin: 0.2rem 0;
+  border-radius: 0.25rem;
+  background: var(--surface);
+}
+
+.week .hours-bar::after {
+  content: "";
+  width: 100%;
+  height: var(--height);
+  border-radius: inherit;
+  background: var(--ink-3);
+}
+
+.week .today .hours-bar::after {
+  background: var(--accent);
+}
+
+.week .weekday {
+  color: var(--ink-3);
+}
+
+.week .today .weekday {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.week .hours {
+  min-height: 1.35em;
+  font-size: max(16px, 0.8rem);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.week-total {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.week-total b {
+  display: block;
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.desk-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  column-gap: 2.5rem;
+  align-items: start;
+}
+
+.tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.task .cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.task.new {
+  border-bottom-style: dashed;
+}
+
+/* The circle that ticks a task off, filled once it is done. */
+.modern-page .tick {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.2rem;
+  padding: 0;
+  border: 2px solid var(--ink-3);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.modern-page .tick[aria-pressed="true"] {
+  border-color: var(--ink-3);
+  background: var(--ink-3);
+}
+
+.task .lift {
+  flex: none;
+  padding: 0.1rem 0.6rem;
+  color: var(--ink-2);
+}
+
+/* NOW, large enough to read from across the room. */
+.tasks .now .cell {
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tasks .now .tick {
+  margin-top: 0.5rem;
+}
+
+.tasks .done-text {
+  padding: 0.25rem 0;
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* Today in a project: its name, then its journal's boxes, each text box on a line of its own. */
+.today-line {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.today-line .boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.today-line .box.number {
+  flex: 0 1 9rem;
+}
+
+.today-line .box.text {
+  flex: 1 1 100%;
+}
+
+/* The desk's line that adds a project. */
+.new-project input.cell {
+  margin-top: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.new-project .templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.new-project button {
+  padding: 0.3rem 0.9rem;
+}
+
+/* On a phone the numbers share the date's line and each text column takes a line of its own. */
+@media (max-width: 34rem) {
+  .journal .day {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.6rem;
+  }
+
+  .journal .date {
+    margin-right: auto;
+  }
+
+  .journal .box.number {
+    flex: 1 1 6rem;
+    max-width: 10rem;
+  }
+
+  .journal .box.number .cell {
+    padding-right: 0.35rem;
+  }
+
+  .journal .box.text {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .journal .made {
+    flex: 1 1 100%;
+    order: 2;
+  }
+
+  .journal .labels {
+    display: none;
+  }
+
+  .week,
+  .week ol {
+    flex: 1 1 100%;
+  }
+
+  .week ol {
+    gap: 0;
+  }
+
+  .week li {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .week-total b {
+    display: inline;
+  }
+
+  /* NOW still large, with "later" under it, so the words get the whole width. */
+  .tasks .now .task {
+    flex-wrap: wrap;
+  }
+
+  .tasks .now .cell {
+    flex-basis: calc(100% - 2rem);
+    font-size: 1.35rem;
+  }
+
+  .tasks .now .tick {
+    margin-top: 0.35rem;
+  }
+
+  .tasks .now .lift {
+    margin-left: 2rem;
+  }
+}
+
+/* The first screen of a new notebook. */
+.choose {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  padding: 2rem clamp(1rem, 4vw, 2rem);
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.choose > * {
+  max-width: 46rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.choose h1 {
+  font-size: 1.6rem;
+  margin-top: 0;
+  margin-bottom: 1rem;
+}
+
+.choose .choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+}
+
+.choose .choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem;
+  text-align: left;
+  font-weight: 400;
+}
+
+.choose .choice b {
+  font-size: 1.1rem;
+}
+
+.choose .choice span {
+  color: var(--ink-2);
+}
+
+/* A small picture of each choice in its own look: the calendar white, the projects dark. */
+.choose .picture {
+  display: block;
+  height: 5rem;
+  border-radius: 0.3rem;
+}
+
+.choose .picture.paper {
+  border: 2px solid #000;
+  background-color: #fff;
+  background-image:
+    linear-gradient(#fff09c 0 0), linear-gradient(#000 2px, transparent 2px),
+    linear-gradient(90deg, #000 2px, transparent 2px);
+  background-size:
+    100% 20%,
+    100% 20%,
+    25% 100%;
+  background-position:
+    0 40%,
+    0 0,
+    0 0;
+  background-repeat: no-repeat, repeat, repeat;
+}
+
+.choose .picture.project {
+  border: 1px solid var(--rule);
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--accent) 0 0), linear-gradient(var(--ink) 0 0),
+    linear-gradient(var(--rule) 0 0), linear-gradient(var(--rule) 0 0);
+  background-size:
+    35% 0.5rem,
+    75% 0.3rem,
+    60% 0.3rem,
+    80% 0.3rem;
+  background-position:
+    1rem 1rem,
+    1rem 2.2rem,
+    1rem 3rem,
+    1rem 3.8rem;
+  background-repeat: no-repeat;
+}
+
+/* One choice under another on a phone: the picture goes beside the words, so all of them fit. */
+@media (max-width: 34rem) {
+  .choose .choice {
+    display: grid;
+    grid-template-columns: 4.5rem 1fr;
+    align-items: start;
+    column-gap: 0.8rem;
+  }
+
+  .choose .choice .picture {
+    grid-row: span 2;
+    height: 3.5rem;
+  }
+
+  .choose .choice .picture.project {
+    background-position:
+      0.6rem 0.6rem,
+      0.6rem 1.5rem,
+      0.6rem 2.1rem,
+      0.6rem 2.7rem;
+  }
+}
+
+.choose .language {
+  margin-top: 1.5rem;
+}
+
+.choose .language button {
+  padding: 0.15rem 0.7rem;
+}
+
+.choose .problem {
+  color: #ffb4ab;
+}
+
+.choose .back button {
+  padding: 0.3rem 1rem;
+}
+
+/* Changing the structure: a bar that says so, then a line for each project or section, its
+   name in a box and its buttons; where the line is short the buttons go under the name. */
+.building {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin-bottom: 1.2rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.building p {
+  margin: 0;
+}
+
+.building button {
+  padding: 0.3rem 1.2rem;
+}
+
+.parts-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts-list .part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.structure .name-box {
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.parts-list .name-box {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.parts-list .part-hidden .name-box {
+  color: var(--ink-2);
+}
+
+.parts-list .actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.parts-list .actions button {
+  padding: 0.25rem 0.8rem;
+}
+
+.parts-list .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.structure .name-box.big {
+  width: 100%;
+  font-size: 1.6em;
+  font-weight: 600;
+}
+
+.new-section input.cell {
+  width: 100%;
+  margin-top: 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+  background: var(--surface);
+}
+
+.new-section .kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.new-section button,
+.keep button {
+  padding: 0.3rem 0.9rem;
+}
+
+.keep button,
+.keep p {
+  margin: 0.8rem 0 0;
+}
+
+/* Share links and Clockify: making a link or connecting, the link just made, the list. */
+.share-links label,
+.clockify label {
+  display: block;
+  margin: 0.8rem 0 0;
+  color: var(--ink-2);
+}
+
+.share-links input,
+.share-links select,
+.clockify input,
+.hours-from select {
+  display: block;
+  width: 100%;
+  margin: 0.3rem 0 0;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 0.4rem;
+}
+
+.share-links form button,
+.clockify form button,
+.clockify .panel-log > button,
+.made-link button {
+  margin: 0.8rem 0 0.4rem;
+}
+
+.made-link {
+  margin: 1rem 0 0;
+}
+
+.share-links .links {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-links .links li {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.share-links .links.off li {
+  color: var(--ink-2);
+}
+
+.share-links h3 {
+  margin: 1.4rem 0 0;
+  font-size: 1rem;
+}

@@ -1,14 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import {
+  useEffect,
+  useErrorBoundary,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
-import { starterLayout, type Page } from "../core/layout";
+import { hasDesk, numbersOf, type Page } from "../core/layout";
 import { momentText } from "../core/place";
 import { Assistant, type ChatLine } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
+import { setLook } from "./look";
 import { switchAccount, type Store, type User } from "./store";
 import { Syncer, type SyncState } from "./sync";
+import { Tables } from "./Tables";
 import { Button } from "./ui";
 import { DaysView } from "./views/DaysView";
 import { ItemsView } from "./views/ItemsView";
@@ -19,30 +29,60 @@ import type { ViewProps } from "./views/props";
 
 /** `store` is null on a device where nobody has signed in yet. */
 export function App({ store }: { store: Store | null }) {
+  // boot.js may have painted the page for the notebook shown last.
+  useLayoutEffect(() => {
+    if (!store) setLook(false);
+  }, [store]);
   if (store) return <Notebook store={store} />;
   const lang = browserLang();
   return <SignIn store={null} t={STRINGS[lang]} lang={lang} onDone={() => null} />;
 }
 
+/** What opens beside the notes: in a notebook of projects, its share links too. */
+type Panel = "assistant" | "history" | "share" | "clockify";
+
 function Notebook({ store }: { store: Store }) {
   const [, redraw] = useState(0);
   const [syncState, setSyncState] = useState<SyncState>("ok");
   const [signingIn, setSigningIn] = useState(false);
-  const [panel, setPanel] = useState<"assistant" | "history" | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  // Changing the tables or the projects by hand; this device's only, never saved.
+  const [building, setBuilding] = useState(false);
   const [chat, setChat] = useState<ChatLine[]>([]);
-  const syncer = useMemo(
-    () => new Syncer(store, setSyncState, () => starterLayout(browserLang())),
-    [store],
-  );
+  /** Choosing again what the notebook starts with, while it is still empty. */
+  const [again, setAgain] = useState(false);
+  const [chooseLang, setChooseLang] = useState<Lang>(browserLang);
+  const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
   const today = useToday();
   const hash = useHash();
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
+  const numbers = layout ? numbersOf(layout) : lang;
   const t = STRINGS[lang];
-  const page = layout?.pages.find((p) => p.id === hash) ?? layout?.pages[0];
+  // "#thesis/findings": a project's tab, and the section of it that is shown alone.
+  const slash = hash.indexOf("/");
+  const pageId = slash < 0 ? hash : hash.slice(0, slash);
+  const page =
+    layout?.pages.find((p) => p.id === pageId && !(p.kind === "project" && p.hidden)) ??
+    layout?.pages[0];
+  const choosing = again || (!layout && syncState === "choose");
+  // A notebook of projects: its look and its screens come with the modern code.
+  const modern = !!store.user && !signingIn && !!layout && hasDesk(layout);
+  const screens = useModern(choosing || modern);
+  const Modern = modern ? screens.loaded : null;
+
+  const toggle = (name: Panel) => setPanel(panel === name ? null : name);
+  const startAgain = () => {
+    setChooseLang(lang);
+    setAgain(true);
+    setPanel(null);
+  };
 
   useEffect(() => store.subscribe(() => redraw((n) => n + 1)), [store]);
+
+  // Before the page is drawn, so it never shows in the other look.
+  useLayoutEffect(() => setLook(modern), [modern]);
 
   useEffect(() => {
     if (!store.user) return;
@@ -94,9 +134,52 @@ function Notebook({ store }: { store: Store }) {
     return <SignIn store={store} t={t} lang={lang} onDone={() => setSigningIn(false)} />;
   }
 
+  if ((choosing || modern) && !screens.loaded) {
+    return <p class="loading">{screens.failed ? t.notLoaded : t.loading}</p>;
+  }
+
+  if (choosing && screens.loaded) {
+    const { Choose } = screens.loaded;
+    return (
+      <Choose
+        lang={chooseLang}
+        setLang={setChooseLang}
+        again={again}
+        onChoose={async (chosen, rows) => {
+          await syncer.saveLayout(chosen, rows);
+          setAgain(false);
+        }}
+        onBack={() => setAgain(false)}
+      />
+    );
+  }
+
   return (
     <>
-      {layout && (
+      {layout && Modern && (
+        <Modern.Rail
+          pages={layout.pages.filter((p) => !(p.kind === "project" && p.hidden))}
+          current={page}
+          t={t}
+          menu={async () => [
+            { label: t.history, pressed: panel === "history", onClick: () => toggle("history") },
+            ...(store.user?.ai
+              ? [
+                  {
+                    label: t.assistant,
+                    pressed: panel === "assistant",
+                    onClick: () => toggle("assistant"),
+                  },
+                ]
+              : []),
+            { label: t.shareLinks, pressed: panel === "share", onClick: () => toggle("share") },
+            { label: t.clockify, pressed: panel === "clockify", onClick: () => toggle("clockify") },
+            { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
+            ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
+          ]}
+        />
+      )}
+      {layout && !Modern && (
         <nav class="tabs">
           {layout.pages.map((p) => (
             <a
@@ -115,18 +198,22 @@ function Notebook({ store }: { store: Store }) {
             >
               {t.history}
             </Button>
-            {store.user.ai && (
+            {store.user.ai ? (
               <Button
                 pressed={panel === "assistant"}
                 onClick={() => setPanel(panel === "assistant" ? null : "assistant")}
               >
                 {t.assistant}
               </Button>
+            ) : (
+              <Button pressed={building} onClick={() => setBuilding(!building)}>
+                {t.editTablesShort}
+              </Button>
             )}
           </span>
         </nav>
       )}
-      {(syncState !== "ok" || store.notSaved) && (
+      {((syncState !== "ok" && syncState !== "choose") || store.notSaved) && (
         <Status
           store={store}
           t={t}
@@ -140,9 +227,43 @@ function Notebook({ store }: { store: Store }) {
         {!layout ? (
           <p class="loading">{t.loading}</p>
         ) : (
-          page && (
-            <PageView key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
-          )
+          page &&
+          (Modern ? (
+            <Safe key={page.id} page={page} t={t}>
+              <Modern.ModernPage
+                page={page}
+                only={slash < 0 ? undefined : hash.slice(slash + 1)}
+                store={store}
+                lang={lang}
+                numbers={numbers}
+                today={today}
+                t={t}
+                saveLayout={(next) => syncer.saveLayout(next)}
+                building={building}
+                onDone={() => setBuilding(false)}
+              />
+            </Safe>
+          ) : building ? (
+            <Tables
+              key={page.id}
+              page={page}
+              store={store}
+              t={t}
+              saveLayout={(next) => syncer.saveLayout(next)}
+              open={(id) => (location.hash = encodeURIComponent(id))}
+              onDone={() => setBuilding(false)}
+            />
+          ) : (
+            <SafePage
+              key={page.id}
+              page={page}
+              store={store}
+              lang={lang}
+              numbers={numbers}
+              today={today}
+              t={t}
+            />
+          ))
         )}
         {panel === "assistant" && (
           <Assistant
@@ -154,6 +275,18 @@ function Notebook({ store }: { store: Store }) {
             onClose={() => setPanel(null)}
           />
         )}
+        {panel === "share" && Modern && layout && (
+          <Modern.ShareLinks
+            layout={layout}
+            current={page}
+            t={t}
+            lang={lang}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        {panel === "clockify" && Modern && (
+          <Modern.ClockifyPanel t={t} lang={lang} onClose={() => setPanel(null)} />
+        )}
         {panel === "history" && (
           <History
             store={store}
@@ -161,6 +294,16 @@ function Notebook({ store }: { store: Store }) {
             lang={lang}
             sync={() => syncer.run()}
             onClose={() => setPanel(null)}
+            onStartAgain={startAgain}
+            saveLayout={(next) => syncer.saveLayout(next)}
+            onBuild={
+              Modern
+                ? undefined
+                : () => {
+                    setPanel(null);
+                    setBuilding(true);
+                  }
+            }
           />
         )}
       </div>
@@ -181,24 +324,53 @@ interface StatusProps {
 function Status({ store, t, lang, state, sync, onSignIn }: StatusProps) {
   const copy = useCopy(store, t, sync);
   const waiting = store.waiting();
+  const messages: Record<SyncState, string> = {
+    ok: "",
+    offline: t.offline,
+    signedOut: t.signedOut,
+    failed: t.syncFailed,
+    refused: t.refused,
+    update: t.update,
+    limit: t.limit,
+    full: t.full,
+    choose: "",
+  };
   return (
     <p class="status" role="status">
-      {store.notSaved
-        ? t.notSaved
-        : state === "offline"
-          ? t.offline
-          : state === "failed"
-            ? t.syncFailed
-            : state === "refused"
-              ? t.refused
-              : state === "update"
-                ? t.update
-                : t.signedOut}
+      {store.notSaved ? t.notSaved : messages[state]}
       {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
       {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
       {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}
       {copy.result && ` ${copy.result.text}`}
     </p>
+  );
+}
+
+/** The modern look's code and styles, fetched only for a notebook that needs them. */
+function useModern(needed: boolean) {
+  const [loaded, setLoaded] = useState<typeof import("../modern") | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (needed && !loaded) void import("../modern").then(setLoaded, () => setFailed(true));
+  }, [needed]);
+  return { loaded, failed };
+}
+
+/** A tab that cannot be drawn (a formula that fails, say) says so; History still works. */
+function Safe({ page, t, children }: { page: Page; t: Strings; children: ComponentChildren }) {
+  const [error, retry] = useErrorBoundary();
+  // A layout put back from History may draw again.
+  useEffect(() => {
+    if (error) retry();
+  }, [page]);
+  return error ? <p class="broken">{t.brokenTab}</p> : <>{children}</>;
+}
+
+function SafePage(props: ViewProps<Page>) {
+  return (
+    <Safe page={props.page} t={props.t}>
+      <PageView {...props} />
+    </Safe>
   );
 }
 
@@ -330,6 +502,9 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       <p>{t.signInText}</p>
       <div class="google" ref={button} />
       {message && <p class="message">{message}</p>}
+      <p class="privacy">
+        <a href="/privacy">{t.privacy}</a>
+      </p>
     </main>
   );
 }
@@ -359,7 +534,14 @@ function browserLang(): Lang {
 }
 
 function useHash(): string {
-  const read = () => decodeURIComponent(location.hash.slice(1));
+  const read = () => {
+    try {
+      return decodeURIComponent(location.hash.slice(1));
+    } catch {
+      // A broken address ("#%") opens the first tab.
+      return "";
+    }
+  };
   const [hash, setHash] = useState(read);
   useEffect(() => {
     const changed = () => setHash(read());

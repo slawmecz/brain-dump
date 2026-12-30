@@ -1,5 +1,11 @@
 export type Cells = Map<string, string>;
 
+/** The longest note the server keeps. A longer one stays on the device it was typed on. */
+export const NOTE_LIMIT = 100_000;
+
+/** How long someone may type on in a cell and still make one version of its history. */
+export const VERSION_GAP = 10 * 60_000;
+
 const NO_ROWS: ReadonlyMap<string, Cells> = new Map();
 
 /** Every value the user typed, as page -> row -> column -> text. Empty text means no cell. */

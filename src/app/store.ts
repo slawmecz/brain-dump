@@ -1,5 +1,7 @@
 import type { Layout } from "../core/layout";
-import { cellYear, Sheet } from "../core/sheet";
+import { cellYear, NOTE_LIMIT, Sheet, VERSION_GAP } from "../core/sheet";
+import { isStarterCell } from "../core/starters";
+import { showAccount } from "./api";
 import {
   allCells,
   allEdits,
@@ -44,6 +46,24 @@ function within(part: string, whole: string): boolean {
   }
   return i === part.length;
 }
+
+/** The characters of `old` that are gone from `now`: what lies between their common ends. */
+function takenOut(old: string, now: string): number {
+  const most = Math.min(old.length, now.length);
+  let start = 0;
+  while (start < most && old[start] === now[start]) start++;
+  let end = 0;
+  while (end < most - start && old[old.length - 1 - end] === now[now.length - 1 - end]) end++;
+  return old.length - start - end;
+}
+
+/**
+ * Typos fixed while typing are not kept: an edit may lose this many characters in all, and
+ * only within FIX_GAP of the last key. Each kept typo would be one more copy of the whole
+ * note in the history, which for a page of text is a page each.
+ */
+const SMALL_FIX = 20;
+const FIX_GAP = 30_000;
 
 const ACCOUNT = "account";
 
@@ -103,6 +123,7 @@ export class Store {
     store.layout = layout?.data ?? null;
     store.layoutVersion = layout?.version ?? 0;
     store.user = user ?? null;
+    if (user) showAccount(user.id);
     store.cursor = cursor ?? 0;
     store.epoch = epoch ?? null;
     for (const edit of await unsentEdits(store.db)) store.outbox.set(edit.n, edit);
@@ -164,25 +185,47 @@ export class Store {
   /**
    * The edit that keeps a new value. While someone types on, or deletes back over what was
    * already there, the last unsent edit grows with the text: nothing would be lost, because its
-   * text is still in the new value or in the edit before it. Anything else, such as a note
-   * typed over before the server had it, starts a new edit, so the first text stays too.
+   * text is still in the new value or in the edit before it. So does a typo fixed while typing
+   * (see SMALL_FIX). Anything else, such as a note typed over before the server had it, a
+   * deletion after a pause, or a pause of more than VERSION_GAP, starts a new edit, so the
+   * text before it stays too.
    */
   private record(cell: StoredCell): Edit {
     const edits = this.mine.get(cell.k) ?? [];
     const last = edits.at(-1);
     const before = edits.at(-2);
-    const kept = (text: string) =>
-      within(text, cell.value) || (!!before && within(text, before.value));
-    if (last && !last.sent && kept(last.value)) {
-      last.value = cell.value;
-      last.at = cell.at;
-      return last;
+    if (last && !last.sent && cell.at - last.at < VERSION_GAP) {
+      const kept = within(last.value, cell.value) || (!!before && within(last.value, before.value));
+      const fixed = kept ? 0 : takenOut(last.value, cell.value);
+      const typo = cell.at - last.at < FIX_GAP && (last.fixed ?? 0) + fixed <= SMALL_FIX;
+      if (kept || typo) {
+        last.value = cell.value;
+        last.at = cell.at;
+        if (fixed) last.fixed = (last.fixed ?? 0) + fixed;
+        return last;
+      }
     }
     const { k, page, row, col, value, at } = cell;
     const edit: Edit = { n: editId(at), k, page, row, col, value, at, sent: 0 };
     this.mine.set(k, [...edits.slice(-1), edit]);
+    this.hold(k);
     this.outbox.set(edit.n, edit);
     return edit;
+  }
+
+  /**
+   * A note too long for the server is never sent. Once the cell holds a newer value, that note
+   * stops waiting and stays in this device's history, so the cell can sync again.
+   */
+  private hold(k: string) {
+    const held: Edit[] = [];
+    for (const edit of this.outbox.values()) {
+      if (edit.k !== k || edit.value.length <= NOTE_LIMIT) continue;
+      edit.sent = 2;
+      this.outbox.delete(edit.n);
+      held.push(edit);
+    }
+    if (held.length) putEdits(this.db, held).catch(() => this.saveFailed());
   }
 
   /**
@@ -202,6 +245,20 @@ export class Store {
     }
     const byId = (a: Edit, b: Edit) => (a.n < b.n ? -1 : a.n > b.n ? 1 : 0);
     return { cells: [...cells.values()], log: [...edits.values()].sort(byId) };
+  }
+
+  /**
+   * Whether the notebook holds notes besides the rows a new paper calendar starts with. The tabs
+   * in memory tell at once in a notebook in use; one that looks empty is read whole from disk.
+   */
+  async holdsNotes(): Promise<boolean> {
+    for (const page of this.layout?.pages ?? []) {
+      for (const [row, cells] of this.sheet.rows(page.id)) {
+        for (const [col, value] of cells) if (!isStarterCell(page.id, row, col, value)) return true;
+      }
+    }
+    const { cells } = await this.everything();
+    return cells.some((c) => c.value !== "" && !isStarterCell(c.page, c.row, c.col, c.value));
   }
 
   /** How many edits wait to be sent, and the time of the oldest; null when none do. */
@@ -300,6 +357,7 @@ export class Store {
 
   async setUser(user: User): Promise<void> {
     this.user = user;
+    showAccount(user.id);
     await setMeta(this.db, "user", user);
     this.changed();
   }

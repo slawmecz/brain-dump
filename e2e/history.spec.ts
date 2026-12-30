@@ -6,6 +6,7 @@ import {
   closeAssistant,
   openApp,
   openAssistant,
+  openTab,
   ownAccount,
   saveScreen,
   sentToServer,
@@ -88,4 +89,70 @@ test("takes back the assistant's change, from the chat and from the history", as
   );
   await expect.poll(fontSize).toBeGreaterThan(before);
   await expect(layouts).toHaveText([/z 20 na 24/, /z 24 na 20/, /z 20 na 24/]);
+});
+
+test("switching to English leaves every number as it was typed, and History takes it back", async ({
+  page,
+}) => {
+  // Typed in Polish: 1.5 hours and 2500 zł. Read the English way they would be 1500 and 2.5.
+  for (const [tab, name, value] of [
+    ["Praca", `Godz. 12.${month}.${year}`, "1,500"],
+    ["Rachunki", "Kwota dopisz", "2.500"],
+  ]) {
+    await openTab(page, tab);
+    const sent = sentToServer(page, value);
+    await page.getByRole("textbox", { name, exact: true }).fill(value);
+    await page.keyboard.press("Tab");
+    await sent;
+  }
+  const tabs = ["Praca", "Waga", "Sport", "Wydarzenia", "Budżet", "Przepisy", "Rachunki"];
+  /** Every number the tabs work out: sums, averages, running totals, the year, the chart. */
+  const worked = async () => {
+    const all: string[][] = [];
+    for (const tab of tabs) {
+      await openTab(page, tab);
+      const cells = page.locator("td.calc, td.year, tr.summary td, tr.stat td, .bar-value");
+      all.push(await cells.allTextContents());
+    }
+    return all;
+  };
+  const before = await worked();
+  // This month's hours: 4,5 + 5 + 1,5. The bills: 180 + 2500.
+  expect(before[0]).toContainEqual(expect.stringMatching(/^11 \(/));
+  expect(before[6]).toContainEqual(expect.stringMatching(/^2\s680$/));
+
+  // The button waits while History loads its list, as a click then would be lost.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/changes", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const english = historyPanel(page).getByRole("button", { name: "English", exact: true });
+  await expect(english).toBeDisabled();
+  release();
+  await expect(historyPanel(page)).toContainText("Język aplikacji: polski.");
+  await english.click();
+  const panel = page.getByRole("complementary", { name: "History" });
+  await expect(panel).toContainText("App language: English.");
+  await expect(panel.getByRole("button", { name: "Polski", exact: true })).toBeVisible();
+  await saveScreen(page, "history-language");
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  expect(await worked()).toEqual(before);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "History", exact: true })).toBeVisible();
+  expect(await worked()).toEqual(before);
+
+  // The switch is a change of the layout like any other, and History can take it back.
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await panel.getByRole("button", { name: "Layout of the tables" }).click();
+  const change = panel.getByRole("listitem").filter({ hasText: "Changed the language" });
+  await change
+    .getByRole("button", { name: "Bring back the layout from before this change" })
+    .click();
+  await change.getByRole("button", { name: "Yes, bring it back" }).click();
+  await expect(historyPanel(page)).toContainText("Język aplikacji: polski.");
+  await historyPanel(page).getByRole("button", { name: "Zamknij", exact: true }).click();
+  expect(await worked()).toEqual(before);
 });

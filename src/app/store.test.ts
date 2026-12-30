@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
+import { paperLayout, paperRows, starterCells } from "../core/starters";
 import { dbName } from "./db";
 import { lastAccount, Store, switchAccount } from "./store";
 
@@ -125,11 +126,69 @@ describe("local store", () => {
     expect(unsent(store)).toEqual(["Zadzwonić do Bena w sprawie auta"]);
   });
 
-  it("keeps one earlier version when a typo is fixed, not one per key", async () => {
+  it("keeps typing on as one edit for ten minutes after the last key, as the server does", async () => {
+    const store = await Store.open(fresh(), jan);
+    store.set("log", "2027-01-05", "hours", "8", 1000);
+    store.set("log", "2027-01-05", "hours", "18", 1000 + 9 * 60_000);
+    store.set("log", "2027-01-06", "hours", "8", 1000);
+    store.set("log", "2027-01-06", "hours", "18", 1000 + 11 * 60_000);
+    expect(unsent(store)).toEqual(["18", "8", "18"]);
+  });
+
+  it("keeps every version of a note changed days apart before the server had it", async () => {
+    const day = 86_400_000;
+    const store = await Store.open(fresh(), jan);
+    store.set("notes", "a1", "text", "Spotkanie z Anną i Tomkiem", 1000);
+    store.set("notes", "a1", "text", "Spotkanie z Tomkiem", 1000 + day);
+    store.set("notes", "a1", "text", "Odwołane", 1000 + 4 * day);
+    expect(unsent(store)).toEqual([
+      "Spotkanie z Anną i Tomkiem",
+      "Spotkanie z Tomkiem",
+      "Odwołane",
+    ]);
+  });
+
+  it("keeps no copy of a typo fixed while typing", async () => {
     const store = await Store.open(fresh(), jan);
     const at = retype(store, "", "Dentysta o 9", 1000);
     retype(store, "Dentysta o 9", "Dentysta o 10", at);
+    expect(unsent(store)).toEqual(["Dentysta o 10"]);
+  });
+
+  it("keeps the text from before a change made after a pause", async () => {
+    const store = await Store.open(fresh(), jan);
+    const at = retype(store, "", "Dentysta o 9", 1000);
+    retype(store, "Dentysta o 9", "Dentysta o 10", at + 31_000);
     expect(unsent(store)).toEqual(["Dentysta o 9", "Dentysta o 10"]);
+  });
+
+  it("keeps the text from before a deletion bigger than a typo", async () => {
+    const store = await Store.open(fresh(), jan);
+    const at = retype(store, "", "Zadzwonić do Bena w sprawie auta", 1000);
+    store.set("notes", "a1", "text", "Zadzwonić", at);
+    expect(unsent(store)).toEqual(["Zadzwonić do Bena w sprawie auta", "Zadzwonić"]);
+  });
+
+  it("loses at most 20 characters to backspace before it keeps the text", async () => {
+    const store = await Store.open(fresh(), jan);
+    const at = retype(store, "", "Zadzwonić do Bena w sprawie auta", 1000);
+    retype(store, "Zadzwonić do Bena w sprawie auta", "", at);
+    expect(unsent(store)).toEqual(["Zadzwonić do", ""]);
+  });
+
+  it("keeps a page typed with its typos fixed as it went in a few edits, not one per typo", async () => {
+    const store = await Store.open(fresh(), jan);
+    const sentence = "Dziś policzyłem błędy na nowych scenach. ";
+    let page = "";
+    let at = 1000;
+    for (let i = 0; i < 75; i++) {
+      at = retype(store, page, `${page}q`, at);
+      at = retype(store, `${page}q`, page + sentence, at);
+      page += sentence;
+    }
+    // 75 typos: one edit holds 20 of them, then the text before the next one is kept.
+    expect(unsent(store)).toHaveLength(4);
+    expect(unsent(store).at(-1)).toBe(page);
   });
 
   it("starts a new edit after the server has the last one", async () => {
@@ -244,6 +303,28 @@ describe("local store", () => {
     const { cells, log } = await store.everything();
     expect(cells.map((c) => [c.value, c.at])).toEqual([["Kup mleko", 2000]]);
     expect(log.map((edit) => [edit.value, edit.at])).toEqual([["Kup mleko", 2000]]);
+  });
+
+  it("tells a notebook still as it started from one with notes in it", async () => {
+    const store = await Store.open(fresh(), jan);
+    await store.setLayout(paperLayout("pl"), 1);
+    for (const [page, row, col, value] of starterCells(paperRows("pl"))) {
+      store.set(page, row, col, value);
+    }
+    expect(await store.holdsNotes()).toBe(false);
+
+    store.set("events", "cinema", "name", "Kino Muranów");
+    expect(await store.holdsNotes()).toBe(true);
+    store.set("events", "cinema", "name", "Kino");
+    store.set("work", "2027-01-05", "hours", "3");
+    expect(await store.holdsNotes()).toBe(true);
+    store.set("work", "2027-01-05", "hours", "");
+    expect(await store.holdsNotes()).toBe(false);
+
+    // A year that was never opened is still on disk only.
+    await store.receive([{ page: "work", row: "2019-03-04", col: "hours", value: "2", at: 5 }], 1);
+    expect(store.sheet.get("work", "2019-03-04", "hours")).toBe("");
+    expect(await store.holdsNotes()).toBe(true);
   });
 
   it("counts the edits that wait to be sent and knows when the oldest was made", async () => {

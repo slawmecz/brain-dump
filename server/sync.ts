@@ -1,3 +1,5 @@
+import { VERSION_GAP } from "../src/core/sheet";
+
 export interface Cell {
   page: string;
   row: string;
@@ -14,6 +16,8 @@ export interface Account {
   seq: number;
   /** Current layout version, 0 while there is none. */
   layout: number;
+  /** Characters kept in the history of its notes and in its layouts. */
+  stored: number;
 }
 
 export interface SyncReply {
@@ -25,12 +29,13 @@ export interface SyncReply {
   /** The device was ahead of the database (a restore): it gets everything again. */
   restart?: true;
   layout?: { version: number; data: unknown };
+  /** The device holds a newer layout than the database (a restore): it gives it back. */
+  layoutAhead?: true;
 }
 
 const PAGE_SIZE = 1000;
-
-/** How long someone may type on in a cell and still have one version in the history. */
-const VERSION_GAP = 10 * 60_000;
+/** Text one reply carries, besides the note that goes past it: long notes come a few at a time. */
+const PAGE_CHARS = 1_000_000;
 
 // The cells arrive as one JSON array (?2), so a sync costs the same few queries however many
 // cells it carries. ?1 is the account id. Every statement starts from the JSON and finds rows
@@ -97,17 +102,49 @@ const LOST = `
     AND c.col = j.value ->> 'col'
   WHERE c.value <> j.value ->> 'value' OR c.at <> j.value ->> 'at'`;
 
+// Changes after the device's cursor, in order: up to ?3 cells, ending with the one that reaches
+// ?4 characters. The running total is taken over the lengths only, then the page is read whole.
 const NEWER = `
   SELECT page, row, col, value, at, seq FROM cells
-  WHERE user = ?1 AND seq > ?2
-  ORDER BY seq
-  LIMIT ?3`;
+  WHERE user = ?1 AND seq > ?2 AND seq <= (
+    SELECT max(seq) FROM (
+      SELECT seq, sum(size) OVER (ORDER BY seq ROWS UNBOUNDED PRECEDING) - size AS before
+      FROM (
+        SELECT seq, length(value) AS size FROM cells
+        WHERE user = ?1 AND seq > ?2
+        ORDER BY seq
+        LIMIT ?3))
+    WHERE before < ?4)
+  ORDER BY seq`;
 
 const LAYOUT = `SELECT version, body FROM layouts WHERE user = ?1 AND version = ?2`;
 
-const EPOCH = `SELECT value FROM meta WHERE key = 'epoch'`;
+// The database's epoch, and the account's own part once it has one.
+const EPOCH = `
+  SELECT m.value || CASE u.epoch WHEN '' THEN '' ELSE '.' || u.epoch END AS value
+  FROM meta AS m, users AS u
+  WHERE m.key = 'epoch' AND u.id = ?1`;
+
+// A device ahead of the database: it was put back. Every device of the account starts over,
+// also one whose position is below the database's after the first one sent everything again.
+const NEW_EPOCH = `UPDATE users SET epoch = lower(hex(randomblob(8))) WHERE id = ?1`;
 
 type Row = Cell & { seq: number };
+
+/** Saving cells, `json` being their array: the history first, then the cells, then the count. */
+function saving(db: D1Database, user: number, json: string) {
+  return [
+    db.prepare(GROW_VERSION).bind(user, json, VERSION_GAP),
+    db.prepare(ADD_VERSION).bind(user, json),
+    db.prepare(SAVE).bind(user, json),
+    db.prepare(COUNT).bind(user, json),
+  ];
+}
+
+/** Saves cells that the server writes itself, as a device's would be saved. */
+export async function save(db: D1Database, user: number, cells: Cell[]): Promise<void> {
+  if (cells.length) await db.batch(saving(db, user, JSON.stringify(cells)));
+}
 
 /** Saves what a device sends and returns what changed since its cursor, in one batch. */
 export async function sync(
@@ -122,18 +159,14 @@ export async function sync(
   if (restart) cursor = 0;
   const id = account.id;
   const json = JSON.stringify(cells);
-  const statements = [db.prepare(EPOCH)];
+  const statements = restart ? [db.prepare(NEW_EPOCH).bind(id)] : [];
+  const epochAt = statements.push(db.prepare(EPOCH).bind(id)) - 1;
   let lostAt = -1;
   if (cells.length) {
-    statements.push(
-      db.prepare(GROW_VERSION).bind(id, json, VERSION_GAP),
-      db.prepare(ADD_VERSION).bind(id, json),
-      db.prepare(SAVE).bind(id, json),
-      db.prepare(COUNT).bind(id, json),
-    );
+    statements.push(...saving(db, id, json));
     lostAt = statements.push(db.prepare(LOST).bind(id, json)) - 1;
   }
-  const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE)) - 1;
+  const newerAt = statements.push(db.prepare(NEWER).bind(id, cursor, PAGE_SIZE, PAGE_CHARS)) - 1;
   const withLayout = account.layout > layoutVersion;
   if (withLayout) statements.push(db.prepare(LAYOUT).bind(id, account.layout));
 
@@ -145,13 +178,16 @@ export async function sync(
   for (const { page, row, col, value, at } of [...newer, ...rows(lostAt)]) {
     out.set(`${page}\u001f${row}\u001f${col}`, { page, row, col, value, at });
   }
+  // A full page may be the last one; the device then asks once more and gets nothing.
+  const chars = newer.reduce((sum, cell) => sum + cell.value.length, 0);
   const reply: SyncReply = {
     cursor: newer.length ? newer[newer.length - 1].seq : cursor,
     cells: [...out.values()],
-    more: newer.length === PAGE_SIZE,
-    epoch: (results[0].results?.[0] as { value: string } | undefined)?.value ?? "",
+    more: newer.length === PAGE_SIZE || chars >= PAGE_CHARS,
+    epoch: (results[epochAt].results?.[0] as { value: string } | undefined)?.value ?? "",
   };
   if (restart) reply.restart = true;
+  if (layoutVersion > account.layout) reply.layoutAhead = true;
   if (withLayout) {
     const found = results[results.length - 1].results?.[0] as
       { version: number; body: string } | undefined;

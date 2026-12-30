@@ -8,11 +8,16 @@ import { Store } from "./store";
 const jan = new Date(2027, 0, 5);
 let n = 0;
 
-/** Answers the URLs it knows; anything else is a server error. */
-function server(answers: Record<string, unknown>) {
+/**
+ * Answers the URLs it knows; anything else is a server error. Like the real server, it refuses a
+ * tab that shows another account than the one signed in.
+ */
+function server(answers: Record<string, unknown>, signedIn = 7) {
   const asked: string[] = [];
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     asked.push(url);
+    const shown = new Headers(init?.headers).get("x-account");
+    if (shown !== null && shown !== String(signedIn)) return new Response("", { status: 401 });
     return url in answers ? Response.json(answers[url]) : new Response("", { status: 500 });
   });
   return asked;
@@ -156,6 +161,24 @@ describe("a copy of the notes", () => {
         more: false,
       },
     });
+
+    const copy = await makeCopy(store, async () => {});
+
+    expect(copy.complete).toBe(false);
+    const { notes } = notesOf(copy.bytes);
+    expect(notes.history.map((h: { value: string }) => h.value)).toEqual(["3"]);
+    expect(notes.layouts.map((l: { version: number }) => l.version)).toEqual([2]);
+  });
+
+  it("takes nothing from the server after another account signed in on this browser", async () => {
+    const store = await account();
+    server(
+      {
+        "/api/history?after=0&id=0": { versions: [version(1, 1, "9")], more: false },
+        "/api/layouts": { layouts: [saved(1)], more: false, older: null },
+      },
+      8,
+    );
 
     const copy = await makeCopy(store, async () => {});
 

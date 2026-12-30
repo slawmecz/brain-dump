@@ -5,11 +5,14 @@
 //   npm run admin -- accounts                who has an account
 //   npm run admin -- export <email> <file.zip>
 //       all notes of an account with their whole history, the same file the app saves
-//   npm run admin -- move <email> <new>      the account signs in with another Google address
+//   npm run admin -- move <email> <new>      the account signs in with another Google address;
+//                                            its devices are signed out
 //   npm run admin -- signout <email>         ends the account's sessions on all devices
-//   npm run admin -- backup <folder>
+//   npm run admin -- backup <folder> [email ...]
 //       a new dated folder in <folder> with a copy of every account (the file the app saves)
-//       and the whole database as SQL, all read back and checked; meant for every night
+//       and the whole database as SQL, all read back and checked; meant to run on a schedule.
+//       With emails, only those accounts are copied, and the SQL file, which holds every
+//       account, is only checked against and not kept.
 //   npm run admin -- layout <email> <file>   the account's tables and columns as they are now
 //   npm run admin -- setlayout <email> <file> <version>
 //       saves the layout in <file> as the account's next version, but only while the account
@@ -22,7 +25,13 @@
 //       twice adds nothing. Without --yes it only says what it would send.
 //   npm run admin -- epoch --yes
 //       after the database was put back to an earlier state (Time Travel or a backup's
-//       database.sql): every device sends all its notes again, so nothing typed since is lost
+//       database.sql): every device sends all its notes again, so nothing typed since is lost,
+//       and every share link is switched off
+//   npm run admin -- budget [release --yes]
+//       what the assistant spent this month (UTC), all accounts together and each one, and
+//       what calls hold that have not ended. A call cut off by the platform holds its share
+//       until the month ends; after comparing with the usage page of the Claude Console,
+//       "release --yes" gives it back
 //
 // setlayout, seed and import save through the app's API at SITE with a session that lasts a
 // quarter of an hour, so the same checks and rules apply as to any device.
@@ -30,13 +39,24 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { dayKey } from "../src/core/dates.ts";
-import { checkLayout, hiddenParts, type Layout } from "../src/core/layout.ts";
+import { checkLayout, hiddenParts, inPart, type Layout, type Part } from "../src/core/layout.ts";
+import { checkStarter, starterCells, type StarterRows } from "../src/core/starters.ts";
 import * as v from "valibot";
 import { buildExport, type ExportCell, type ExportData } from "../src/export/build.ts";
 import { unzip } from "../src/export/zip.ts";
@@ -44,6 +64,7 @@ import {
   compare,
   folderName,
   fromSql,
+  inSteps,
   newestFirst,
   wentDown,
   type Cell,
@@ -51,6 +72,8 @@ import {
   type Stored,
   type Summary,
 } from "./backup.ts";
+import { AFTER_PUT_BACK } from "./epoch.ts";
+import { moveAccount } from "./move.ts";
 
 const SITE = process.env.SITE ?? "https://notes.slawek.page";
 const DATABASE = "brain-dump";
@@ -81,20 +104,6 @@ function sql(query: string): { results: Row[] } {
   return JSON.parse(out)[0];
 }
 
-const STEP = 5000;
-
-/** All rows of a query, read a step at a time, each step after the last row of the one before. */
-function inSteps(query: (last: Row | undefined) => string): Row[] {
-  const all: Row[] = [];
-  let last: Row | undefined;
-  do {
-    const { results } = sql(query(last));
-    all.push(...results);
-    last = results.length === STEP ? results.at(-1) : undefined;
-  } while (last);
-  return all;
-}
-
 // Texts are read as hex, so they arrive byte for byte whatever wrangler's output does on the
 // way. A copy is then exact, and where the SQL file differs from it, the SQL file is wrong.
 const hexed = (...columns: string[]) => columns.map((c) => `hex(${c}) AS ${c}`).join(", ");
@@ -112,21 +121,29 @@ const cellOf = (c: Row): Cell => ({
 /** Everything an account holds, read a step at a time. */
 function readNotes(id: number): Stored {
   const [user] = sql(`SELECT seq, layout FROM users WHERE id = ${id}`).results;
-  const layouts = sql(
-    `SELECT version, at, ${hexed("body")} FROM layouts WHERE user = ${id} ORDER BY version`,
-  ).results.map((l) => ({ version: Number(l.version), at: Number(l.at), body: fromHex(l.body) }));
+  const layouts = inSteps<Row>(
+    (step, last) =>
+      sql(
+        `SELECT version, at, ${hexed("body")} FROM layouts
+         WHERE user = ${id} AND version > ${last?.version ?? 0} ORDER BY version LIMIT ${step}`,
+      ).results,
+  ).map((l) => ({ version: Number(l.version), at: Number(l.at), body: fromHex(l.body) }));
   // By change number, as devices sync: a row changed in the meantime comes again later, so
   // none is missed, and the last one read is the newest.
-  const cells = inSteps(
-    (last) =>
-      `SELECT ${hexed("page", "row", "col", "value")}, at, seq FROM cells
-       WHERE user = ${id} AND seq > ${last?.seq ?? -1} ORDER BY seq LIMIT ${STEP}`,
+  const cells = inSteps<Row>(
+    (step, last) =>
+      sql(
+        `SELECT ${hexed("page", "row", "col", "value")}, at, seq FROM cells
+         WHERE user = ${id} AND seq > ${last?.seq ?? -1} ORDER BY seq LIMIT ${step}`,
+      ).results,
   ).map(cellOf);
-  const history = inSteps((last) => {
+  const history = inSteps<Row>((step, last) => {
     const seq = last?.seq ?? -1;
-    return `SELECT id, ${hexed("page", "row", "col", "value")}, at, seq FROM history
-            WHERE user = ${id} AND seq >= ${seq} AND (seq > ${seq} OR id > ${last?.id ?? 0})
-            ORDER BY seq, id LIMIT ${STEP}`;
+    return sql(
+      `SELECT id, ${hexed("page", "row", "col", "value")}, at, seq FROM history
+       WHERE user = ${id} AND seq >= ${seq} AND (seq > ${seq} OR id > ${last?.id ?? 0})
+       ORDER BY seq, id LIMIT ${step}`,
+    ).results;
   }).map((h) => ({ id: Number(h.id), ...cellOf(h) }));
   return {
     seq: Number(user.seq),
@@ -193,59 +210,25 @@ function currentLayout(user: Row): { version: number; layout: Layout | null } {
   };
 }
 
-/** How many filled cells a page, or a column of it ("page/column"), holds. */
-function notesIn(user: Row, part: string): number {
-  const [page, column] = part.split("/");
-  const inColumn = column
-    ? ` AND (col = ${quote(column)} OR col GLOB ${quote(`*:${column}`)})`
-    : "";
-  const [{ n }] = sql(
-    `SELECT count(*) AS n FROM cells
-     WHERE user = ${user.id} AND page = ${quote(page)} AND value <> ''${inColumn}`,
+/** How many filled cells a part of a page holds. */
+function notesIn(user: Row, part: Part): number {
+  const rows = sql(
+    `SELECT substr(row, 1, instr(row, '/')) AS section, col, count(*) AS n FROM cells
+     WHERE user = ${user.id} AND page = ${quote(part.page)} AND value <> ''
+     GROUP BY section, col`,
   ).results;
-  return Number(n);
+  return rows
+    .filter((r) => inPart(part, String(r.section), String(r.col)))
+    .reduce((sum, r) => sum + Number(r.n), 0);
 }
 
-type Starter = { id: string; name: string; group?: string; show?: string };
-
-const SHOW = ["auto", "count", "sum", "last", "progress"];
-
-/** Starter rows must belong to the yearly tables of the layout and name their groups. */
-function checkStarter(layout: Layout | null, rows: Record<string, Starter[]>): string[] {
-  const errors: string[] = [];
-  for (const [id, items] of Object.entries(rows)) {
-    const page = layout?.pages.find((p) => p.id === id);
-    if (page?.kind !== "items" && page?.kind !== "ledger") {
-      errors.push(`"${id}" is not a yearly table of this layout`);
-      continue;
-    }
-    const groups = (page.groups ?? []).map((g) => g.id);
-    for (const item of items) {
-      const at = `${id}/${item.id}`;
-      if (!/^[a-z0-9_]{1,40}$/.test(item.id ?? "")) errors.push(`${at}: needs a short id`);
-      if (!item.name?.trim()) errors.push(`${at}: needs a name`);
-      if (groups.length ? !groups.includes(item.group ?? "") : item.group) {
-        errors.push(`${at}: unknown group "${item.group ?? ""}"`);
-      }
-      if (item.show && !SHOW.includes(item.show)) errors.push(`${at}: unknown show "${item.show}"`);
-    }
-  }
-  return errors;
-}
-
-/** The cells of starter rows: a name, a group, how months are summed up, and their order. */
-function starterCells(rows: Record<string, Starter[]>): [string, string, string, string][] {
-  const cells: [string, string, string, string][] = [];
-  for (const [page, items] of Object.entries(rows)) {
-    items.forEach((item, i) => {
-      cells.push([page, item.id, "name", item.name]);
-      if (item.group) cells.push([page, item.id, "group", item.group]);
-      if (item.show) cells.push([page, item.id, "show", item.show]);
-      cells.push([page, item.id, "order", String(i + 1)]);
-    });
-  }
-  return cells;
-}
+/** A part as the setlayout command prints it: "page", "page/column" or "page, section s". */
+const partName = (part: Part) =>
+  part.column
+    ? `${part.page}/${part.column}`
+    : part.section
+      ? `${part.page}, section ${part.section}`
+      : part.page;
 
 const MB = 1_000_000;
 const mb = (bytes: number) => `${(bytes / MB).toFixed(1)} MB`;
@@ -350,9 +333,12 @@ function checkSql(
 /**
  * A new dated folder with a copy of every account (the file the app saves) and the whole
  * database as SQL. Each copy is read back from the disk, the SQL file must hold the same notes,
- * and nothing may have gone down since the copy before.
+ * and nothing may have gone down since the copy before. With `asked`, only those accounts are
+ * copied, and the SQL file, which holds every account, is checked against and not kept.
  */
-function backup(root: string): void {
+function backup(root: string, asked: string[]): void {
+  for (const address of asked) email(address); // stops at a mistyped address
+  const only = asked.map((address) => address.toLowerCase());
   const now = new Date();
   mkdirSync(root, { recursive: true });
   const names = readdirSync(root);
@@ -365,33 +351,55 @@ function backup(root: string): void {
     const [meta] = sql(`SELECT value FROM meta WHERE key = 'epoch'`).results;
     const copies = new Map<number, Stored>();
     const accounts: Summary["accounts"] = [];
-    for (const user of sql(`SELECT id, email, name FROM users ORDER BY id`).results) {
+    const which = only.length ? `WHERE email IN (${only.map(email).join(", ")})` : "";
+    const users = sql(`SELECT id, email, name FROM users ${which} ORDER BY id`).results;
+    for (const address of only) {
+      if (!users.some((user) => user.email === address)) {
+        warnings.push(`${address} has no account yet`);
+      }
+    }
+    // One account that can't be copied must not cost the copies of the others.
+    const notCopied = new Set<number>();
+    for (const user of users) {
       const id = Number(user.id);
-      const notes = readNotes(id);
-      const data = exportData(user, notes);
-      const { name, bytes } = buildExport(data);
-      const file = `${id}-${name}`;
-      writeFileSync(path.join(folder, file), bytes);
-      const written = readFileSync(path.join(folder, file));
-      const wrong = copyProblem(written, data);
-      if (wrong) problems.push(`${file}: ${wrong}`);
-      copies.set(id, notes);
-      accounts.push({
-        id,
-        email: String(user.email),
-        file,
-        sha256: sha256(written),
-        seq: notes.seq,
-        layout: notes.layout,
-        cells: notes.cells.length,
-        history: notes.history.length,
-        layouts: notes.layouts.length,
-      });
+      try {
+        const notes = readNotes(id);
+        const data = exportData(user, notes);
+        const { name, bytes } = buildExport(data);
+        const file = `${id}-${name}`;
+        writeFileSync(path.join(folder, file), bytes);
+        const written = readFileSync(path.join(folder, file));
+        const wrong = copyProblem(written, data);
+        if (wrong) problems.push(`${file}: ${wrong}`);
+        copies.set(id, notes);
+        accounts.push({
+          id,
+          email: String(user.email),
+          file,
+          sha256: sha256(written),
+          seq: notes.seq,
+          layout: notes.layout,
+          cells: notes.cells.length,
+          history: notes.history.length,
+          layouts: notes.layouts.length,
+        });
+      } catch (e) {
+        notCopied.add(id);
+        problems.push(
+          `account ${id} (${user.email}) was not copied: ${e instanceof Error ? e.message : e}`,
+        );
+      }
     }
 
     // Made after the copies, so it holds at least what they hold.
-    wrangler("d1", "export", DATABASE, "--output", path.join(folder, "database.sql"));
-    const dump = readFileSync(path.join(folder, "database.sql"));
+    const scratch = only.length ? mkdtempSync(path.join(tmpdir(), "brain-dump-")) : folder;
+    let dump: Buffer;
+    try {
+      wrangler("d1", "export", DATABASE, "--output", path.join(scratch, "database.sql"));
+      dump = readFileSync(path.join(scratch, "database.sql"));
+    } finally {
+      if (scratch !== folder) rmSync(scratch, { recursive: true, force: true });
+    }
     checkSql(dump, copies, warnings, problems);
 
     let size: number | null = null;
@@ -411,8 +419,9 @@ function backup(root: string): void {
       version: 1,
       at: now.getTime(),
       epoch: String(meta?.value ?? ""),
+      ...(only.length ? { only } : {}),
       accounts,
-      sql: { file: "database.sql", sha256: sha256(dump) },
+      sql: only.length ? null : { file: "database.sql", sha256: sha256(dump) },
       warnings,
       problems,
     };
@@ -421,7 +430,7 @@ function backup(root: string): void {
       if (before.summary.epoch !== summary.epoch) {
         warnings.push(`the database was restored since the copy in ${before.folder}`);
       }
-      for (const p of wentDown(before.summary, summary)) {
+      for (const p of wentDown(before.summary, summary, notCopied)) {
         problems.push(`${p}, since the copy in ${before.folder}`);
       }
     }
@@ -441,7 +450,8 @@ function backup(root: string): void {
       for (const p of problems) console.log(`  ${p}.`);
       process.exitCode = 1;
     } else {
-      console.log("Every copy was read back from the disk and checked against database.sql.");
+      const against = only.length ? "the whole database" : "database.sql";
+      console.log(`Every copy was read back from the disk and checked against ${against}.`);
     }
   } catch (e) {
     console.error(`The copy in ${folder} is not complete.`);
@@ -513,8 +523,14 @@ async function sendEdits(post: Post, user: Row, edits: ExportCell[]): Promise<nu
     const body = { app: 1, user: Number(user.id), cursor, layoutVersion: Number(now.layout) };
     const reply = await post("/sync", { ...body, cells: step });
     if (reply.status !== 200) {
+      const why =
+        reply.status === 429
+          ? " (as much as one account may save in a day: send again tomorrow)"
+          : reply.status === 507
+            ? " (the account keeps as much as it may, see STORED_LIMIT)"
+            : "";
       throw new Error(
-        `The server answered ${reply.status} after ${sent} of ${edits.length} edits. ` +
+        `The server answered ${reply.status}${why} after ${sent} of ${edits.length} edits. ` +
           `Sending again goes on from there: what was saved adds nothing.`,
       );
     }
@@ -598,8 +614,11 @@ async function run() {
     case "move": {
       const user = account(params[0]);
       const to = email(params[1]);
-      sql(`UPDATE users SET email = ${to} WHERE id = ${user.id}`);
-      console.log(`${user.email} now signs in as ${params[1]!.toLowerCase()}.`);
+      const [{ n }] = sql(`SELECT count(*) AS n FROM sessions WHERE user = ${user.id}`).results;
+      for (const statement of moveAccount(Number(user.id), to)) sql(statement);
+      console.log(
+        `${user.email} now signs in as ${params[1]!.toLowerCase()}; ${n} session(s) ended.`,
+      );
       break;
     }
     case "signout": {
@@ -611,7 +630,7 @@ async function run() {
     }
     case "backup":
       if (!params[0]) throw new Error("Give the folder that keeps the copies.");
-      backup(params[0]);
+      backup(params[0], params.slice(1));
       break;
     case "layout": {
       const user = account(params[0]);
@@ -641,7 +660,7 @@ async function run() {
       const withNotes = hidden.filter((part) => notesIn(user, part) > 0);
       if (withNotes.length && !sure) {
         console.log("These would be hidden, although they hold notes (which stay stored):");
-        for (const part of withNotes) console.log(`  ${part}`);
+        for (const part of withNotes) console.log(`  ${partName(part)}`);
         console.log("Add --yes to save it anyway.");
         process.exitCode = 1;
         break;
@@ -661,7 +680,7 @@ async function run() {
     }
     case "seed": {
       const user = account(params[0]);
-      const rows = JSON.parse(readFileSync(file(params[1]), "utf8")) as Record<string, Starter[]>;
+      const rows = JSON.parse(readFileSync(file(params[1]), "utf8")) as StarterRows;
       const errors = checkStarter(currentLayout(user).layout, rows);
       if (errors.length) throw new Error(`Nothing added:\n${errors.join("\n")}`);
       const cells = starterCells(rows);
@@ -726,23 +745,53 @@ async function run() {
       if (refused) process.exitCode = 1;
       break;
     }
-    case "epoch": {
+    case "budget": {
+      const month = new Date().toISOString().slice(0, 7);
+      const dollars = (millionths: unknown) => `$${(Number(millionths ?? 0) / 1e6).toFixed(2)}`;
+      const [total] = sql(`SELECT spent, held FROM ai_month WHERE month = '${month}'`).results;
+      console.log(`${month}: spent ${dollars(total?.spent)}, held ${dollars(total?.held)}.`);
+      const { results } = sql(
+        `SELECT u.email, sum(a.requests) AS requests, sum(a.cost) AS cost
+         FROM ai_usage AS a JOIN users AS u ON u.id = a.user
+         WHERE a.day LIKE '${month}-%' GROUP BY u.email ORDER BY u.email`,
+      );
+      for (const row of results) {
+        console.log(`  ${row.email}: ${row.requests} requests, ${dollars(row.cost)}`);
+      }
+      if (params[0] !== "release") break;
       if (!sure) {
         console.log(
-          "Only after the database was put back to an earlier state: every device then sends " +
-            "all its notes again, so nothing typed since is lost. Add --yes to do it.",
+          "What is held belongs to calls still running or cut off. Compare with the usage page " +
+            "of the Claude Console, then add --yes to give it back.",
         );
         process.exitCode = 1;
         break;
       }
-      sql(`UPDATE meta SET value = lower(hex(randomblob(8))) WHERE key = 'epoch'`);
-      console.log("Done. Each device sends all its notes again at its next sync.");
+      sql(`UPDATE ai_month SET held = 0 WHERE month = '${month}'`);
+      console.log("Given back: the assistant may spend it again this month.");
+      break;
+    }
+    case "epoch": {
+      if (!sure) {
+        console.log(
+          "Only after the database was put back to an earlier state: every device then sends " +
+            "all its notes again, so nothing typed since is lost, and every share link is " +
+            "switched off. Add --yes to do it.",
+        );
+        process.exitCode = 1;
+        break;
+      }
+      for (const statement of AFTER_PUT_BACK) sql(statement);
+      console.log(
+        "Done. Each device sends all its notes again at its next sync. Every share link is " +
+          "off: whoever should still read a project gets a new one.",
+      );
       break;
     }
     default:
       console.log(
         "Commands: invite [email], accounts, export, move, signout, backup, layout, setlayout, " +
-          "seed, import, epoch.",
+          "seed, import, epoch, budget.",
       );
       console.log("See the top of scripts/admin.ts.");
       process.exitCode = 1;

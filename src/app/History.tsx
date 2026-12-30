@@ -3,6 +3,7 @@ import type { Lang } from "../core/dates";
 import { checkLayout, type Layout } from "../core/layout";
 import { cellPlace, layoutChanges, momentText, sameLayout } from "../core/place";
 import { cellYear } from "../core/sheet";
+import { api } from "./api";
 import { useCopy } from "./copy";
 import type { Strings } from "./i18n";
 import { restoreLayout } from "./restore";
@@ -38,11 +39,17 @@ interface Props {
   /** Sends what this device has not sent yet and brings what is new, layout included. */
   sync: () => Promise<void>;
   onClose: () => void;
+  /** Shows the first screen again, to start with something else while nothing is written. */
+  onStartAgain: () => void;
+  /** Saves a changed layout on the server; false when another device changed it first. */
+  saveLayout: (layout: Layout) => Promise<boolean>;
+  /** In a paper notebook: changing its tables by hand. */
+  onBuild?: () => void;
 }
 
 /** The JSON the server sends, or null when it could not be reached or said no. */
 async function get<T>(url: string): Promise<T | null> {
-  const res = await fetch(url).catch(() => null);
+  const res = await api(url).catch(() => null);
   return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
 }
 
@@ -55,7 +62,8 @@ const readable = (saved: Saved | null): Layout | null => {
  * What changed lately in the notes and in the layout, newest first, and a way back to what was
  * there before. Going back only adds a new version: the one it replaces stays in the history.
  */
-export function History({ store, t, lang, sync, onClose }: Props) {
+export function History(props: Props) {
+  const { store, t, lang, sync, onClose, onStartAgain, saveLayout, onBuild } = props;
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [moreChanges, setMoreChanges] = useState(false);
   const [layouts, setLayouts] = useState<Saved[]>([]);
@@ -65,6 +73,8 @@ export function History({ store, t, lang, sync, onClose }: Props) {
   const [busy, setBusy] = useState(true);
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
+  const [empty, setEmpty] = useState(false);
+  const [languageProblem, setLanguageProblem] = useState("");
   const working = useRef(false);
   const copy = useCopy(store, t, sync);
 
@@ -98,10 +108,13 @@ export function History({ store, t, lang, sync, onClose }: Props) {
       get<{ layouts: Saved[]; older: Saved | null }>("/api/layouts"),
     ]);
     if (!notes || !saved) return failed();
-    setChanges(await withYears(notes.changes));
+    const list = await withYears(notes.changes);
+    const empty = !(await store.holdsNotes());
+    setChanges(list);
     setMoreChanges(notes.more);
     setLayouts(saved.layouts);
     setOlder(saved.older);
+    setEmpty(empty);
   }
 
   useEffect(() => void act(load), []);
@@ -152,6 +165,19 @@ export function History({ store, t, lang, sync, onClose }: Props) {
       if (restored === "ok") setDone(t.layoutBack);
       else if (restored === "moved") setProblem(t.layoutMoved);
       else failed();
+    });
+
+  // Numbers already typed stay as they are: the server keeps how they are read. The button
+  // waits while the list loads, as act() would drop a click then.
+  const switchLanguage = () =>
+    act(async () => {
+      const layout = store.layout;
+      if (!layout) return;
+      setLanguageProblem("");
+      const other: Lang = layout.lang === "pl" ? "en" : "pl";
+      const saved = await saveLayout({ ...layout, lang: other }).catch(() => null);
+      if (saved) await load();
+      else setLanguageProblem(saved === false ? t.structureMoved : t.structureFailed);
     });
 
   const text = (shown: Shown | null) =>
@@ -225,6 +251,11 @@ export function History({ store, t, lang, sync, onClose }: Props) {
         )}
         {changes && part === "layouts" && (
           <>
+            {onBuild && (
+              <div class="panel-buttons">
+                <Button onClick={onBuild}>{t.editTables}</Button>
+              </div>
+            )}
             <ul class="changes">
               {layouts.map((saved, i) => {
                 const previous = layouts[i + 1] ?? older;
@@ -271,6 +302,21 @@ export function History({ store, t, lang, sync, onClose }: Props) {
             </ul>
             {older && <Button onClick={() => void olderLayouts()}>{t.showOlder}</Button>}
           </>
+        )}
+        {empty && (
+          <>
+            <p>{t.startAgainText}</p>
+            <Button onClick={onStartAgain}>{t.startAgain}</Button>
+          </>
+        )}
+        <p>{t.languageText}</p>
+        <Button disabled={busy} onClick={() => void switchLanguage()}>
+          {t.otherLanguage}
+        </Button>
+        {languageProblem && (
+          <p class="problem" role="alert">
+            {languageProblem}
+          </p>
         )}
       </div>
     </aside>

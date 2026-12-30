@@ -4,7 +4,8 @@ const LOCALE: Record<Lang, string> = { pl: "pl-PL", en: "en-GB" };
 
 function parsePlain(text: string, lang: Lang): number | null {
   let s = text;
-  if (lang === "en") s = s.replace(/,/g, "");
+  // In English "81,4" is still 81.4: a comma before one or two last digits is a decimal mark.
+  if (lang === "en") s = /^\d+,\d{1,2}$/.test(s) ? s.replace(",", ".") : s.replace(/,/g, "");
   else if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
   if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return null;
@@ -13,30 +14,59 @@ function parsePlain(text: string, lang: Lang): number | null {
 
 const TERM = /^[x×]?(\d[\d.,]*)[a-ząćęłńóśźż.×]*$/i;
 
-/**
- * Reads a number the way people write it by hand: "4", "4,5", "1 600", "6.200",
- * "900+1600" (a sum), "2x", "5 h", "-20". Hours may be written as "4:30".
- * In Polish the comma is the decimal mark; in English it separates thousands.
- */
-export function parseNumber(text: string, lang: Lang = "pl"): number | null {
+// Digits with spaces between them, and the only way spaces may group them: "1 600", "12 500".
+const SPACED = /\d[\d\s\u00a0]*\d/g;
+const GROUPED = /^\d{1,3}([\s\u00a0]\d{3})+$/;
+
+function parseOne(text: string, lang: Lang): number | null {
+  // "900 1600" is two amounts or a typo, never nine million.
+  if (text.match(SPACED)?.some((run) => /[\s\u00a0]/.test(run) && !GROUPED.test(run))) {
+    return null;
+  }
   const s = text.replace(/[\s\u00a0]/g, "");
-  if (!s) return null;
 
   const hm = /^(\d+):([0-5]\d)$/.exec(s);
   if (hm) return Number(hm[1]) + Number(hm[2]) / 60;
 
-  const parts = s.split(/(?=[+-])/);
   let total = 0;
-  for (const part of parts) {
+  for (const part of s.split(/(?=[+-])/)) {
     const sign = part.startsWith("-") ? -1 : 1;
     const body = part.replace(/^[+-]/, "");
-    const m = TERM.exec(body);
+    // No amount is this long, and TERM takes seconds over a long run of dots.
+    const m = body.length <= 40 ? TERM.exec(body) : null;
     if (!m) return null;
     const value = parsePlain(m[1].replace(/[.,]$/, ""), lang);
     if (value === null) return null;
     total += sign * value;
   }
   return total;
+}
+
+/**
+ * Reads a number the way people write it by hand: "4", "4,5", "1 500", "5.800",
+ * "700+1500" or "700, 1 500" (a sum), "2x", "5 h", "-20". Hours may be written as "4:30".
+ * In Polish the comma is the decimal mark; in English it separates thousands, unless one or
+ * two digits end the number ("81,4"). A comma followed by a space, or a semicolon, separates
+ * amounts in both.
+ */
+export function parseNumber(text: string, lang: Lang = "pl"): number | null {
+  const parts = text.split(/;|,(?=\s)|\n/).filter((part) => part.trim());
+  if (!parts.length) return null;
+  let total = 0;
+  for (const part of parts) {
+    const value = parseOne(part, lang);
+    if (value === null) return null;
+    total += value;
+  }
+  return total;
+}
+
+/** Text with digits that a number or time column cannot read, so no total counts it. */
+export function uncounted(type: string | undefined, text: string, lang: Lang): boolean {
+  if (!/\d/.test(text)) return false;
+  if (type === "number") return parseNumber(text, lang) === null;
+  if (type === "time") return parseTime(text) === null;
+  return false;
 }
 
 /** A filled cell counts as 1 unless it holds a number ("×" is one session, "2x" is two). */

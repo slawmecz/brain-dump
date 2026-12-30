@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { unpack } from "../src/export/test-helpers";
 
 export const tabLink = (page: Page, title: string) =>
   page.getByRole("navigation").getByRole("link", { name: title, exact: true });
@@ -13,6 +15,25 @@ export const assistantPanel = (page: Page) => page.getByRole("complementary", { 
 /** A demo account for this test alone, so tests that run at the same time don't meet. */
 export async function ownAccount(page: Page, baseURL: string) {
   await page.context().addCookies([{ name: "demo", value: randomUUID(), url: baseURL }]);
+}
+
+/** A notebook of projects of this test alone, made the way a new account makes it. */
+export async function projectsNotebook(page: Page, baseURL: string, template = "Badania") {
+  await page.context().addCookies([{ name: "demo", value: `new-${randomUUID()}`, url: baseURL }]);
+  await page.goto("/");
+  await page.getByRole("button", { name: new RegExp(`^${template}`) }).click();
+  await expect(tabLink(page, "Biurko")).toHaveAttribute("aria-current", "page");
+  await settled(page);
+}
+
+/** Clicks the button and unpacks the file the app gives the browser to save. */
+export async function saveCopy(page: Page, button: Locator) {
+  const downloading = page.waitForEvent("download");
+  await button.click();
+  const download = await downloading;
+  const files = unpack(readFileSync(await download.path())).files;
+  const text = (name: string) => String(files.get(name)).replace(/^\uFEFF/, "");
+  return { name: download.suggestedFilename(), files, text, notes: JSON.parse(text("notes.json")) };
 }
 
 /** Waits until the app has sent the value to the server and the server has stored it. */
@@ -233,8 +254,11 @@ function inspect(): PageFacts {
         halfHidden.push(`${cellName(cell)}: ${px(head.bottom - rect.top)} under the header`);
       }
       if (frozen.some((f) => f.cell === cell)) continue;
+      // Only the frozen first cell of the same row: rows going under the sticky sums at the
+      // bottom while scrolling is how the table scrolls, not a half hidden column.
       const over = frozen.find(
         (f) =>
+          f.cell.parentElement === cell.parentElement &&
           f.rect.top < rect.bottom - 1 &&
           f.rect.bottom > rect.top + 1 &&
           rect.left < f.rect.right - 1 &&

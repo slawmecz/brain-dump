@@ -9,17 +9,28 @@ import {
 } from "../core/dates.ts";
 import { monthTable, type Day } from "../core/days.ts";
 import { itemMonths, itemsOf, type Item } from "../core/items.ts";
-import type { Field, Group, Layout, Page, PageOf } from "../core/layout.ts";
+import {
+  numbersOf,
+  type Field,
+  type Group,
+  type JournalField,
+  type Layout,
+  type Page,
+  type PageOf,
+  type Section,
+} from "../core/layout.ts";
 import { itemYear, ledgerCol } from "../core/ledger.ts";
 import { listRows, monthFieldValues } from "../core/list.ts";
 import { monthsTable } from "../core/months.ts";
+import { entriesOf, rowTime } from "../core/project.ts";
 import type { Sheet } from "../core/sheet.ts";
 import { parseNumber } from "../core/values.ts";
+import { NAMES } from "./names.ts";
 import type { Value } from "./xlsx.ts";
 
 /** One table of a tab, as the app shows it: data rows only, no summaries. */
 export interface Table {
-  /** The CSV file in tabele/, without ".csv". */
+  /** The CSV file in the tables folder, without ".csv". */
   file: string;
   /** The tab title, and what tells this table apart when a tab has two. */
   name: string;
@@ -39,7 +50,13 @@ const WORDS = {
     item: "Pozycja",
     total: "Razem",
     entry: "Wpis",
-    days: "dni",
+    title: "Tytuł",
+    text: "Treść",
+    typed: "jak wpisano",
+    task: "Zadanie",
+    added: "Dodane",
+    now: "Teraz",
+    done: "Zrobione",
   },
   en: {
     date: "Date",
@@ -49,7 +66,13 @@ const WORDS = {
     item: "Item",
     total: "Total",
     entry: "Entry",
-    days: "days",
+    title: "Title",
+    text: "Text",
+    typed: "as typed",
+    task: "Task",
+    added: "Added",
+    now: "Now",
+    done: "Done",
   },
 };
 
@@ -276,19 +299,101 @@ function listTable(
   return [[words.month, ...fields.map(label), ...own.map(label)], rows];
 }
 
-// tabele/ukryte.csv is taken, and Windows can't open a file named like a device.
-const RESERVED = /^(ukryte|con|prn|aux|nul|com\d|lpt\d)$/;
+/**
+ * A project's tables: its journal, a row a day with something written, and each section of
+ * entries, a row an entry from the oldest, dated by the day it was begun.
+ */
+function projectTables(page: PageOf<"project">, sheet: Sheet, lang: Lang, words: Words) {
+  return page.sections
+    .filter((section) => !section.hidden)
+    .map((section): [Section, [string[], Value[][]]] => {
+      if (section.kind === "notes") {
+        const rows = entriesOf(sheet, page.id, section.id)
+          .reverse()
+          .filter((entry) => entry.title || entry.text)
+          .map(({ at, title, text }): Value[] => [at ? dayAt(at) : "", title, text]);
+        return [section, [[words.date, words.title, words.text], rows]];
+      }
+      const fields = section.fields ?? [];
+      const days = [...sheet.rows(page.id)]
+        .filter(([row, cells]) => dayOf(row) && fields.some((f) => cells.get(f.id)))
+        .map(([row]) => row)
+        .sort();
+      // A number box may hold words after the number ("5K slow pace"): its column has the
+      // number, to add up, and the column next to it what was typed, so no word is lost.
+      const typed = new Set(
+        fields
+          .filter((f) => days.some((row) => withWords(sheet.get(page.id, row, f.id), f, lang)))
+          .map((f) => f.id),
+      );
+      const rows = days.map((row): Value[] => [
+        dayOf(row)!,
+        ...fields.flatMap((f) => {
+          const text = sheet.get(page.id, row, f.id);
+          if (f.type !== "number") return [text];
+          return typed.has(f.id) ? [numberIn(text, lang), text] : [numberIn(text, lang)];
+        }),
+      ]);
+      const header = fields.flatMap((f) => {
+        const name = f.label.trim() || f.id;
+        const column = f.unit ? `${name} (${f.unit})` : name;
+        return typed.has(f.id) ? [column, `${name} (${words.typed})`] : [column];
+      });
+      return [section, [[words.date, ...header], rows]];
+    });
+}
+
+/** A number the table shows as a number, typed with more than its unit: "5K slow pace". */
+function withWords(text: string, field: JournalField, lang: Lang): boolean {
+  if (field.type !== "number" || typeof numberIn(text, lang) !== "number") return false;
+  const unit = field.unit?.toLowerCase();
+  const rest =
+    unit && text.trim().toLowerCase().endsWith(unit) ? text.trim().slice(0, -unit.length) : text;
+  return /[^\d\s.,:+-]/.test(rest);
+}
+
+/**
+ * The desk's to-do list, a row a task from the oldest: its text, and the days it was added,
+ * lifted into NOW and ticked off.
+ */
+function deskTable(page: PageOf<"desk">, sheet: Sheet, words: Words): [string[], Value[][]] {
+  const day = (text = ""): Value => dayOf(text) ?? text;
+  const rows = [...sheet.rows(page.id)]
+    .filter(([, cells]) => cells.get("task"))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([row, cells]): Value[] => {
+      const at = rowTime(row);
+      return [
+        cells.get("task")!,
+        at ? dayAt(at) : "",
+        day(cells.get("now")),
+        day(cells.get("done")),
+      ];
+    });
+  return [[words.task, words.added, words.now, words.done], rows];
+}
+
+const dayAt = (at: number): Day => {
+  const date = new Date(at);
+  return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+};
+
+// The file of hidden notes is taken, and Windows can't open a file named like a device.
+const RESERVED = /^(ukryte|hidden|con|prn|aux|nul|com\d|lpt\d)$/;
 
 /** The tables of every tab, in the order of the tabs. */
 export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
   const { lang } = layout;
   const words = WORDS[lang];
+  const names = NAMES[lang];
+  // Numbers as the app reads them, in the language they were typed in.
+  const numbers = numbersOf(layout);
   return layout.pages.flatMap((page) => {
-    const file = RESERVED.test(page.id) ? `${page.id}-zakladka` : page.id;
+    const file = RESERVED.test(page.id) ? `${page.id}-${names.tab}` : page.id;
     const table = ([header, rows]: [string[], Value[][]], daily = false): Table => ({
-      file: daily ? `${page.id}-dni` : file,
+      file: daily ? `${page.id}-${names.days}` : file,
       name: page.title,
-      suffix: daily ? ` (${words.days})` : "",
+      suffix: daily ? ` (${names.days})` : "",
       fallback: page.id,
       header: unique(header),
       rows,
@@ -296,18 +401,32 @@ export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
     switch (page.kind) {
       case "days":
         return [
-          table([[words.date, ...page.fields.map(label)], daysRows(page, sheet, lang, today)]),
+          table([[words.date, ...page.fields.map(label)], daysRows(page, sheet, numbers, today)]),
         ];
-      case "months":
-        return [table([[words.month, ...page.fields.map(label)], monthsRows(page, sheet, lang)])];
+      case "months": {
+        const rows = monthsRows(page, sheet, numbers);
+        return [table([[words.month, ...page.fields.map(label)], rows])];
+      }
       case "items": {
-        const [byYear, byDay] = itemsTables(page, sheet, lang, today, words);
+        const [byYear, byDay] = itemsTables(page, sheet, numbers, today, words);
         return [table(byYear), table(byDay, true)];
       }
       case "ledger":
-        return [table(ledgerTable(page, sheet, lang, today, words))];
+        return [table(ledgerTable(page, sheet, numbers, today, words))];
       case "list":
-        return [table(listTable(page, sheet, lang, words))];
+        return [table(listTable(page, sheet, numbers, words))];
+      case "project":
+        if (page.hidden) return [];
+        return projectTables(page, sheet, numbers, words).map(([section, [header, rows]]) => ({
+          file: `${page.id}-${section.id}`,
+          name: page.title,
+          suffix: ` (${section.title})`,
+          fallback: page.id,
+          header: unique(header),
+          rows,
+        }));
+      case "desk":
+        return [table(deskTable(page, sheet, words))];
     }
   });
 }
@@ -356,5 +475,24 @@ function showsOn(page: Page, sheet: Sheet): (row: string, col: string, value: st
         return ids.has(col) && monthOf(row.slice(0, at)) !== null;
       };
     }
+    case "project": {
+      if (page.hidden) return () => false;
+      const sections = page.sections.filter((s) => !s.hidden);
+      const fields = new Set(
+        sections.flatMap((s) => (s.kind === "journal" ? (s.fields ?? []) : [])).map((f) => f.id),
+      );
+      const notes = new Set(sections.filter((s) => s.kind === "notes").map((s) => s.id));
+      // A journal's lines are the dated rows; an entry's row is its section, "/" and its id.
+      return (row, col) => {
+        const at = row.indexOf("/");
+        if (at < 0) return fields.has(col) && dayOf(row) !== null;
+        return notes.has(row.slice(0, at)) && (col === "title" || col === "text");
+      };
+    }
+    case "desk":
+      // A task's row holds its text; the other cells of a task whose text was cleared are in
+      // no row of the table.
+      return (row, col) =>
+        (col === "task" || col === "now" || col === "done") && !!sheet.get(page.id, row, "task");
   }
 }

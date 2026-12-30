@@ -1,0 +1,121 @@
+/* The page a share link opens: black on white in one column, the same on paper. Text is
+   18 px, and nothing is smaller than 16 px. */
+
+html {
+  font:
+    18px/1.55 system-ui,
+    sans-serif;
+  color: #000;
+  background: #fff;
+}
+
+body {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 3rem;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: #0645ad;
+}
+
+h1 {
+  margin: 0.4rem 0;
+  font-size: 1.7rem;
+  line-height: 1.25;
+}
+
+h2 {
+  margin: 2rem 0 0.4rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 2px solid #000;
+  font-size: 1.25rem;
+}
+
+h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+h2 span,
+.note,
+.quiet,
+.day .date,
+.entry .date,
+footer {
+  color: #444;
+}
+
+h2 span {
+  font-weight: normal;
+}
+
+.journal h3 {
+  margin: 1rem 0 0.2rem;
+  font-size: 1rem;
+}
+
+.day {
+  display: flex;
+  gap: 1rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid #ccc;
+}
+
+.day .date {
+  flex: 0 0 3rem;
+}
+
+.day .values,
+.entry p {
+  white-space: pre-wrap;
+}
+
+.entry {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #ccc;
+}
+
+.entry h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.entry .date {
+  margin-left: 0.6rem;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.entry p {
+  margin: 0.2rem 0 0;
+}
+
+.all,
+.up {
+  display: inline-block;
+  margin-top: 0.5rem;
+}
+
+footer {
+  margin-top: 3rem;
+  font-size: 0.9rem;
+}
+
+.message {
+  margin-top: 30vh;
+  text-align: center;
+}
+
+@media print {
+  a {
+    color: inherit;
+  }
+
+  .outline,
+  .all,
+  .up {
+    display: none;
+  }
+}

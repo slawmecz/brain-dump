@@ -1,0 +1,68 @@
+// What one account may save: so much a day, so that it can't use up the database's daily writes
+// for every account, and so much in all, because nothing is ever deleted.
+
+/**
+ * New versions of notes an account may save in a day (UTC). About 15,000 rows written, so six
+ * accounts at their limit still fit in the 100,000 a free database writes in a day.
+ */
+export const DAILY_VERSIONS = 3000;
+
+/** Layouts an account may save in a day. */
+export const DAILY_LAYOUTS = 200;
+
+/**
+ * Characters an account may keep in the history of its notes and in its layouts: about five
+ * years of two pages a day. An account at the limit takes about 150 MB of the database, so three
+ * of them fit in a free one (500 MB).
+ */
+export const STORED_LIMIT = 100_000_000;
+
+const today = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+// Counts the cells the history doesn't hold yet, as ADD_VERSION in sync.ts finds them, so a
+// device that sends all its notes again after a restore is not held back by what the server has.
+const TAKE_VERSIONS = `
+  INSERT INTO saves (user, day, versions)
+  SELECT ?1, ?2, n FROM (
+    SELECT count(*) AS n FROM json_each(?3) AS j
+    WHERE NOT EXISTS (
+      SELECT 1 FROM history AS h
+      WHERE h.user = ?1
+        AND h.page = j.value ->> 'page'
+        AND h.row = j.value ->> 'row'
+        AND h.col = j.value ->> 'col'
+        AND h.at = j.value ->> 'at'
+        AND h.value = j.value ->> 'value'))
+  WHERE n <= ?4
+  ON CONFLICT (user, day) DO UPDATE SET versions = versions + excluded.versions
+    WHERE versions + excluded.versions <= ?4
+  RETURNING versions`;
+
+const TAKE_LAYOUT = `
+  INSERT INTO saves (user, day, layouts) VALUES (?1, ?2, 1)
+  ON CONFLICT (user, day) DO UPDATE SET layouts = layouts + 1 WHERE layouts < ?3
+  RETURNING layouts`;
+
+/**
+ * Counts the new versions among `cells` against today's allowance, in one statement, so that
+ * requests sent at the same time can't go over it together. False when they don't fit: then
+ * none of them may be saved. (A device then sends fewer at a time, so what fits goes out.)
+ */
+export async function takeVersions(
+  db: D1Database,
+  user: number,
+  cells: object[],
+  time: number,
+): Promise<boolean> {
+  const taken = await db
+    .prepare(TAKE_VERSIONS)
+    .bind(user, today(time), JSON.stringify(cells), DAILY_VERSIONS)
+    .first();
+  return taken !== null;
+}
+
+/** Counts a saved layout against today's allowance; false when the day's are used up. */
+export async function takeLayout(db: D1Database, user: number, time: number): Promise<boolean> {
+  const taken = await db.prepare(TAKE_LAYOUT).bind(user, today(time), DAILY_LAYOUTS).first();
+  return taken !== null;
+}

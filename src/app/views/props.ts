@@ -7,6 +7,8 @@ export interface ViewProps<P> {
   page: P;
   store: Store;
   lang: Lang;
+  /** How numbers are read and written: the language they were typed in (see numbersOf). */
+  numbers: Lang;
   today: Day;
   t: Strings;
 }
