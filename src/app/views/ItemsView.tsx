@@ -16,7 +16,7 @@ import { Button, CellInput, scrollToToday, Toolbar } from "../ui";
 import type { ViewProps } from "./props";
 
 /** One table for a whole year: months I-XII and the days of the chosen month. */
-export function ItemsView({ page, store, lang, today, t }: ViewProps<PageOf<"items">>) {
+export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<PageOf<"items">>) {
   const [year, setYear] = useState(today.year);
   const [month, setMonth] = useState(today.month);
   const scroller = useRef<HTMLDivElement>(null);
@@ -31,7 +31,7 @@ export function ItemsView({ page, store, lang, today, t }: ViewProps<PageOf<"ite
   }, [year, month]);
 
   const items = itemsOf(page, store.sheet);
-  const stats = statRows(page, store.sheet, items, year, month, lang);
+  const stats = statRows(page, store.sheet, items, year, month, numbers);
   const groups = page.groups?.length ? page.groups : [{ id: "", label: "" }];
   const days = Array.from({ length: n }, (_, i) => i + 1);
   const off = days.map((d) => isDayOff(year, month, d));
@@ -133,7 +133,7 @@ export function ItemsView({ page, store, lang, today, t }: ViewProps<PageOf<"ite
             {groups.map((group) => (
               <GroupRows
                 key={group.id}
-                {...{ page, store, lang, t, year, month, days, off, columns }}
+                {...{ page, store, numbers, t, year, month, days, off, columns }}
                 group={group}
                 items={items.filter((item) => item.group === group.id || !page.groups?.length)}
                 showHeader={groups.length > 1 || !!group.label}
@@ -148,7 +148,7 @@ export function ItemsView({ page, store, lang, today, t }: ViewProps<PageOf<"ite
   );
 }
 
-interface GroupProps extends Omit<ViewProps<PageOf<"items">>, "today"> {
+interface GroupProps extends Omit<ViewProps<PageOf<"items">>, "today" | "lang"> {
   group: { id: string; label: string };
   items: Item[];
   year: number;
@@ -160,7 +160,8 @@ interface GroupProps extends Omit<ViewProps<PageOf<"items">>, "today"> {
 }
 
 function GroupRows(props: GroupProps) {
-  const { page, store, lang, t, group, items, year, month, days, off, columns, showHeader } = props;
+  const { page, store, numbers, t, group, items, year, month, days, off, columns, showHeader } =
+    props;
   // The empty last row already has the id its item will get, so typing into it keeps the cursor.
   const next = useRef(newRowId());
   if (items.some((item) => item.id === next.current)) next.current = newRowId();
@@ -184,14 +185,14 @@ function GroupRows(props: GroupProps) {
   }
   for (const item of items) {
     const cells = rows.get(item.id) ?? new Map<string, string>();
-    const months = itemMonths(item, cells, year, lang);
+    const months = itemMonths(item, cells, year, numbers);
     out.push(
       <tr key={item.id}>
         <th class="name">
           <CellInput
             value={item.name}
             label={item.name}
-            lang={lang}
+            numbers={numbers}
             multiline
             onChange={(value) => store.set(page.id, item.id, "name", value)}
           />
@@ -210,7 +211,7 @@ function GroupRows(props: GroupProps) {
                 value={cells.get(col) ?? ""}
                 type="mark"
                 label={`${item.name} ${d}.${month}`}
-                lang={lang}
+                numbers={numbers}
                 onChange={(value) => store.set(page.id, item.id, col, value)}
               />
             </td>
@@ -226,7 +227,7 @@ function GroupRows(props: GroupProps) {
         <CellInput
           value=""
           label={group.label ? `${t.newItem}: ${group.label}` : t.newItem}
-          lang={lang}
+          numbers={numbers}
           multiline
           onChange={addItem}
         />

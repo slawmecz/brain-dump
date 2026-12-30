@@ -364,10 +364,11 @@ export function createApp(deps: Deps) {
     }
     const over = await overLimit(c, account);
     if (over) return over;
-    const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    const saved = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
     // null: another device saved this version first.
-    if (version === null) return c.json({ version: account.layout }, 409);
-    return c.json({ version });
+    if (saved === null) return c.json({ version: account.layout }, 409);
+    // The layout as saved, which can read numbers as before (see keepNumbers).
+    return c.json(saved);
   });
 
   // Taking back a change of the layout never needs the assistant: an old version is saved
@@ -383,9 +384,9 @@ export function createApp(deps: Deps) {
     if (!checked.ok) return c.json({ errors: checked.errors }, 400);
     const over = await overLimit(c, account);
     if (over) return over;
-    const version = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
-    if (version === null) return c.json({ version: account.layout }, 409);
-    return c.json({ version });
+    const saved = await saveLayout(c.env.DB, account.id, body.base, checked.layout, now());
+    if (saved === null) return c.json({ version: account.layout }, 409);
+    return c.json({ version: saved.version });
   });
 
   // After the database was put back, a device that holds a newer layout gives it back under its
@@ -400,9 +401,9 @@ export function createApp(deps: Deps) {
     const over = await overLimit(c, account);
     if (over) return over;
     const { id, layout: base } = account;
-    const version = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);
-    if (version === null) return c.json({ version: account.layout }, 409);
-    return c.json({ version });
+    const saved = await saveLayout(c.env.DB, id, base, checked.layout, now(), null, body.version);
+    if (saved === null) return c.json({ version: account.layout }, 409);
+    return c.json({ version: saved.version });
   });
 
   app.get("/layouts", signedIn, async (c) => {

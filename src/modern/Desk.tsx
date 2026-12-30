@@ -15,6 +15,8 @@ export interface DeskProps {
   page: PageOf<"desk">;
   store: Store;
   lang: Lang;
+  /** How numbers are read and written: the language they were typed in (see numbersOf). */
+  numbers: Lang;
   today: Day;
   t: Strings;
   /** Saves a changed layout on the server; false when another device changed it first. */
@@ -43,9 +45,9 @@ export function DeskPage(props: DeskProps) {
 }
 
 /** The time, the date and the week's hours: seven bars, all projects together. */
-function Head({ store, lang, today, t }: Parts) {
+function Head({ store, lang, numbers, today, t }: Parts) {
   const date = new Date(today.year, today.month - 1, today.day);
-  const week = weekHours(store.layout!, store.sheet, today, lang);
+  const week = weekHours(store.layout!, store.sheet, today, numbers);
   const most = Math.max(...week.days.map((d) => d.hours));
   const todayKey = dayKey(today.year, today.month, today.day);
   return (
@@ -74,13 +76,13 @@ function Head({ store, lang, today, t }: Parts) {
                   {WEEKDAYS[lang][new Date(year, month - 1, day).getDay()]}
                 </span>
                 <span class="hours-bar" style={{ "--height": `${height}%` }} />
-                <span class="hours">{hours ? formatNumber(hours, lang) : ""}</span>
+                <span class="hours">{hours ? formatNumber(hours, numbers) : ""}</span>
               </li>
             );
           })}
         </ol>
         <p class="week-total">
-          <b>{formatNumber(week.total, lang)} h</b> {t.thisWeek}
+          <b>{formatNumber(week.total, numbers)} h</b> {t.thisWeek}
         </p>
       </div>
     </header>
@@ -102,7 +104,7 @@ function Clock({ lang }: { lang: Lang }) {
 }
 
 /** NOW, the rest still to do with a line that adds a task, and what was ticked off today. */
-function Tasks({ page, store, lang, today, t }: Parts) {
+function Tasks({ page, store, numbers, today, t }: Parts) {
   // The task in the add line: its row is made by its first key, and it stays there, with the
   // cursor, until Enter or until the cursor leaves.
   const adding = useRef("");
@@ -147,7 +149,7 @@ function Tasks({ page, store, lang, today, t }: Parts) {
         value={task.task}
         onChange={(value) => set(task.row, "task", value)}
         label={t.task}
-        lang={lang}
+        numbers={numbers}
         multiline
       />
       {lifted ? (
@@ -199,7 +201,7 @@ function Tasks({ page, store, lang, today, t }: Parts) {
           onChange={(value) => set((adding.current ||= newRowId()), "task", value)}
           label={t.newTask}
           placeholder={t.newTask}
-          lang={lang}
+          numbers={numbers}
           multiline
         />
       </div>
@@ -228,7 +230,7 @@ function Tasks({ page, store, lang, today, t }: Parts) {
 }
 
 /** Today's line of every shown project's journal: the same boxes as on the project's page. */
-function TodayLines({ store, lang, today, t }: Parts) {
+function TodayLines({ store, numbers, today, t }: Parts) {
   const day = dayKey(today.year, today.month, today.day);
   const lines = store.layout!.pages.flatMap((page) => {
     if (page.kind !== "project" || page.hidden) return [];
@@ -248,7 +250,7 @@ function TodayLines({ store, lang, today, t }: Parts) {
               fields={journal.fields ?? []}
               day={day}
               store={store}
-              lang={lang}
+              numbers={numbers}
               label={(field) => `${page.title}: ${field.label}`}
               hints
             />
@@ -260,7 +262,12 @@ function TodayLines({ store, lang, today, t }: Parts) {
 }
 
 /** A name, then the template to start from. Enter alone starts a plain project. */
-export function NewProject({ store, lang, t, saveLayout }: Omit<DeskProps, "page" | "today">) {
+export function NewProject({
+  store,
+  lang,
+  t,
+  saveLayout,
+}: Omit<DeskProps, "page" | "today" | "numbers">) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

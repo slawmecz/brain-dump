@@ -127,7 +127,8 @@ interface CellProps {
   onChange: (value: string) => void;
   type?: Field["type"];
   label: string;
-  lang: Lang;
+  /** How the notebook reads numbers (see numbersOf). */
+  numbers: Lang;
   multiline?: boolean;
   onFocus?: () => void;
   /** Shown while the cell is empty, such as what to write in it. */
@@ -135,10 +136,10 @@ interface CellProps {
 }
 
 export function CellInput(props: CellProps) {
-  const { value, onChange, type, label, lang, multiline, onFocus, placeholder } = props;
+  const { value, onChange, type, label, numbers, multiline, onFocus, placeholder } = props;
   const numeric = type === "number" || type === "time";
   // Shown in red, so that a typo is not quietly left out of a total.
-  const wrong = numeric && uncounted(type, value, lang);
+  const wrong = numeric && uncounted(type, value, numbers);
   // Only what was typed here is tidied up: just passing through a cell must not save its value
   // again, as that would make an old copy newer than a change made on another device.
   const typed = useRef(false);
@@ -200,9 +201,15 @@ export function Button(props: {
   onClick: () => void;
   children: ComponentChildren;
   pressed?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <button type="button" class={props.pressed ? "pressed" : undefined} onClick={props.onClick}>
+    <button
+      type="button"
+      class={props.pressed ? "pressed" : undefined}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       {props.children}
     </button>
   );

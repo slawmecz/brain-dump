@@ -253,8 +253,9 @@ describe("syncer", () => {
     const requests: { url: string; body: { cells?: SentCell[] } }[] = [];
     vi.stubGlobal("navigator", { onLine: true });
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      requests.push({ url, body: JSON.parse(init.body as string) });
-      if (url === "/api/layout") return Response.json({ version: 1 });
+      const body = JSON.parse(init.body as string);
+      requests.push({ url, body });
+      if (url === "/api/layout") return Response.json({ version: 1, layout: body.layout });
       return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1" });
     });
     const layout = paperLayout("pl");
@@ -271,6 +272,22 @@ describe("syncer", () => {
     const cells = sent.map(({ page, row, col, value }) => [page, row, col, value]);
     expect(cells.sort()).toEqual([...starter].sort());
     expect(store.unsentCells()).toEqual([]);
+  });
+
+  it("keeps the layout as the server saved it, which reads numbers as they were typed", async () => {
+    const store = await signedIn("syncer-layout-saved");
+    const english = { ...store.layout!, lang: "en" as const };
+    const saved = { ...english, numbers: "pl" as const };
+    vi.stubGlobal("navigator", { onLine: true });
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/layout") return Response.json({ version: 2, layout: saved });
+      return Response.json({ cursor: 0, cells: [], more: false, epoch: "e1" });
+    });
+
+    expect(await syncer(store).saveLayout(english)).toBe(true);
+
+    expect(store.layout).toEqual(saved);
+    expect(store.layoutVersion).toBe(2);
   });
 
   it("takes the layout another device chose first, without the rows of this choice", async () => {

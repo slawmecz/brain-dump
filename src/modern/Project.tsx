@@ -33,6 +33,8 @@ export interface ProjectProps {
   only: string | undefined;
   store: Store;
   lang: Lang;
+  /** How numbers are read and written: the language they were typed in (see numbersOf). */
+  numbers: Lang;
   today: Day;
   t: Strings;
 }
@@ -117,8 +119,8 @@ function Linked({ text }: { text: string }) {
 }
 
 /** "42 km", "avg 81.6 kg" or "Hours 12": a column's sum or average as a line shows it. */
-function totalText(field: JournalField, total: number, lang: Lang, t: Strings): string {
-  const value = formatNumber(total, lang, { decimals: field.total === "avg" ? 1 : 2 });
+function totalText(field: JournalField, total: number, numbers: Lang, t: Strings): string {
+  const value = formatNumber(total, numbers, { decimals: field.total === "avg" ? 1 : 2 });
   const text = field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
   return field.total === "avg" ? `${t.average} ${text}` : text;
 }
@@ -133,12 +135,12 @@ function monthName({ year, month }: YearMonth, lang: Lang, today: Day): string {
  * Without any of them, only the month's name, or nothing when `bare` is set.
  */
 function monthLine(props: SectionProps, month: string, bare = false): string {
-  const { store, page, section, lang, today, t } = props;
+  const { store, page, section, lang, numbers, today, t } = props;
   const [year, number] = month.split("-").map(Number);
   const days = monthDays(year, number);
   const totals = (section.fields ?? []).flatMap((field: JournalField) => {
-    const total = columnTotal(store.sheet, page.id, field, days, lang);
-    return total === null ? [] : [totalText(field, total, lang, t)];
+    const total = columnTotal(store.sheet, page.id, field, days, numbers);
+    return total === null ? [] : [totalText(field, total, numbers, t)];
   });
   if (bare && !totals.length) return "";
   return [monthName({ year, month: number }, lang, today), ...totals].join(" · ");
@@ -150,7 +152,7 @@ function monthLine(props: SectionProps, month: string, bare = false): string {
  * exercise. A period with nothing written is left out.
  */
 function Training(props: SectionProps) {
-  const { page, section, store, lang, today, t } = props;
+  const { page, section, store, lang, numbers, today, t } = props;
   const weeks = [0, -7, -14].map((n) => weekOf(addDays(today, n)));
   const months = [0, -1, -2].map((n) => {
     const month = addMonths(today, n);
@@ -162,7 +164,7 @@ function Training(props: SectionProps) {
     { name: months[0].name, days: months[0].days, before: months[1].days },
     { name: months[1].name, days: months[1].days, before: months[2].days },
   ].flatMap(({ name, days, before }) => {
-    const period = periodOf(store.sheet, page.id, section, days, before, lang);
+    const period = periodOf(store.sheet, page.id, section, days, before, numbers);
     return period.days || period.totals.length ? [{ name, ...period }] : [];
   });
   const records = recordsOf(page);
@@ -179,9 +181,10 @@ function Training(props: SectionProps) {
                 <b>{name}</b>,
                 t.trainingDays(days),
                 ...totals.map(({ field, value, change }) => {
-                  const text = totalText(field, value, lang, t);
+                  const text = totalText(field, value, numbers, t);
                   if (change === null || Math.abs(change) < 0.05) return text;
-                  return `${text} (${formatNumber(change, lang, { sign: true, decimals: 1 })})`;
+                  const shown = formatNumber(change, numbers, { sign: true, decimals: 1 });
+                  return `${text} (${shown})`;
                 }),
               ]}
             />
@@ -230,7 +233,7 @@ function Pieces({ items }: { items: ComponentChild[] }) {
 
 /** A line a day: every day of the last two weeks, and older days with something written. */
 function Journal(props: SectionProps) {
-  const { page, section, store, lang, today, t, all } = props;
+  const { page, section, store, numbers, today, t, all } = props;
   const fields = section.fields ?? [];
   // The app loads this year and the one before when it starts.
   const [oldest, setOldest] = useState(today.year - 1);
@@ -244,7 +247,8 @@ function Journal(props: SectionProps) {
   ];
   const unread = days.some((day) =>
     fields.some(
-      (f) => f.type === "number" && uncounted("number", store.sheet.get(page.id, day, f.id), lang),
+      (f) =>
+        f.type === "number" && uncounted("number", store.sheet.get(page.id, day, f.id), numbers),
     ),
   );
   let month = "";
@@ -309,7 +313,7 @@ interface DayProps extends SectionProps {
   made: Made[] | undefined;
 }
 
-function DayLine({ page, section, store, lang, day, first, made }: DayProps) {
+function DayLine({ page, section, store, lang, numbers, day, first, made }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
   return (
     <div class="day">
@@ -321,7 +325,7 @@ function DayLine({ page, section, store, lang, day, first, made }: DayProps) {
         fields={section.fields ?? []}
         day={day}
         store={store}
-        lang={lang}
+        numbers={numbers}
         label={(field) => `${field.label} ${date}.${month}.${year}`}
         hints={first}
       />
@@ -343,7 +347,7 @@ interface BoxesProps {
   fields: JournalField[];
   day: string;
   store: Store;
-  lang: Lang;
+  numbers: Lang;
   /** What a box is called for a screen reader. */
   label: (field: JournalField) => string;
   /** Whether an empty box without a unit says what it is for. */
@@ -351,7 +355,7 @@ interface BoxesProps {
 }
 
 /** A journal's boxes for one day, as on the project's page and on the desk. */
-export function Boxes({ page, fields, day, store, lang, label, hints }: BoxesProps) {
+export function Boxes({ page, fields, day, store, numbers, label, hints }: BoxesProps) {
   return (
     <>
       {fields.map((field) => (
@@ -361,7 +365,7 @@ export function Boxes({ page, fields, day, store, lang, label, hints }: BoxesPro
             onChange={(value) => store.set(page.id, day, field.id, value)}
             type={field.type === "number" ? "number" : undefined}
             label={label(field)}
-            lang={lang}
+            numbers={numbers}
             multiline={field.type === "text"}
             placeholder={hints && !field.unit ? field.label : undefined}
           />
@@ -461,7 +465,7 @@ interface EntryProps extends SectionProps {
  * a box to type in while the cursor is in the entry. Both wrap, so nothing is cut off on a phone.
  */
 function EntryEditor(props: EntryProps) {
-  const { page, row, store, lang, today, t, at, begin, label, placeholder } = props;
+  const { page, row, store, lang, numbers, today, t, at, begin, label, placeholder } = props;
   const title = row ? store.sheet.get(page.id, row, "title") : "";
   const text = row ? store.sheet.get(page.id, row, "text") : "";
   const [inside, setInside] = useState(false);
@@ -506,13 +510,19 @@ function EntryEditor(props: EntryProps) {
           onChange={set("title")}
           label={label ?? t.entryTitle}
           placeholder={placeholder}
-          lang={lang}
+          numbers={numbers}
           multiline
         />
         {at ? <span class="date">{shortDate(at, lang, today.year)}</span> : null}
       </div>
       {inside && (title || text || !begin) ? (
-        <CellInput value={text} onChange={set("text")} label={t.entryText} lang={lang} multiline />
+        <CellInput
+          value={text}
+          onChange={set("text")}
+          label={t.entryText}
+          numbers={numbers}
+          multiline
+        />
       ) : text ? (
         <p
           class="body"

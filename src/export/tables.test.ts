@@ -252,6 +252,11 @@ describe("tables", () => {
     const [table] = pageTables(layoutOf([page], "en"), sheet, today);
     expect(table.header).toEqual(["Date", "Km", "km (2)", "blank"]);
     expect(table.rows).toEqual([[{ year: 2027, month: 1, day: 4 }, 5800, "5,800", "x"]]);
+    // Typed in Polish, then switched to English: the numbers are read as they were typed.
+    const switched = { ...layoutOf([page], "en"), numbers: "pl" as const };
+    const [kept] = pageTables(switched, sheet, today);
+    expect(kept.header).toEqual(["Date", "Km", "km (2)", "blank"]);
+    expect(kept.rows).toEqual([[{ year: 2027, month: 1, day: 4 }, 5.8, "5,800", "x"]]);
   });
 
   it("keeps long numbers as text and gives a tab with a taken name another file", () => {

@@ -44,7 +44,7 @@ Removing a tab or a column only hides it: what was typed there stays stored, and
 Make changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Examples: {"op": "replace", "path": "/pages/0/title", "from": null, "value": "\\"Praca\\""} and {"op": "add", "path": "/pages/2/fields/-", "from": null, "value": "{\\"id\\": \\"uwagi\\", \\"label\\": \\"Uwagi\\", \\"width\\": 12}"}. The value is JSON text. Put all operations for one request into one call. If the call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
 
 The layout format:
-- Layout: {v: 1, lang: "pl" | "en", fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order}.
+- Layout: {v: 1, lang: "pl" | "en", numbers (optional, the app keeps it when lang changes: leave it as it is), fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order}.
 - Every page: {id, title (up to 40 characters), kind, note (optional text shown under the table)}.
 - kind "days": a planner with months side by side and one row per day. fields: the columns of each month.
 - kind "months": one row per month of a year. fields: the columns.
@@ -66,7 +66,7 @@ Hiding a project, a section or a column keeps what was written there, and showin
 To start a project, call add_project with its title and a template. Make other changes with change_layout: JSON Patch operations on the current layout, which is shown after the format. Example: {"op": "add", "path": "/pages/1/sections/-", "from": null, "value": "{\\"id\\": \\"sprzet\\", \\"title\\": \\"Sprzęt\\", \\"kind\\": \\"notes\\"}"}. The value is JSON text. Put all operations for one request into one call. If a call reports mistakes, correct them and call again. undo_layout takes back the last change; calling it again goes one more step back.
 
 The layout format:
-- Layout: {v: 1, lang: "pl" | "en", fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order, templates (optional)}.
+- Layout: {v: 1, lang: "pl" | "en", numbers (optional, the app keeps it when lang changes: leave it as it is), fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order, templates (optional)}.
 - The first page is the desk: {id, kind: "desk", title}. It shows the to-do list and today's line of every project; only its title can change.
 - A project: {id, kind: "project", title (up to 40 characters), note (optional): a line under the title, hidden (optional): true, sections: 1 to 12}.
 - A section: {id, title, kind: "journal" | "notes", hint (optional): what an entry should hold, shown where one is added, hidden (optional): true}. A project has one journal at most.
@@ -342,9 +342,9 @@ export async function runAssistant(turn: Turn): Promise<Answer> {
         true,
       ] as const;
     }
-    const hidden = await hiddenNotes(db, user, layout, checked.layout);
-    layout = checked.layout;
-    version = saved;
+    const hidden = await hiddenNotes(db, user, layout, saved.layout);
+    layout = saved.layout;
+    version = saved.version;
     changed = true;
     return [hidden.length ? `${done} ${hiddenText(hidden)}` : done, false] as const;
   }

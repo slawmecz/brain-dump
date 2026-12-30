@@ -6,7 +6,7 @@ import { Button, CellInput, fieldEm, scrollToToday, Toolbar } from "../ui";
 import type { ViewProps } from "./props";
 
 /** Twelve months as rows, one column per person or thing (weight, meter readings). */
-export function MonthsView({ page, store, lang, today, t }: ViewProps<PageOf<"months">>) {
+export function MonthsView({ page, store, lang, numbers, today, t }: ViewProps<PageOf<"months">>) {
   const [year, setYear] = useState(today.year);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -18,7 +18,7 @@ export function MonthsView({ page, store, lang, today, t }: ViewProps<PageOf<"mo
     scrollToToday(scroller.current, "nearest");
   }, [year]);
 
-  const { rows, bottom } = monthsTable(page, store.sheet, year, lang);
+  const { rows, bottom } = monthsTable(page, store.sheet, year, numbers);
   const fields = page.fields;
 
   return (
@@ -61,7 +61,7 @@ export function MonthsView({ page, store, lang, today, t }: ViewProps<PageOf<"mo
                           value={row.values[i]}
                           type={f.type}
                           label={`${f.label} ${MONTH_NAMES[lang][row.month - 1]} ${year}`}
-                          lang={lang}
+                          numbers={numbers}
                           onChange={(value) => store.set(page.id, row.key, f.id, value)}
                         />
                       </td>

@@ -21,7 +21,7 @@ export function monthsWindow(today: Day, count: number): YearMonth {
   return addMonths(today, 1 - count);
 }
 
-export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days">>) {
+export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<PageOf<"days">>) {
   const ref = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const width = useWidth(ref);
@@ -49,7 +49,7 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
     scrollToToday(scroller.current, "center");
   }, [first.year, first.month, count, width]);
 
-  const tables = months.map((m) => monthTable(page, store.sheet, m.year, m.month, today, lang));
+  const tables = months.map((m) => monthTable(page, store.sheet, m.year, m.month, today, numbers));
   const showsToday = months.some((m) => compareMonths(m, today) === 0);
   const fields = page.fields;
   const empty = () => fields.map((f) => <td key={f.id} class="none" />);
@@ -130,7 +130,7 @@ export function DaysView({ page, store, lang, today, t }: ViewProps<PageOf<"days
                             value={row.values[i]}
                             type={field.type}
                             label={`${field.label} ${row.day}.${tb.month}.${tb.year}`}
-                            lang={lang}
+                            numbers={numbers}
                             onChange={(value) => store.set(page.id, row.key, field.id, value)}
                           />
                         </td>

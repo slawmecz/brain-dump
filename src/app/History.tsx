@@ -41,6 +41,8 @@ interface Props {
   onClose: () => void;
   /** Shows the first screen again, to start with something else while nothing is written. */
   onStartAgain: () => void;
+  /** Saves a changed layout on the server; false when another device changed it first. */
+  saveLayout: (layout: Layout) => Promise<boolean>;
 }
 
 /** The JSON the server sends, or null when it could not be reached or said no. */
@@ -58,7 +60,7 @@ const readable = (saved: Saved | null): Layout | null => {
  * What changed lately in the notes and in the layout, newest first, and a way back to what was
  * there before. Going back only adds a new version: the one it replaces stays in the history.
  */
-export function History({ store, t, lang, sync, onClose, onStartAgain }: Props) {
+export function History({ store, t, lang, sync, onClose, onStartAgain, saveLayout }: Props) {
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [moreChanges, setMoreChanges] = useState(false);
   const [layouts, setLayouts] = useState<Saved[]>([]);
@@ -69,6 +71,7 @@ export function History({ store, t, lang, sync, onClose, onStartAgain }: Props) 
   const [problem, setProblem] = useState("");
   const [done, setDone] = useState("");
   const [empty, setEmpty] = useState(false);
+  const [languageProblem, setLanguageProblem] = useState("");
   const working = useRef(false);
   const copy = useCopy(store, t, sync);
 
@@ -159,6 +162,19 @@ export function History({ store, t, lang, sync, onClose, onStartAgain }: Props) 
       if (restored === "ok") setDone(t.layoutBack);
       else if (restored === "moved") setProblem(t.layoutMoved);
       else failed();
+    });
+
+  // Numbers already typed stay as they are: the server keeps how they are read. The button
+  // waits while the list loads, as act() would drop a click then.
+  const switchLanguage = () =>
+    act(async () => {
+      const layout = store.layout;
+      if (!layout) return;
+      setLanguageProblem("");
+      const other: Lang = layout.lang === "pl" ? "en" : "pl";
+      const saved = await saveLayout({ ...layout, lang: other }).catch(() => null);
+      if (saved) await load();
+      else setLanguageProblem(saved === false ? t.structureMoved : t.structureFailed);
     });
 
   const text = (shown: Shown | null) =>
@@ -284,6 +300,15 @@ export function History({ store, t, lang, sync, onClose, onStartAgain }: Props) 
             <p>{t.startAgainText}</p>
             <Button onClick={onStartAgain}>{t.startAgain}</Button>
           </>
+        )}
+        <p>{t.languageText}</p>
+        <Button disabled={busy} onClick={() => void switchLanguage()}>
+          {t.otherLanguage}
+        </Button>
+        {languageProblem && (
+          <p class="problem" role="alert">
+            {languageProblem}
+          </p>
         )}
       </div>
     </aside>

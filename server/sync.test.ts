@@ -269,7 +269,10 @@ describe("sync", () => {
       fontSize: 20,
       pages: [{ id: "desk", kind: "desk", title: "Today" }],
     };
-    expect(await laptop.json("/layout", { base: 0, layout: projects })).toEqual({ version: 1 });
+    expect(await laptop.json("/layout", { base: 0, layout: projects })).toEqual({
+      version: 1,
+      layout: projects,
+    });
     const first = await phone.call("/sync", {
       app: 1,
       user: user.id,
@@ -291,7 +294,10 @@ describe("layout", () => {
     const now = t.clock.now;
     const paper = paperLayout("en");
     const projects = projectsLayout(builtInTemplates("en")[0], "en");
-    expect(await laptop.json("/layout", { base: 0, layout: paper })).toEqual({ version: 1 });
+    expect(await laptop.json("/layout", { base: 0, layout: paper })).toEqual({
+      version: 1,
+      layout: paper,
+    });
     // The rows a paper calendar starts with are not the owner's notes.
     const rows = starterCells(paperRows("en")).map(([page, row, col, value]) => ({
       page,
@@ -301,8 +307,10 @@ describe("layout", () => {
       at: now,
     }));
     await sync(laptop, { layoutVersion: 1, cells: rows, now });
-    expect(await laptop.json("/layout", { base: 1, layout: projects })).toEqual({ version: 2 });
-    expect(await laptop.json("/layout", { base: 2, layout: paper })).toEqual({ version: 3 });
+    expect(await laptop.json("/layout", { base: 1, layout: projects })).toMatchObject({
+      version: 2,
+    });
+    expect(await laptop.json("/layout", { base: 2, layout: paper })).toMatchObject({ version: 3 });
 
     const hours = { page: "work", row: "2027-01-05", col: "hours", value: "3", at: now };
     await sync(laptop, { layoutVersion: 3, cells: [hours], now });
@@ -313,7 +321,74 @@ describe("layout", () => {
     });
     // Tables change as before.
     const bigger = { ...paper, fontSize: 24 };
-    expect(await laptop.json("/layout", { base: 3, layout: bigger })).toEqual({ version: 4 });
+    expect(await laptop.json("/layout", { base: 3, layout: bigger })).toMatchObject({ version: 4 });
+  });
+
+  it("reads numbers as they were typed after the language changes", async () => {
+    const t = testApp();
+    const { laptop, phone, user, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const polish = paperLayout("pl");
+    const english = { ...polish, lang: "en" as const };
+    const pinned = { ...english, numbers: "pl" };
+    await laptop.json("/layout", { base: 0, layout: polish });
+    // 6200 in Polish, 6.2 in English.
+    const hours = { page: "work", row: "2027-01-05", col: "hours", value: "6.200", at: now };
+    await sync(laptop, { layoutVersion: 1, cells: [hours], now });
+
+    expect(await laptop.json("/layout", { base: 1, layout: english })).toEqual({
+      version: 2,
+      layout: pinned,
+    });
+    expect((await sync(phone, { app: 3 })).layout).toEqual({ version: 2, data: pinned });
+    // An app that would read them in English updates first.
+    const old = await phone.call("/sync", {
+      app: 2,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 0,
+      cells: [],
+    });
+    expect(old.status).toBe(426);
+    // The app can't be told to read them otherwise, and going back to Polish leaves no trace.
+    const otherwise = { ...english, numbers: "en" };
+    expect(await laptop.json("/layout", { base: 2, layout: otherwise })).toEqual({
+      version: 3,
+      layout: pinned,
+    });
+    expect(await laptop.json("/layout", { base: 3, layout: polish })).toEqual({
+      version: 4,
+      layout: polish,
+    });
+    // Bringing back the English version brings back its way of reading numbers too.
+    expect(await laptop.json("/layout/restore", { base: 4, version: 2 })).toEqual({ version: 5 });
+    expect((await sync(phone, { app: 3, layoutVersion: 4 })).layout).toEqual({
+      version: 5,
+      data: pinned,
+    });
+  });
+
+  it("reads numbers in the new language while nothing is written", async () => {
+    const t = testApp();
+    const { laptop, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    const polish = paperLayout("pl");
+    await laptop.json("/layout", { base: 0, layout: polish });
+    // The rows a paper calendar starts with are not the owner's notes.
+    const rows = starterCells(paperRows("pl")).map(([page, row, col, value]) => ({
+      page,
+      row,
+      col,
+      value,
+      at: now,
+    }));
+    await sync(laptop, { layoutVersion: 1, cells: rows, now });
+    const english = paperLayout("en");
+
+    expect(await laptop.json("/layout", { base: 1, layout: english })).toEqual({
+      version: 2,
+      layout: english,
+    });
   });
 
   it("has none until the first one is saved, then reaches every device", async () => {
@@ -322,7 +397,7 @@ describe("layout", () => {
     expect((await sync(laptop, {})).layout).toBeUndefined();
 
     const layout = starterLayout("en");
-    expect(await laptop.json("/layout", { base: 0, layout })).toEqual({ version: 1 });
+    expect(await laptop.json("/layout", { base: 0, layout })).toEqual({ version: 1, layout });
     expect((await sync(phone, { layoutVersion: 0 })).layout).toEqual({ version: 1, data: layout });
     expect((await sync(phone, { layoutVersion: 1 })).layout).toBeUndefined();
   });
@@ -344,11 +419,30 @@ describe("layout", () => {
     // A device that held an older one takes this one instead of sending its own.
     const older = await laptop.call("/layout/resend", { version: 5, layout: starterLayout("en") });
     expect(older.status).toBe(409);
-    expect(await laptop.json("/layout", { base: 7, layout: starterLayout("en") })).toEqual({
+    expect(await laptop.json("/layout", { base: 7, layout: starterLayout("en") })).toMatchObject({
       version: 8,
     });
     const versions = await env.DB.prepare(`SELECT version FROM layouts ORDER BY version`).all();
     expect(versions.results.map((r) => r.version)).toEqual([1, 7, 8]);
+  });
+
+  it("takes back a device's layout as it is, whatever language it reads numbers in", async () => {
+    const t = testApp();
+    const { laptop, phone, sync } = await twoDevices(t);
+    const now = t.clock.now;
+    await laptop.json("/layout", { base: 0, layout: paperLayout("pl") });
+    const hours = { page: "work", row: "2027-01-05", col: "hours", value: "6.200", at: now };
+    await sync(laptop, { layoutVersion: 1, cells: [hours], now });
+    // The phone held version 7 before the database went back to version 1.
+    const english = paperLayout("en");
+
+    expect(await phone.json("/layout/resend", { version: 7, layout: english })).toEqual({
+      version: 7,
+    });
+    expect((await sync(laptop, { layoutVersion: 1 })).layout).toEqual({
+      version: 7,
+      data: english,
+    });
   });
 
   it("saves no layout beside the newest when another device changed it first", async () => {

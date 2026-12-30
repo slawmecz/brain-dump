@@ -75,8 +75,8 @@ describe("what one account may save", () => {
       layout: { ...starterLayout("en"), fontSize: size },
     });
 
-    expect(await anna.browser.json("/layout", layout(0, 20))).toEqual({ version: 1 });
-    expect(await anna.browser.json("/layout", layout(1, 22))).toEqual({ version: 2 });
+    expect(await anna.browser.json("/layout", layout(0, 20))).toMatchObject({ version: 1 });
+    expect(await anna.browser.json("/layout", layout(1, 22))).toMatchObject({ version: 2 });
     const over = await anna.browser.call("/layout", layout(2, 24));
     expect(over.status).toBe(429);
     const back = { base: 2, version: 1 };

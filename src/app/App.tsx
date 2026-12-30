@@ -9,7 +9,7 @@ import {
 } from "preact/hooks";
 import type { Lang } from "../core/dates";
 import type { Day } from "../core/days";
-import { hasDesk, type Page } from "../core/layout";
+import { hasDesk, numbersOf, type Page } from "../core/layout";
 import { momentText } from "../core/place";
 import { Assistant, type ChatLine } from "./Assistant";
 import { useCopy } from "./copy";
@@ -54,6 +54,7 @@ function Notebook({ store }: { store: Store }) {
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
+  const numbers = layout ? numbersOf(layout) : lang;
   const t = STRINGS[lang];
   // "#thesis/findings": a project's tab, and the section of it that is shown alone.
   const slash = hash.indexOf("/");
@@ -224,6 +225,7 @@ function Notebook({ store }: { store: Store }) {
                 only={slash < 0 ? undefined : hash.slice(slash + 1)}
                 store={store}
                 lang={lang}
+                numbers={numbers}
                 today={today}
                 t={t}
                 saveLayout={(next) => syncer.saveLayout(next)}
@@ -232,7 +234,15 @@ function Notebook({ store }: { store: Store }) {
               />
             </Safe>
           ) : (
-            <SafePage key={page.id} page={page} store={store} lang={lang} today={today} t={t} />
+            <SafePage
+              key={page.id}
+              page={page}
+              store={store}
+              lang={lang}
+              numbers={numbers}
+              today={today}
+              t={t}
+            />
           ))
         )}
         {panel === "assistant" && (
@@ -253,6 +263,7 @@ function Notebook({ store }: { store: Store }) {
             sync={() => syncer.run()}
             onClose={() => setPanel(null)}
             onStartAgain={startAgain}
+            saveLayout={(next) => syncer.saveLayout(next)}
           />
         )}
       </div>

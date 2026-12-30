@@ -75,7 +75,7 @@ async function setup(steps: Step[], bindings: Partial<Bindings> = {}, first = st
     browser.call("/assistant", { chat: [{ role: "user", text: said }] });
   const current = async () => {
     const reply = await browser.json("/sync", {
-      app: 2,
+      app: 3,
       user: user.id,
       cursor: 0,
       layoutVersion: 0,
@@ -491,6 +491,26 @@ describe("assistant", () => {
       { content: "There is no tool called add_project.", is_error: true },
     ]);
     expect((await current()).version).toBe(1);
+  });
+
+  it("keeps numbers read as they were typed when it changes the language", async () => {
+    const { ask, browser, user, current } = await setup([
+      change(op("replace", "/lang", "en")),
+      text("Switched to English."),
+    ]);
+    // 6200 in Polish, 6.2 in English.
+    const hours = { page: "log", row: "2027-01-05", col: "hours", value: "6.200", at: 1 };
+    await browser.json("/sync", {
+      app: 3,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [hours],
+    });
+
+    expect((await ask("Przełącz na angielski")).status).toBe(200);
+
+    expect((await current()).data).toEqual({ ...starterLayout("pl"), lang: "en", numbers: "pl" });
   });
 
   it("does not save over a change made meanwhile on another device", async () => {

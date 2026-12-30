@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import type { Layout } from "../src/core/layout";
+import { keepNumbers, numbersOf, type Layout } from "../src/core/layout.ts";
+import { isStarterCell } from "../src/core/starters.ts";
 import { demoNotebook, demoProjects } from "./demo.ts";
 
 interface Cell {
@@ -48,7 +49,18 @@ class Account {
     this.cells.set(key, { ...cell, seq: this.seq });
   }
 
-  saveLayout(layout: Layout) {
+  /** Whether the account holds notes, besides the rows a new paper calendar starts with. */
+  holdsNotes() {
+    return [...this.cells.values()].some(
+      (c) => c.value !== "" && !isStarterCell(c.page, c.row, c.col, c.value),
+    );
+  }
+
+  /** As the real server: numbers already typed are read as they were typed. */
+  saveLayout(next: Layout) {
+    const before = this.layout?.layout;
+    const kept = before ? keepNumbers(before, next) : next;
+    const layout = numbersOf(kept) === numbersOf(next) || this.holdsNotes() ? kept : next;
     const version = (this.layout?.version ?? 0) + 1;
     this.layouts.push({ version, at: Date.now(), layout });
     return version;
@@ -145,7 +157,9 @@ export function mockApi(): Plugin {
           const { base, layout } = JSON.parse(await read(req)) as { base: number; layout: Layout };
           const version = account.layout?.version ?? 0;
           if (base !== version) return send(res, 409, { version });
-          return send(res, 200, { version: account.saveLayout(layout) });
+          account.saveLayout(layout);
+          const saved = account.layout!;
+          return send(res, 200, { version: saved.version, layout: saved.layout });
         }
         if (url.pathname === "/assistant" && req.method === "POST") {
           // A stand-in that knows one request, enough to try the panel without an API key.

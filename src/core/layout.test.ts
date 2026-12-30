@@ -6,6 +6,8 @@ import {
   hasDesk,
   hiddenParts,
   inPart,
+  keepNumbers,
+  numbersOf,
   starterLayout,
   type Layout,
   type PageOf,
@@ -301,5 +303,34 @@ describe("notebooks of projects", () => {
     // A money table keeps a column's amounts under their months.
     expect(inPart({ page: "bills", column: "out" }, "rent", "2027-03:out")).toBe(true);
     expect(inPart({ page: "bills", column: "out" }, "rent", "2027-03:in")).toBe(false);
+  });
+});
+
+describe("the language", () => {
+  const pl = starterLayout("pl");
+  const english = { ...pl, lang: "en" as const };
+
+  it("keeps numbers read in the language they were typed in", () => {
+    const switched = keepNumbers(pl, english);
+    expect(switched).toEqual({ ...english, numbers: "pl" });
+    expect(numbersOf(switched)).toBe("pl");
+    expect(checkLayout(switched)).toEqual({ ok: true, layout: switched });
+    // Only the third app reads them so; an older one updates first.
+    expect(appFor(switched)).toBe(3);
+    expect(appFor({ ...projects, numbers: "pl" })).toBe(3);
+
+    // Back in Polish nothing is left of the switch, and a second switch changes nothing more.
+    expect(keepNumbers(switched, pl)).toEqual(pl);
+    expect(keepNumbers(switched, { ...switched, fontSize: 24 })).toEqual({
+      ...switched,
+      fontSize: 24,
+    });
+    // A change that leaves the language as it is can't change how numbers are read either.
+    expect(keepNumbers(pl, { ...pl, numbers: "en" })).toEqual(pl);
+    expect(numbersOf(pl)).toBe("pl");
+  });
+
+  it("knows only the two languages for numbers", () => {
+    expect(checkLayout({ ...pl, numbers: "de" }).ok).toBe(false);
   });
 });

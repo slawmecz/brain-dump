@@ -9,7 +9,16 @@ import {
 } from "../core/dates.ts";
 import { monthTable, type Day } from "../core/days.ts";
 import { itemMonths, itemsOf, type Item } from "../core/items.ts";
-import type { Field, Group, JournalField, Layout, Page, PageOf, Section } from "../core/layout.ts";
+import {
+  numbersOf,
+  type Field,
+  type Group,
+  type JournalField,
+  type Layout,
+  type Page,
+  type PageOf,
+  type Section,
+} from "../core/layout.ts";
 import { itemYear, ledgerCol } from "../core/ledger.ts";
 import { listRows, monthFieldValues } from "../core/list.ts";
 import { monthsTable } from "../core/months.ts";
@@ -377,6 +386,8 @@ export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
   const { lang } = layout;
   const words = WORDS[lang];
   const names = NAMES[lang];
+  // Numbers as the app reads them, in the language they were typed in.
+  const numbers = numbersOf(layout);
   return layout.pages.flatMap((page) => {
     const file = RESERVED.test(page.id) ? `${page.id}-${names.tab}` : page.id;
     const table = ([header, rows]: [string[], Value[][]], daily = false): Table => ({
@@ -390,21 +401,23 @@ export function pageTables(layout: Layout, sheet: Sheet, today: Day): Table[] {
     switch (page.kind) {
       case "days":
         return [
-          table([[words.date, ...page.fields.map(label)], daysRows(page, sheet, lang, today)]),
+          table([[words.date, ...page.fields.map(label)], daysRows(page, sheet, numbers, today)]),
         ];
-      case "months":
-        return [table([[words.month, ...page.fields.map(label)], monthsRows(page, sheet, lang)])];
+      case "months": {
+        const rows = monthsRows(page, sheet, numbers);
+        return [table([[words.month, ...page.fields.map(label)], rows])];
+      }
       case "items": {
-        const [byYear, byDay] = itemsTables(page, sheet, lang, today, words);
+        const [byYear, byDay] = itemsTables(page, sheet, numbers, today, words);
         return [table(byYear), table(byDay, true)];
       }
       case "ledger":
-        return [table(ledgerTable(page, sheet, lang, today, words))];
+        return [table(ledgerTable(page, sheet, numbers, today, words))];
       case "list":
-        return [table(listTable(page, sheet, lang, words))];
+        return [table(listTable(page, sheet, numbers, words))];
       case "project":
         if (page.hidden) return [];
-        return projectTables(page, sheet, lang, words).map(([section, [header, rows]]) => ({
+        return projectTables(page, sheet, numbers, words).map(([section, [header, rows]]) => ({
           file: `${page.id}-${section.id}`,
           name: page.title,
           suffix: ` (${section.title})`,

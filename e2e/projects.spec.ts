@@ -440,3 +440,55 @@ test("Start again leaves the menu once a journal holds a note", async ({ page, b
     "Zmień układ",
   ]);
 });
+
+test("switching to English leaves every number of a notebook of projects as it was typed", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!);
+  await box(page, "Nazwa nowego projektu").fill("Sport");
+  await page.getByRole("button", { name: "Sport", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
+  // Typed in Polish: 5.25 km, 81.5 kg and 1.5 hours. Read the English way: 5250, 81500, 1500.
+  await box(page, "Bieg 29.12.2026").fill("5,250");
+  await box(page, "Waga 29.12.2026").fill("81,500");
+  await tabLink(page, "Biurko").click();
+  const sent = sentToServer(page, "1,500");
+  await box(page, "Badania: Godziny").fill("1,500");
+  await sent;
+
+  const shown = async () => {
+    await tabLink(page, "Biurko").click();
+    const week = await page.locator(".week-total").textContent();
+    await openProject(page, "Sport");
+    const month = await page.getByRole("heading", { level: 2, name: /^Dziennik/ }).textContent();
+    const summary = section(page, "(Podsumowanie|Summary)");
+    const lines = await summary.locator(".line > p:first-child").allTextContents();
+    // The summary keeps a dot with the piece before it by a no-break space.
+    return [week, month, ...lines].map((text) => text?.replace(/\s+/g, " "));
+  };
+  expect(await shown()).toEqual([
+    "1,5 h w tym tygodniu",
+    "Dziennik Grudzień · 5,25 km · śr. 81,5 kg",
+    "Ten tydzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
+    "Grudzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
+  ]);
+
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await page.getByRole("button", { name: "Historia", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Historia" });
+  await panel.getByRole("button", { name: "English", exact: true }).click();
+  const english = page.getByRole("complementary", { name: "History" });
+  await expect(english).toContainText("App language: English.");
+  await english.getByRole("button", { name: "Close", exact: true }).click();
+  const numbers = [
+    "1,5 h this week",
+    "Dziennik December · 5,25 km · avg 81,5 kg",
+    "This week · 1 training day · 5,25 km · avg 81,5 kg",
+    "December · 1 training day · 5,25 km · avg 81,5 kg",
+  ];
+  expect(await shown()).toEqual(numbers);
+  await page.reload();
+  expect(await shown()).toEqual(numbers);
+});

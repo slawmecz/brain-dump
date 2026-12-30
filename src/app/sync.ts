@@ -34,8 +34,11 @@ interface SyncReply {
   layoutAhead?: true;
 }
 
-/** What this version of the app can draw: 2 is notebooks of projects too (see appFor). */
-const APP = 2;
+/**
+ * What this version of the app can draw: 2 is notebooks of projects too, 3 numbers read in the
+ * language they were typed in (see appFor).
+ */
+const APP = 3;
 const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;
@@ -233,8 +236,9 @@ export class Syncer {
       return false;
     }
     if (!res.ok) throw new Error(`Saving the layout failed: ${res.status}`);
-    const { version } = (await res.json()) as { version: number };
-    await this.store.setLayout(layout, version);
+    // As the server saved it: after a change of language it reads numbers as before.
+    const saved = (await res.json()) as { version: number; layout: Layout };
+    await this.store.setLayout(saved.layout, saved.version);
     for (const [page, row, col, value] of rows) this.store.set(page, row, col, value);
     void this.run();
     return true;

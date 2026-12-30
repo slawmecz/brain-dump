@@ -1,4 +1,4 @@
-import { hiddenParts, inPart, type Layout } from "../src/core/layout";
+import { hiddenParts, inPart, keepNumbers, numbersOf, type Layout } from "../src/core/layout";
 import { isStarterCell, paperRows, starterCells } from "../src/core/starters";
 
 export async function layoutVersion(
@@ -15,19 +15,28 @@ export async function layoutVersion(
 }
 
 /**
- * Saves a checked layout as the version after `base` (or as `version`) and returns its number,
- * or null when another device changed the layout first. Old versions are never changed or
- * removed, and nothing is saved unless the account is still at `base`.
+ * Saves a checked layout as the version after `base` (or as `version`) and returns its number
+ * and the layout as saved, or null when another device changed the layout first. Old versions
+ * are never changed or removed, and nothing is saved unless the account is still at `base`.
  */
 export async function saveLayout(
   db: D1Database,
   user: number,
   base: number,
-  layout: Layout,
+  next: Layout,
   at: number,
   restores: number | null = null,
   version = base + 1,
-): Promise<number | null> {
+): Promise<{ version: number; layout: Layout } | null> {
+  let layout = next;
+  // Numbers already typed are read as they were typed, whatever language the notebook takes.
+  // One with nothing written yet, such as a new one started again, reads them in the new one.
+  // A layout given back after the database was put back is one this server saved: it stays so.
+  const before = version === base + 1 ? await layoutVersion(db, user, base) : null;
+  if (before) {
+    const kept = keepNumbers(before, next);
+    if (numbersOf(kept) === numbersOf(next) || (await holdsNotes(db, user))) layout = kept;
+  }
   try {
     const [, moved] = await db.batch([
       db
@@ -47,7 +56,7 @@ export async function saveLayout(
     if (/a saved layout never changes|UNIQUE constraint/.test(String(e))) return null;
     throw e;
   }
-  return version;
+  return { version, layout };
 }
 
 // Cells of the paper calendar's starter rows, in both languages.

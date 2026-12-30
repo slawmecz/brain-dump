@@ -126,6 +126,8 @@ const Page = v.variant("kind", [
 const LayoutSchema = v.strictObject({
   v: v.literal(1),
   lang: v.picklist(["pl", "en"]),
+  // How typed numbers are read, when not as in `lang`: the language they were typed in.
+  numbers: v.optional(v.picklist(["pl", "en"])),
   fontSize: v.pipe(v.number(), v.minValue(16), v.maxValue(40)),
   pages: v.pipe(list(Page, 60), v.minLength(1)),
   templates: v.optional(list(Template, 12)),
@@ -153,8 +155,24 @@ const CONTEXT: Record<"days" | "months" | "list", string[]> = {
 /** A notebook of projects starts with its desk; one of tables never has one. */
 export const hasDesk = (layout: Layout) => layout.pages[0].kind === "desk";
 
-/** The oldest app that can show the layout: the desk and projects came with the second. */
-export const appFor = (layout: Layout) => (hasDesk(layout) ? 2 : 1);
+/**
+ * The oldest app that can show the layout: the desk and projects came with the second, numbers
+ * kept in the language they were typed in with the third.
+ */
+export const appFor = (layout: Layout) => (layout.numbers ? 3 : hasDesk(layout) ? 2 : 1);
+
+/** How the notebook reads and writes numbers: "6.200" is 6200 in Polish and 6.2 in English. */
+export const numbersOf = (layout: Layout): Lang => layout.numbers ?? layout.lang;
+
+/**
+ * `next`, reading numbers as `before` does, so a change of language leaves every number already
+ * typed as it was. Switching back leaves no trace.
+ */
+export function keepNumbers(before: Layout, next: Layout): Layout {
+  const { numbers: _, ...rest } = next;
+  const numbers = numbersOf(before);
+  return numbers === next.lang ? rest : { ...rest, numbers };
+}
 
 function duplicates(ids: string[]): string[] {
   const seen = new Set<string>();
