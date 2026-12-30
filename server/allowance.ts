@@ -10,8 +10,12 @@ export const DAILY_VERSIONS = 3000;
 /** Layouts an account may save in a day. */
 export const DAILY_LAYOUTS = 200;
 
-/** Characters an account may keep in the history of its notes and in its layouts. */
-export const STORED_LIMIT = 20_000_000;
+/**
+ * Characters an account may keep in the history of its notes and in its layouts: about five
+ * years of two pages a day. An account at the limit takes about 150 MB of the database, so three
+ * of them fit in a free one (500 MB).
+ */
+export const STORED_LIMIT = 100_000_000;
 
 const today = (time: number) => new Date(time).toISOString().slice(0, 10);
 
