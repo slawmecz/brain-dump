@@ -16,7 +16,7 @@
     "GOOGLE_CLIENT_ID": "1067561302600-mhrllir8odvsq50pd0tb5itqp17sps9f.apps.googleusercontent.com",
     // Dollars the assistant may cost per month, all accounts together (the API bills in
     // dollars; this keeps it within as many euros while a euro is worth at least a dollar).
-    "AI_BUDGET": "5, 2027-01: 20",
+    "AI_BUDGET": "20",
   },
   // Secrets, set with `wrangler pages secret put`: ANTHROPIC_API_KEY, AI_EMAILS, CLOCKIFY_SECRET
 }

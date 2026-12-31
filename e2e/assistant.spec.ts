@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
 import {
   assistantPanel,
+  closeAssistant,
   openApp,
   openAssistant,
+  openTab,
   ownAccount,
   projectsNotebook,
   sentToServer,
+  tabLink,
 } from "./helpers.ts";
 
 test("asking the assistant for bigger letters makes the tables bigger", async ({ page }) => {
@@ -47,6 +50,38 @@ test("the assistant writes what it is asked to, and undoing it brings back what 
   await panel.getByRole("button", { name: "Cofnij tę zmianę" }).click();
   await expect(panel.getByText("Cofnięto tę zmianę.", { exact: false })).toBeVisible();
   await expect(hours).toHaveValue(before);
+});
+
+test("the assistant adds a table that takes notes at once, and undoing the change hides it", async ({
+  page,
+  baseURL,
+}) => {
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await openAssistant(page);
+  const panel = assistantPanel(page);
+  await panel
+    .getByRole("textbox", { name: "Twoja wiadomość" })
+    .fill("Dodaj tabelę na ciśnienie, rano i wieczorem");
+  await panel.getByRole("button", { name: "Wyślij" }).click();
+  await expect(panel.getByText("Dodałem tabelę Ciśnienie.")).toBeVisible();
+
+  // On a phone the panel covers the whole screen, so it is closed first.
+  await closeAssistant(page);
+  await openTab(page, "Ciśnienie");
+  const now = new Date();
+  const morning = page.getByRole("textbox", {
+    name: `Rano ${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`,
+    exact: true,
+  });
+  const sent = sentToServer(page, "130");
+  await morning.fill("130");
+  await sent;
+
+  await openAssistant(page);
+  await panel.getByRole("button", { name: "Cofnij tę zmianę" }).click();
+  await expect(panel.getByText(/^Cofnięto tę zmianę\./)).toBeVisible();
+  await expect(tabLink(page, "Ciśnienie")).toHaveCount(0);
 });
 
 test("in a notebook of projects the assistant writes today's line and a to-do, and undoing takes both back", async ({
