@@ -27,14 +27,36 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// The version that ran until now keeps its files one version longer: a window still open on it
+// may yet need one, such as the modern look, which is fetched only when needed. Older ones go.
+const RUNNING = "notatki-running";
+
+// A page opened before the first version was ready is taken over even if tidying up fails.
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((names) => Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n))))
-      .then(() => self.clients.claim()),
-  );
+  event.waitUntil(tidyUp().finally(() => self.clients.claim()));
 });
+
+async function tidyUp() {
+  // Caches keep the order they were made in. Only those made before this version's own are
+  // looked at: a newer version may be downloading its files into one made after it.
+  const all = await caches.keys();
+  const at = all.indexOf(CACHE);
+  const names = (at < 0 ? [] : all.slice(0, at)).filter((n) => n !== RUNNING);
+  const running = await caches.open(RUNNING);
+  const noted = await running.match("/version");
+  await running.put("/version", new Response(CACHE));
+  // The first time, no version was noted: all are kept, and the next version tidies up.
+  if (noted) {
+    const before = await noted.text();
+    await Promise.all(names.filter((n) => n !== before).map((n) => caches.delete(n)));
+  }
+  // Versions before this one deleted every cache but their own, also one still being filled:
+  // a version started while this one was downloading may have taken its files.
+  const own = await caches.open(CACHE);
+  if (!(await own.match("/"))) {
+    await own.addAll(FILES.map((url) => new Request(url, { cache: "reload" })));
+  }
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -49,6 +71,9 @@ self.addEventListener("fetch", (event) => {
   }
   if (FILES.includes(url.pathname)) {
     event.respondWith(fromCache(url.pathname, request));
+  } else if (url.pathname.startsWith("/assets/")) {
+    // A file of the version before, for a window still open on it.
+    event.respondWith(caches.match(url.pathname).then((cached) => cached ?? fetch(request)));
   } else if (request.mode === "navigate" && !PAGES.includes(url.pathname)) {
     // Every address in the app shows index.html. It opens from the cache at once, even on slow
     // Wi-Fi, and the notes sync after that.

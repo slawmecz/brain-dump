@@ -125,4 +125,106 @@ describe("service worker", () => {
     await message("quiet");
     expect(worker.started).toBe(1);
   });
+
+  /** Builds of the worker, each started on its own, over one browser's caches. */
+  function browser() {
+    const template = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+    // A browser's caches, which keep the order they were made in.
+    const stored = new Map<string, Map<string, string>>();
+    const open = async (name: string) => {
+      const files = stored.get(name) ?? new Map<string, string>();
+      stored.set(name, files);
+      return {
+        addAll: async (requests: { url: string }[]) =>
+          requests.forEach((r) => files.set(r.url, `${r.url} of ${name}`)),
+        match: async (url: string) => (files.has(url) ? new Response(files.get(url)) : undefined),
+        put: async (url: string, response: Response) => void files.set(url, await response.text()),
+      };
+    };
+    const caches = {
+      open,
+      keys: async () => [...stored.keys()],
+      delete: async (name: string) => stored.delete(name),
+      match: async (url: string) => {
+        for (const files of stored.values())
+          if (files.has(url)) return new Response(files.get(url));
+      },
+    };
+    const Request = class {
+      constructor(readonly url: string) {}
+    };
+    const version = (chunk: string) => {
+      const listeners: Record<string, (event: object) => void> = {};
+      const self = {
+        location: { origin: "https://notes.test" },
+        addEventListener: (type: string, listener: (event: object) => void) =>
+          (listeners[type] = listener),
+        clients: { claim: async () => {} },
+      };
+      const files = { ...dist, [`assets/${chunk}.js`]: chunk };
+      runInNewContext(serviceWorker(template, files), { self, caches, URL, Request, Response });
+      const run = async (type: string) => {
+        let done: Promise<unknown> = Promise.resolve();
+        listeners[type]({ waitUntil: (promise: Promise<unknown>) => (done = promise) });
+        await done;
+      };
+      const get = async (path: string) => {
+        let answer: Promise<Response | undefined> = Promise.resolve(undefined);
+        const request = { method: "GET", url: `https://notes.test${path}`, mode: "cors" };
+        listeners.fetch({ request, respondWith: (promise: typeof answer) => (answer = promise) });
+        return (await answer)?.text();
+      };
+      return { install: () => run("install"), start: () => run("activate"), get };
+    };
+    /** The versions whose files are kept, each by the one file only it has. */
+    const kept = () =>
+      [...stored.values()].flatMap((files) =>
+        [...files.keys()].filter((url) => url.startsWith("/assets/modern-")),
+      );
+    return { stored, version, kept };
+  }
+
+  it("keeps the files of the version that ran until now for a window still open on it", async () => {
+    const { version, kept } = browser();
+    const first = version("modern-1");
+    await first.install();
+    await first.start();
+    const second = version("modern-2");
+    await second.install();
+    await second.start();
+    expect(kept()).toEqual(["/assets/modern-1.js", "/assets/modern-2.js"]);
+    expect(await second.get("/assets/modern-1.js")).toMatch(/^\/assets\/modern-1.js of notatki-/);
+    const third = version("modern-3");
+    await third.install();
+    await third.start();
+    expect(kept()).toEqual(["/assets/modern-2.js", "/assets/modern-3.js"]);
+  });
+
+  it("leaves the files of a newer version alone while they download", async () => {
+    const { version, kept } = browser();
+    const first = version("modern-1");
+    await first.install();
+    await first.start();
+    const second = version("modern-2");
+    await second.install();
+    // A newer version downloads while "Refresh" starts the one that waited.
+    const third = version("modern-3");
+    await third.install();
+    await second.start();
+    expect(kept()).toEqual(["/assets/modern-1.js", "/assets/modern-2.js", "/assets/modern-3.js"]);
+    await third.start();
+    expect(kept()).toEqual(["/assets/modern-2.js", "/assets/modern-3.js"]);
+  });
+
+  it("keeps all older files the first time, and fetches its own again when they went", async () => {
+    const { stored, version, kept } = browser();
+    // Left by a worker from before versions were noted.
+    stored.set("notatki-old", new Map([["/assets/modern-0.js", "old"]]));
+    const first = version("modern-1");
+    await first.install();
+    // Taken by an older version that started while this one downloaded.
+    stored.delete([...stored.keys()].pop()!);
+    await first.start();
+    expect(kept()).toEqual(["/assets/modern-0.js", "/assets/modern-1.js"]);
+  });
 });
