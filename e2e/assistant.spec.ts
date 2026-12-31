@@ -105,6 +105,14 @@ test("in a notebook of projects the assistant writes today's line and a to-do, a
   await expect(note).toHaveValue("Pomiary");
   await expect(toDo).toHaveValue("Oddać raport");
 
+  // The talk stays on this device: after the app is opened again it is there, and the change
+  // can still be taken back.
+  await page.reload();
+  await page.getByRole("button", { name: "Więcej", exact: true }).click();
+  await openAssistant(page);
+  await expect(panel.getByText("Ty: Wpisz dziś pomiary")).toBeVisible();
+  await expect(panel.getByText("Wpisałem notatkę na dziś i dopisałem zadanie.")).toBeVisible();
+
   await panel.getByRole("button", { name: "Cofnij tę zmianę" }).click();
   await expect(panel.getByText("Cofnięto tę zmianę.", { exact: false })).toBeVisible();
   await expect(note).toHaveValue("Seminarium");
