@@ -71,5 +71,7 @@ test(`a notebook of projects used for a year is as quick`, async ({ page, baseUR
   await expect(page.getByRole("heading", { level: 2, name: /^Do zrobienia/ })).toHaveText(
     "Do zrobienia 24",
   );
-  await expect(page.locator(".tasks .done-text")).toHaveCount(5);
+  // A year of tasks ticked off, under their shut heading.
+  await expect(page.locator(".done-tasks summary")).toHaveText("Zrobione 125");
+  await expect(page.locator(".tasks .done-text")).toHaveCount(0);
 });

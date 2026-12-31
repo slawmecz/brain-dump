@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp, openTab, ownAccount, sentToServer, settled } from "./helpers.ts";
+import { openApp, openTab, ownAccount, sentToServer, settled, tabLink } from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -68,6 +68,31 @@ test("says why a note waits when the server takes no more from this account toda
   await expect(field).toHaveValue("7");
 });
 
+test("a new version of the app: the line says so, and one click opens it", async ({ page }) => {
+  await openApp(page);
+  await openTab(page, "Praca");
+  const refresh = page.getByRole("button", { name: "Odśwież" });
+  await expect(refresh).toHaveCount(0);
+
+  // What the server answers an app too old for it (see server/app.ts).
+  await page.route("**/api/sync", (route) =>
+    route.fulfill({ status: 426, json: { error: "update" } }),
+  );
+  await page.reload();
+  const line = page.getByRole("status").filter({ hasText: "nowa wersja" });
+  await expect(line).toContainText(
+    "Jest nowa wersja aplikacji. Notatki są zapisane na tym komputerze.",
+  );
+  await page.evaluate(() => Object.assign(window, { before: true }));
+  await page.unroute("**/api/sync");
+  await line.getByRole("button", { name: "Odśwież" }).click();
+
+  await expect.poll(() => page.evaluate(() => "before" in window)).toBe(false);
+  await expect(tabLink(page, "Praca")).toHaveAttribute("aria-current", "page");
+  await expect(line).toHaveCount(0);
+  await expect(refresh).toHaveCount(0);
+});
+
 test("names another account whose notes on this device the server does not have yet", async ({
   page,
 }) => {
@@ -116,6 +141,8 @@ test("amounts after a comma add up, and digits the app cannot read show in red",
   await openTab(page, "Budżet");
   const roman = isMobile ? "XI" : "V";
   const field = page.getByRole("textbox", { name: `Zakupy ${roman} Wyd.`, exact: true });
+  // Only amounts go here: a phone shows the keyboard of digits.
+  await expect(field).toHaveAttribute("inputmode", "decimal");
   const column = await field.evaluate((el) => el.closest("td")!.cellIndex);
   const total = page.locator("tfoot tr.summary > *").nth(column);
 
@@ -183,6 +210,38 @@ test("goes on typing in the same day when the months shown change", async ({
   await expect(day("7.11.2026")).toHaveValue("3");
   await expect(day("7.12.2026")).toHaveValue("");
   await expect(day("7.1.2027")).toHaveValue("");
+});
+
+test("Tab goes on to the next day of the same month, and after its last day to the next month", async ({
+  page,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(isMobile, "A phone shows one month at a time.");
+  await ownAccount(page, baseURL!);
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+  await openApp(page);
+  await openTab(page, "Praca");
+  const box = (name: string) => page.getByRole("textbox", { name, exact: true });
+  await expect(page.locator("table.days thead th.month")).toContainText([
+    "Listopad 2026",
+    "Grudzień 2026",
+  ]);
+
+  await box("Godz. 6.11.2026").fill("8");
+  await page.keyboard.press("Tab");
+  await expect(box("Start 7.11.2026")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(box("Godz. 6.11.2026")).toBeFocused();
+
+  await box("Godz. 30.11.2026").fill("6");
+  await page.keyboard.press("Tab");
+  await expect(box("Start 1.12.2026")).toBeFocused();
+  await page.keyboard.type("8:00");
+  await page.keyboard.press("Tab");
+  await expect(box("Godz. 1.12.2026")).toBeFocused();
+  await expect(box("Start 1.12.2026")).toHaveValue("8:00");
+  await expect(box("Godz. 30.11.2026")).toHaveValue("6");
 });
 
 test("the sync of every minute waits until typing pauses", async ({ page, baseURL }) => {

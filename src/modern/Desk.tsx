@@ -38,7 +38,7 @@ export function DeskPage(props: DeskProps) {
           <Tasks {...props} />
           <TodayLines {...props} />
         </div>
-        <NewProject {...props} />
+        <NewProject {...props} folded />
       </article>
     </div>
   );
@@ -104,8 +104,8 @@ function Clock({ lang }: { lang: Lang }) {
 }
 
 /**
- * NOW, the rest still to do with a line that adds a task, what was ticked off today, and under
- * a heading that opens them, the tasks ticked off on other days.
+ * NOW, the rest still to do with a line that adds a task, and under a heading that opens them,
+ * the tasks ticked off: hundreds of them in time, so they stay out of sight until asked for.
  */
 function Tasks({ page, store, lang, numbers, today, t }: Parts) {
   // The task in the add line: its row is made by its first key, and it stays there, with the
@@ -115,10 +115,10 @@ function Tasks({ page, store, lang, numbers, today, t }: Parts) {
   // The task the cursor is in keeps its place even while it is cleared to be typed again.
   const [held, setHeld] = useState("");
   // Years of them are kept: they are drawn only while their heading is open.
-  const [earlier, setEarlier] = useState(false);
+  const [doneShown, setDoneShown] = useState(false);
   const addLine = useRef<HTMLDivElement>(null);
   const day = dayKey(today.year, today.month, today.day);
-  const tasks = tasksOf(store.sheet, page.id, today, held);
+  const tasks = tasksOf(store.sheet, page.id, held);
   const notAdding = (list: Task[]) => list.filter((task) => task.row !== adding.current);
   const now = notAdding(tasks.now);
   const open = notAdding(tasks.open);
@@ -210,36 +210,20 @@ function Tasks({ page, store, lang, numbers, today, t }: Parts) {
           multiline
         />
       </div>
-      {tasks.doneToday.length > 0 && (
-        <>
-          <h2>
-            {t.doneToday} <span>{tasks.doneToday.length}</span>
-          </h2>
-          <ul class="done">
-            {tasks.doneToday.map((task) => (
-              <li key={task.row} class="task">
-                <button
-                  class="tick"
-                  aria-pressed="true"
-                  aria-label={t.tick(task.task)}
-                  onClick={() => set(task.row, "done", "")}
-                />
-                <span class="done-text">{task.task}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {tasks.doneEarlier.length > 0 && (
-        <details class="done-earlier" onToggle={(e) => setEarlier(e.currentTarget.open)}>
+      {tasks.done.length > 0 && (
+        <details
+          class="done-tasks"
+          open={doneShown}
+          onToggle={(e) => setDoneShown(e.currentTarget.open)}
+        >
           <summary>
             <h2>
-              {t.doneEarlier} <span>{tasks.doneEarlier.length}</span>
+              {t.doneTasks} <span>{tasks.done.length}</span>
             </h2>
           </summary>
-          {earlier && (
+          {doneShown && (
             <ul class="done">
-              {tasks.doneEarlier.map((task) => {
+              {tasks.done.map((task) => {
                 const [year, month, date] = task.done.split("-").map(Number);
                 return (
                   <li key={task.row} class="task">
@@ -297,17 +281,23 @@ function TodayLines({ store, numbers, today, t }: Parts) {
   );
 }
 
+interface NewProjectProps extends Omit<DeskProps, "page" | "today" | "numbers"> {
+  /** One button until it is clicked: the desk stays open for months, and is not for this. */
+  folded?: boolean;
+}
+
 /** A name, then the template to start from. Enter alone starts a plain project. */
-export function NewProject({
-  store,
-  lang,
-  t,
-  saveLayout,
-}: Omit<DeskProps, "page" | "today" | "numbers">) {
+export function NewProject({ store, lang, t, saveLayout, folded = false }: NewProjectProps) {
+  const [open, setOpen] = useState(!folded);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const nameBox = useRef<HTMLInputElement>(null);
   const templates = [...builtInTemplates(lang), ...(store.layout!.templates ?? [])];
+
+  useEffect(() => {
+    if (folded && open) nameBox.current?.focus();
+  }, [open]);
 
   const add = async (template: Template) => {
     const title = name.trim() || template.title;
@@ -330,31 +320,42 @@ export function NewProject({
 
   return (
     <section class="new-project">
-      <h2>{t.newProject}</h2>
-      <input
-        class="cell"
-        value={name}
-        maxLength={40}
-        aria-label={t.projectName}
-        placeholder={t.projectName}
-        autoComplete="off"
-        onInput={(e) => setName(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !busy) void add(templates.find((x) => x.id === "blank")!);
-        }}
-      />
-      <p class="templates">
-        {t.fromTemplate}
-        {templates.map((template, i) => (
-          <button key={i} disabled={busy} onClick={() => void add(template)}>
-            {template.title}
-          </button>
-        ))}
-      </p>
-      {failed && (
-        <p class="problem" role="alert">
-          {t.addProjectFailed}
-        </p>
+      {folded ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {t.newProject}
+        </button>
+      ) : (
+        <h2>{t.newProject}</h2>
+      )}
+      {open && (
+        <>
+          <input
+            ref={nameBox}
+            class="cell draft"
+            value={name}
+            maxLength={40}
+            aria-label={t.projectName}
+            placeholder={t.projectName}
+            autoComplete="off"
+            onInput={(e) => setName(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !busy) void add(templates.find((x) => x.id === "blank")!);
+            }}
+          />
+          <p class="templates">
+            {t.fromTemplate}
+            {templates.map((template, i) => (
+              <button key={i} disabled={busy} onClick={() => void add(template)}>
+                {template.title}
+              </button>
+            ))}
+          </p>
+          {failed && (
+            <p class="problem" role="alert">
+              {t.addProjectFailed}
+            </p>
+          )}
+        </>
       )}
     </section>
   );

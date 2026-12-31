@@ -297,7 +297,7 @@ function RowsOf({ table, store, t }: PartProps & { table: PageOf<"items"> }) {
   return (
     <section>
       <h2>{t.rows}</h2>
-      {!items.length && <p>{t.noRows}</p>}
+      <p>{t.rowsHint}</p>
       <ul class="parts-list">
         {items.map((item) => {
           const group = items.filter((i) => i.group === item.group);

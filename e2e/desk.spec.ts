@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectsNotebook, sentToServer, tabLink } from "./helpers.ts";
+import { openNewProject, projectsNotebook, sentToServer, tabLink } from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
 const addLine = (page: Page) => box(page, "Nowe zadanie");
@@ -47,25 +47,30 @@ test("a task is added with Enter, lifted into NOW, ticked off, and all of it is 
     .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(size).toBeGreaterThanOrEqual(24);
 
+  // A task ticked off goes out of sight, under a heading that opens it.
   const tick = page.getByRole("button", { name: "Zrobione: Read the aliasing paper" });
+  const done = page.locator(".done-tasks summary");
   await tick.click();
+  await expect(done).toHaveText("Zrobione 1");
+  await expect(page.locator(".tasks .done-text")).toHaveCount(0);
+  expect(await tasks(page, "open")).toEqual(["Ask about GPU hours"]);
+  await done.click();
   await expect(tick).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".tasks .done-text")).toHaveText(["Read the aliasing paper"]);
-  await expect(page.getByRole("heading", { level: 2, name: /^Zrobione dziś/ })).toHaveText(
-    "Zrobione dziś 1",
-  );
-  expect(await tasks(page, "open")).toEqual(["Ask about GPU hours"]);
 
+  // Shut again after a reload.
   await page.reload();
-  await expect(page.locator(".tasks .done-text")).toHaveText(["Read the aliasing paper"]);
+  await expect(done).toHaveText("Zrobione 1");
+  await expect(page.locator(".tasks .done-text")).toHaveCount(0);
   expect(await tasks(page, "now")).toEqual(["Run the ablation"]);
   expect(await tasks(page, "open")).toEqual(["Ask about GPU hours"]);
 
   // Both can be undone: the circle again, and "later" back from NOW.
+  await done.click();
   await tick.click();
   await page.getByRole("button", { name: "Później: Run the ablation" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Teraz", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 2, name: /^Zrobione dziś/ })).toHaveCount(0);
+  await expect(done).toHaveCount(0);
   expect(await tasks(page, "open")).toEqual([
     "Read the aliasing paper",
     "Ask about GPU hours",
@@ -73,7 +78,7 @@ test("a task is added with Enter, lifted into NOW, ticked off, and all of it is 
   ]);
 });
 
-test("a task ticked off on another day is kept under a heading that opens it", async ({
+test("tasks ticked off on any day are kept under one heading that opens them, the latest first", async ({
   page,
   baseURL,
 }) => {
@@ -84,22 +89,26 @@ test("a task ticked off on another day is kept under a heading that opens it", a
   await page.getByRole("button", { name: "Zrobione: Renew the library card" }).click();
   await ticked;
 
-  // The next day it is no longer among today's, and its heading is shut.
+  // The next day one more: both under the shut heading, the newest first once it opens.
   await page.clock.setFixedTime(new Date(2026, 11, 30, 9));
   await page.reload();
-  const earlier = page.locator(".done-earlier summary");
-  await expect(earlier).toHaveText("Zrobione wcześniej 1");
-  await expect(page.getByRole("heading", { level: 2, name: /^Zrobione dziś/ })).toHaveCount(0);
+  await addTasks(page, "Book the train");
+  await page.getByRole("button", { name: "Zrobione: Book the train" }).click();
+  const done = page.locator(".done-tasks summary");
+  await expect(done).toHaveText("Zrobione 2");
   await expect(page.locator(".tasks .done-text")).toHaveCount(0);
 
-  await earlier.click();
-  await expect(page.locator(".done-earlier .done-text")).toHaveText(["Renew the library card"]);
-  await expect(page.locator(".done-earlier .done-day")).toHaveText(["29 gru"]);
+  await done.click();
+  await expect(page.locator(".done-tasks .done-text")).toHaveText([
+    "Book the train",
+    "Renew the library card",
+  ]);
+  await expect(page.locator(".done-tasks .done-day")).toHaveText(["30 gru", "29 gru"]);
 
   // Ticked off by mistake: its circle brings it back.
   const back = sentToServer(page, "");
   await page.getByRole("button", { name: "Zrobione: Renew the library card" }).click();
-  await expect(earlier).toHaveCount(0);
+  await expect(done).toHaveText("Zrobione 1");
   expect(await tasks(page, "open")).toEqual(["Renew the library card"]);
   await back;
   await page.reload();
@@ -136,6 +145,7 @@ test("today's line of a project is its journal's own, and the week adds up its h
 }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 29, 14, 32));
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   await tabLink(page, "Biurko").click();

@@ -257,6 +257,9 @@ test("the rows of a whole year go up, down and out of sight, and keep their mark
     "Basen · Wytrzymałość",
     "Nogi · Siłownia",
   ]);
+  await expect(
+    rows.getByText("Nowe wiersze dopisujesz i ich nazwy zmieniasz w samej tabeli, po „Gotowe”."),
+  ).toBeVisible();
   // A row moves only among the rows of its group.
   await expect(button(page, "Wyżej: Bieganie (km)")).toBeDisabled();
   await expect(button(page, "Niżej: Basen")).toBeDisabled();
@@ -312,6 +315,36 @@ test("the rows of a whole year go up, down and out of sight, and keep their mark
   );
 });
 
+test("the empty row at the bottom of a table says what it is for", async ({ page, baseURL }) => {
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await openTab(page, "Sport");
+  // One under each group: Wytrzymałość and Siłownia.
+  const empty = page.locator("tr.new > th.name textarea");
+  await expect(empty).toHaveCount(2);
+  // The hint doesn't make the column of names wider: the table is as wide without it.
+  const table = page.locator("table.grid");
+  const width = () => table.evaluate((grid) => grid.getBoundingClientRect().width);
+  const withHint = await width();
+  await empty.evaluateAll((boxes) => boxes.forEach((box) => box.removeAttribute("placeholder")));
+  expect(await width()).toBe(withHint);
+
+  await page.reload();
+  const hints = page.getByPlaceholder("dopisz…", { exact: true });
+  await expect(hints).toHaveCount(2);
+  // Black, as all text is, and set apart by its slant.
+  const look = await hints.first().evaluate((box) => {
+    const style = getComputedStyle(box, "::placeholder");
+    return [style.color, style.fontStyle];
+  });
+  expect(look).toEqual(["rgb(0, 0, 0)", "italic"]);
+  await hints.first().fill("Rower");
+  await expect(page.getByRole("textbox", { name: `Rower 1.${month}`, exact: true })).toBeVisible();
+
+  await openTab(page, "Budżet");
+  await expect(page.getByPlaceholder("dopisz…", { exact: true }).first()).toBeVisible();
+});
+
 test("a notebook of projects keeps its own way of changing, without the paper one", async ({
   page,
   baseURL,
@@ -321,4 +354,39 @@ test("a notebook of projects keeps its own way of changing, without the paper on
   const panel = await openHistoryLayouts(page);
   await expect(panel.getByRole("heading", { name: "Historia" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Zmień tabele ręcznie" })).toHaveCount(0);
+});
+
+test("a row just added keeps the cursor when its name is deleted letter by letter", async ({
+  page,
+  baseURL,
+}) => {
+  await withoutAssistant(page);
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await button(page, "Zmień tabele").click();
+  const form = part(page, "Nowa tabela");
+  await form.getByRole("textbox", { name: "Nazwa nowej tabeli" }).fill("Ogród");
+  await form.getByRole("radio", { name: /^Cały rok/ }).check();
+  await button(page, "Utwórz tabelę").click();
+  await expect(tabLink(page, "Ogród")).toHaveAttribute("aria-current", "page");
+
+  const box = (name: string) => page.getByRole("textbox", { name, exact: true });
+  const typeAgain = async (typo: string, name: string) => {
+    await box("dopisz nową pozycję").click();
+    await page.keyboard.type(typo);
+    await expect(box(typo)).toBeFocused();
+    for (let i = 0; i < typo.length; i++) await page.keyboard.press("Backspace");
+    await page.keyboard.type(name);
+    await expect(box(name)).toBeFocused();
+    await expect(box(typo)).toHaveCount(0);
+    await expect(box("dopisz nową pozycję")).toHaveValue("");
+  };
+  await typeAgain("Podlwanie", "Podlewanie");
+  await openTab(page, "Budżet");
+  await typeAgain("Czysz", "Czynsz");
+
+  await page.reload();
+  await expect(box("Czynsz")).toHaveValue("Czynsz");
+  await openTab(page, "Ogród");
+  await expect(box("Podlewanie")).toHaveValue("Podlewanie");
 });

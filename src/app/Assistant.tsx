@@ -52,6 +52,7 @@ interface Recognition {
   interimResults: boolean;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
+  onaudiostart: (() => void) | null;
   onend: (() => void) | null;
   start(): void;
   stop(): void;
@@ -59,6 +60,9 @@ interface Recognition {
 
 const SpeechRecognition = (globalThis as { webkitSpeechRecognition?: new () => Recognition })
   .webkitSpeechRecognition;
+
+/** How long one may pause to think before listening stops by itself. */
+const PAUSE = 8000;
 
 interface Props {
   t: Strings;
@@ -92,7 +96,7 @@ export function Assistant({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [listening, setListening] = useState(false);
-  const recognition = useRef<Recognition | null>(null);
+  const stopListening = useRef<(drop?: boolean) => void>(() => {});
   const undoing = useRef(false);
   const log = useRef<HTMLDivElement>(null);
 
@@ -100,12 +104,12 @@ export function Assistant({
     log.current?.scrollTo(0, log.current.scrollHeight);
   }, [chat.length, busy, problem]);
 
-  useEffect(() => () => recognition.current?.stop(), []);
+  useEffect(() => () => stopListening.current(true), []);
 
   async function send() {
     const text = draft.trim();
     if (!text || busy) return;
-    recognition.current?.stop();
+    stopListening.current(true);
     const asked = [...chat, { role: "user" as const, text }];
     setChat(asked);
     setDraft("");
@@ -168,28 +172,66 @@ export function Assistant({
   }
 
   function listen() {
-    if (listening) return recognition.current?.stop();
-    if (!SpeechRecognition) return;
-    const r = new SpeechRecognition();
-    r.lang = lang === "pl" ? "pl-PL" : "en-GB";
-    r.interimResults = true;
-    const before = draft.trim();
-    r.onresult = (event) => {
-      const said = Array.from(event.results, (result) => result[0].transcript).join("");
-      setDraft(before ? `${before} ${said}` : said);
+    if (listening) return stopListening.current();
+    const Speech = SpeechRecognition;
+    if (!Speech) return;
+    let on = true;
+    let begun = false;
+    let text = draft.trim();
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let current: Recognition | undefined;
+    const stop = (drop?: boolean) => {
+      on = false;
+      clearTimeout(quiet);
+      // Chrome still sends the last words after a stop: once a message is sent, they must not
+      // come back into the box.
+      if (drop && current) current.onresult = null;
+      current?.stop();
     };
-    r.onerror = (event) => {
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        setProblem(t.micBlocked);
-      } else if (event.error !== "no-speech" && event.error !== "aborted") {
-        setProblem(t.micFailed);
-      }
+    const wait = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(stop, PAUSE);
     };
-    r.onend = () => setListening(false);
-    recognition.current = r;
+    // Chrome stops listening at the first pause: then it listens again, until a pause is long.
+    const start = () => {
+      const r = new Speech();
+      r.lang = lang === "pl" ? "pl-PL" : "en-GB";
+      r.interimResults = true;
+      const before = text;
+      // The pause counts from when the microphone is on, not while Chrome asks to use it.
+      r.onaudiostart = () => {
+        if (begun || !on) return;
+        begun = true;
+        wait();
+      };
+      r.onresult = (event) => {
+        begun = true;
+        if (on) wait();
+        const said = Array.from(event.results, (result) => result[0].transcript)
+          .join("")
+          .trim();
+        text = before && said ? `${before} ${said}` : before || said;
+        setDraft(text);
+      };
+      r.onerror = (event) => {
+        if (event.error === "no-speech" || event.error === "aborted") return;
+        on = false;
+        const blocked = event.error === "not-allowed" || event.error === "service-not-allowed";
+        setProblem(blocked ? t.micBlocked : t.micFailed);
+      };
+      r.onend = () => {
+        // Only once the microphone was on: without it, listening again would never end.
+        if (on && begun) return start();
+        clearTimeout(quiet);
+        setListening(false);
+      };
+      current = r;
+      r.start();
+    };
+    stopListening.current = stop;
     setProblem("");
     setListening(true);
-    r.start();
+    start();
   }
 
   return (

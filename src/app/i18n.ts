@@ -11,6 +11,8 @@ const pl = {
   today: "Dziś",
   total: "Razem",
   newItem: "dopisz nową pozycję",
+  // Short enough not to widen the column of names.
+  newItemHint: "dopisz…",
   newRow: "dopisz",
   noGroup: "Bez kategorii",
   offline: "Brak internetu – wszystko zapisuje się na tym komputerze.",
@@ -20,8 +22,9 @@ const pl = {
   signedOut: "Zaloguj się ponownie, żeby zapisywać na serwerze.",
   refused:
     "Jedna z notatek jest za długa, żeby zapisać ją na serwerze – jest tylko na tym komputerze.",
-  update:
-    "Jest nowa wersja aplikacji – zamknij ją i otwórz ponownie. Notatki są zapisane na tym komputerze.",
+  update: "Jest nowa wersja aplikacji. Notatki są zapisane na tym komputerze.",
+  newVersion: "Jest nowa wersja aplikacji.",
+  refresh: "Odśwież",
   limit:
     "Serwer przyjął już dziś tyle zmian z tego konta, ile może – resztę wyślę jutro. Notatki są zapisane na tym komputerze.",
   full: "Na serwerze nie ma już miejsca na notatki tego konta – są tylko na tym komputerze. Powiedz o tym osobie, od której masz zaproszenie.",
@@ -35,6 +38,7 @@ const pl = {
   otherGoogle:
     "Notatnik tego adresu należy do innego konta Google. Napisz do osoby, która Cię zaprosiła.",
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
+  tryAgain: "Spróbuj jeszcze raz",
   noStorage: "Ta przeglądarka nie pozwala zapisywać notatek.",
   loading: "Wczytuję…",
   privacy: "Prywatność",
@@ -98,7 +102,11 @@ const pl = {
   back: "Wróć",
   startAgainText: "Notatnik jest jeszcze pusty: możesz zacząć od czegoś innego.",
   startAgain: "Zacznij od nowa",
+  installApp: "Zainstaluj aplikację",
+  installSteps:
+    "Stuknij Udostępnij (w iOS 26 pod przyciskiem ···), a potem „Do ekranu początkowego”.",
   languageText: "Język aplikacji: polski. Twoje nazwy, wpisy i liczby zostają takie, jak są.",
+  version: (when: string) => `Wersja aplikacji z ${when}.`,
   otherLanguage: "English",
   signOutText:
     "Po wylogowaniu to urządzenie pokaże logowanie. Notatki zostają na serwerze i tutaj, a to, czego jeszcze nie wysłano, pójdzie, gdy znowu się tu zalogujesz.",
@@ -187,7 +195,7 @@ const pl = {
   addColumn: "Dodaj kolumnę",
   oneMoreColumn: "Jeszcze jedna kolumna",
   rows: "Wiersze",
-  noRows: "Wiersze dopisujesz w samej tabeli, po „Gotowe”.",
+  rowsHint: "Nowe wiersze dopisujesz i ich nazwy zmieniasz w samej tabeli, po „Gotowe”.",
   hiddenRows: "Ukryte wiersze",
   byAssistant:
     "Kolumny tej tabeli zmienia asystent. Tu zmienisz jej nazwę i miejsce albo ją ukryjesz.",
@@ -224,8 +232,7 @@ const pl = {
   thisWeek: "w tym tygodniu",
   nowTasks: "Teraz",
   toDo: "Do zrobienia",
-  doneToday: "Zrobione dziś",
-  doneEarlier: "Zrobione wcześniej",
+  doneTasks: "Zrobione",
   newTask: "Nowe zadanie",
   task: "Zadanie",
   lift: "teraz",
@@ -237,6 +244,9 @@ const pl = {
   currentWeek: "Ten tydzień",
   lastWeek: "Zeszły tydzień",
   trainingDays: (n: number) => `${n} ${n === 1 ? "dzień" : "dni"} treningu`,
+  rest: "Odpoczynek",
+  addTo: (date: string) => `Dodaj do dnia ${date}`,
+  addField: (label: string, date: string) => `Dodaj: ${label} ${date}`,
   editStructure: "Zmień układ",
   buildingText: "Zmieniasz układ: nazwy, kolejność i to, co widać. Notatki piszesz po „Gotowe”.",
   done: "Gotowe",
@@ -315,6 +325,7 @@ const en: typeof pl = {
   today: "Today",
   total: "Total",
   newItem: "add a new item",
+  newItemHint: "add…",
   newRow: "add",
   noGroup: "No category",
   offline: "Offline – everything is saved on this device.",
@@ -323,8 +334,9 @@ const en: typeof pl = {
     "This device can't save notes – keep the app open until it has sent them to the server.",
   signedOut: "Sign in again to save to the server.",
   refused: "A note is too long to save to the server – it is only on this device.",
-  update:
-    "A new version of the app is ready – close it and open it again. Your notes are saved here.",
+  update: "There is a new version of the app. Your notes are saved here.",
+  newVersion: "There is a new version of the app.",
+  refresh: "Refresh",
   limit:
     "The server has taken as many changes from this account today as it can – the rest go out tomorrow. Your notes are saved here.",
   full: "This account has no more room on the server – its notes are only on this device. Tell the person who invited you.",
@@ -337,6 +349,7 @@ const en: typeof pl = {
   otherGoogle:
     "The notebook of this address belongs to another Google account. Ask the person who invited you.",
   loginFailed: "Sign-in failed. Please try again.",
+  tryAgain: "Try again",
   noStorage: "This browser does not allow saving notes.",
   loading: "Loading…",
   privacy: "Privacy",
@@ -400,7 +413,10 @@ const en: typeof pl = {
   back: "Back",
   startAgainText: "The notebook is still empty: you can start with something else.",
   startAgain: "Start again",
+  installApp: "Install the app",
+  installSteps: "Tap Share (in iOS 26 under the ··· button), then “Add to Home Screen”.",
   languageText: "App language: English. Your names, notes and numbers stay as they are.",
+  version: (when: string) => `App version of ${when}.`,
   otherLanguage: "Polski",
   signOutText:
     "After signing out, this device shows the sign-in screen. Your notes stay on the server and here, and anything not sent yet goes out when you sign in here again.",
@@ -488,7 +504,7 @@ const en: typeof pl = {
   addColumn: "Add the column",
   oneMoreColumn: "One more column",
   rows: "Rows",
-  noRows: "Rows are added in the table itself, after “Done”.",
+  rowsHint: "New rows are added, and rows renamed, in the table itself, after “Done”.",
   hiddenRows: "Hidden rows",
   byAssistant:
     "The assistant changes this table's columns. Here you can rename it, move it or hide it.",
@@ -525,8 +541,7 @@ const en: typeof pl = {
   thisWeek: "this week",
   nowTasks: "Now",
   toDo: "To do",
-  doneToday: "Done today",
-  doneEarlier: "Done earlier",
+  doneTasks: "Done",
   newTask: "New task",
   task: "Task",
   lift: "now",
@@ -538,6 +553,9 @@ const en: typeof pl = {
   currentWeek: "This week",
   lastWeek: "Last week",
   trainingDays: (n: number) => `${n} training ${n === 1 ? "day" : "days"}`,
+  rest: "Rest",
+  addTo: (date: string) => `Add to ${date}`,
+  addField: (label: string, date: string) => `Add: ${label} ${date}`,
   editStructure: "Edit structure",
   buildingText:
     "You are changing names, order and what is shown. Notes are typed again after “Done”.",

@@ -16,6 +16,7 @@ import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
+import { useInstallButton } from "./install";
 import { inviteCode, withoutInvite } from "./invite";
 import { setLook } from "./look";
 import type { Restored } from "./restore";
@@ -57,8 +58,18 @@ function Notebook({ store }: { store: Store }) {
   const [chooseLang, setChooseLang] = useState<Lang>(browserLang);
   const syncer = useMemo(() => new Syncer(store, setSyncState), [store]);
   const today = useToday();
+  const month = useMonthShown(today);
   const hash = useHash();
   const others = useOthersWaiting(store);
+  const installer = useInstallButton();
+  // The talk with the assistant and a layout being changed are only on this screen: a new
+  // version does not start by itself over them.
+  const held = useRef(false);
+  held.current = panel === "assistant" || chat.length > 0 || building;
+  const newVersion = useNewVersion(store, held);
+  // Without a service worker (a page opened past it, say) a reload alone gets the new version.
+  const refreshable =
+    newVersion.ready || (syncState === "update" && !navigator.serviceWorker?.controller);
 
   const layout = store.layout;
   const lang: Lang = layout?.lang ?? browserLang();
@@ -201,6 +212,9 @@ function Notebook({ store }: { store: Store }) {
             { label: t.clockify, pressed: panel === "clockify", onClick: () => toggle("clockify") },
             { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
             ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
+            ...(installer.shown
+              ? [{ label: t.installApp, pressed: installer.pressed, onClick: installer.press }]
+              : []),
           ]}
         />
       )}
@@ -235,16 +249,27 @@ function Notebook({ store }: { store: Store }) {
                 {t.editTablesShort}
               </Button>
             )}
+            {installer.shown && (
+              <Button pressed={installer.pressed} onClick={installer.press}>
+                {t.installApp}
+              </Button>
+            )}
           </span>
         </nav>
       )}
-      {((syncState !== "ok" && syncState !== "choose") || store.notSaved || others.length > 0) && (
+      {installer.steps && <p class="status">{t.installSteps}</p>}
+      {((syncState !== "ok" && syncState !== "choose") ||
+        store.notSaved ||
+        others.length > 0 ||
+        newVersion.ready) && (
         <Status
           store={store}
           t={t}
           lang={lang}
           state={syncState}
           others={others}
+          newVersion={newVersion.ready}
+          refresh={refreshable ? newVersion.refresh : undefined}
           sync={() => syncer.run()}
           onSignIn={() => setSigningIn(true)}
         />
@@ -281,7 +306,7 @@ function Notebook({ store }: { store: Store }) {
             />
           ) : (
             <SafePage
-              key={page.id}
+              key={`${page.id}:${month}`}
               page={page}
               store={store}
               lang={lang}
@@ -346,12 +371,19 @@ interface StatusProps {
   state: SyncState;
   /** Other accounts whose notes wait on this device until they sign in here again. */
   others: { email: string; count: number }[];
+  /** A new version of the app waits to start. */
+  newVersion: boolean;
+  refresh?: () => void;
   sync: () => Promise<void>;
   onSignIn: () => void;
 }
 
-/** Why the notes are not on the server now, how many wait for it, and a way to keep a copy. */
-function Status({ store, t, lang, state, others, sync, onSignIn }: StatusProps) {
+/**
+ * Why the notes are not on the server now, how many wait for it, and a way to keep a copy; and
+ * a new version of the app, when there is one.
+ */
+function Status(props: StatusProps) {
+  const { store, t, lang, state, others, newVersion, refresh, sync, onSignIn } = props;
   const copy = useCopy(store, t, sync);
   const waiting = store.waiting();
   const messages: Record<SyncState, string> = {
@@ -368,8 +400,11 @@ function Status({ store, t, lang, state, others, sync, onSignIn }: StatusProps) 
   return (
     <p class="status" role="status">
       {store.notSaved ? t.notSaved : messages[state]}
+      {newVersion && state !== "update" && ` ${t.newVersion}`}
       {waiting && ` ${t.unsent(waiting.count, momentText(waiting.since, lang))}`}
       {others.map((other) => ` ${t.othersUnsent(other.count, other.email)}`)}
+      {/* A reload would lose notes that are only on the screen. */}
+      {refresh && !store.notSaved && <Button onClick={refresh}>{t.refresh}</Button>}
       {state === "signedOut" && <Button onClick={onSignIn}>{t.signIn}</Button>}
       {waiting && <Button onClick={() => void copy.save()}>{copy.label}</Button>}
       {copy.result && ` ${copy.result.text}`}
@@ -384,6 +419,108 @@ function useOthersWaiting(store: Store) {
     store.othersWaiting().then(setOthers, (error) => console.warn(error));
   }, [store]);
   return others;
+}
+
+/**
+ * Text typed outside the notes, such as a new name: only on the screen until it is used. Notes
+ * are saved as they are typed; a box that looks like one but keeps its text until it is used is
+ * marked "draft".
+ */
+function typedOutside() {
+  return [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
+  ].some(
+    (box) =>
+      (!box.classList.contains("cell") || box.classList.contains("draft")) &&
+      (box instanceof HTMLTextAreaElement || ["text", "search", "password"].includes(box.type)) &&
+      box.value.trim() !== "",
+  );
+}
+
+/**
+ * A new version of the app. It starts by itself where no one sees it happen: as the app opens,
+ * before anything is pressed, or while the app is out of sight, and only when it is the app's
+ * one window. Never over what only the screen holds (see held). Otherwise "Refresh" starts it.
+ */
+function useNewVersion(store: Store, held: { current: boolean }) {
+  const [ready, setReady] = useState(false);
+  const asked = useRef(false);
+  useEffect(() => {
+    const workers = navigator.serviceWorker;
+    if (!workers) return;
+    let registration: ServiceWorkerRegistration | undefined;
+    let checked = 0;
+    // A few seconds after the app opens, until a key or a button is pressed.
+    let opening = true;
+    const opened = () => (opening = false);
+    const openTimer = setTimeout(opened, 5000);
+    // Notes this device failed to save are only on the screen: a reload would lose them.
+    const busy = () => store.notSaved || held.current || typedOutside();
+    // Another window started the new version while this one held something: it still shows the
+    // version it opened with.
+    let behind = false;
+    // On the first visit the new worker takes the page over as well: nothing to open again then.
+    let before = workers.controller;
+    const changed = () => {
+      // "Refresh" pressed here opens this window again unless notes failed to save.
+      if (asked.current ? !store.notSaved : before && !busy()) location.reload();
+      else if (before) behind = true;
+      before = workers.controller;
+      look();
+    };
+    const quietly = () => {
+      if (busy() || (!opening && document.visibilityState !== "hidden")) return;
+      if (behind) location.reload();
+      else if (registration?.waiting && workers.controller)
+        registration.waiting.postMessage("quiet");
+    };
+    const look = () => {
+      setReady(behind || (!!registration?.waiting && !!workers.controller));
+      quietly();
+    };
+    const found = () => registration?.installing?.addEventListener("statechange", look);
+    const check = () => {
+      if (!registration || Date.now() - checked < 10 * 60_000) return;
+      checked = Date.now();
+      registration.update().catch(() => null);
+    };
+    const shown = () => {
+      if (document.visibilityState === "visible") check();
+      else quietly();
+    };
+    workers.addEventListener("controllerchange", changed);
+    document.addEventListener("visibilitychange", shown);
+    addEventListener("keydown", opened, true);
+    addEventListener("pointerdown", opened, true);
+    const timer = setInterval(check, 60 * 60_000);
+    void workers.ready.then((r) => {
+      registration = r;
+      r.addEventListener("updatefound", found);
+      found();
+      look();
+    });
+    return () => {
+      workers.removeEventListener("controllerchange", changed);
+      document.removeEventListener("visibilitychange", shown);
+      removeEventListener("keydown", opened, true);
+      removeEventListener("pointerdown", opened, true);
+      clearTimeout(openTimer);
+      clearInterval(timer);
+      registration?.removeEventListener("updatefound", found);
+    };
+  }, [store]);
+
+  const refresh = () => {
+    asked.current = true;
+    const workers = navigator.serviceWorker;
+    void (workers?.getRegistration() ?? Promise.resolve(undefined))
+      .catch(() => undefined)
+      .then((registration) => {
+        if (registration?.waiting) registration.waiting.postMessage("refresh");
+        else location.reload();
+      });
+  };
+  return { ready, refresh };
 }
 
 /** The modern look's code and styles, fetched only for a notebook that needs them. */
@@ -474,6 +611,9 @@ interface SignInProps {
 function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
+  // The page could not get ready (no server, or no Google button): a reload tries again.
+  const [failed, setFailed] = useState(false);
+  const installer = useInstallButton();
 
   async function signedIn(user: User) {
     const leaveInvite = () => {
@@ -515,11 +655,17 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       const res = await fetch("/api/me").catch(() => null);
       if (!live) return;
       if (res?.ok) return signedIn(((await res.json()) as { user: User }).user);
-      if (!res) return setMessage(t.offline);
+      if (!res) {
+        setFailed(true);
+        return setMessage(t.offline);
+      }
       const { clientId } = (await res.json().catch(() => ({}))) as { clientId?: string };
       const google = clientId ? await loadGoogle().catch(() => null) : null;
       if (!live) return;
-      if (!google || !button.current) return setMessage(t.loginFailed);
+      if (!google || !button.current) {
+        setFailed(true);
+        return setMessage(t.loginFailed);
+      }
       google.initialize({
         client_id: clientId!,
         callback: (response) => void login(response.credential),
@@ -547,7 +693,23 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       <p>{t.about}</p>
       <p>{inviteCode(location) === undefined ? t.signInText : t.signInInvited}</p>
       <div class="google" ref={button} />
+      {installer.shown && (
+        <button
+          type="button"
+          class="install"
+          aria-pressed={installer.pressed}
+          onClick={installer.press}
+        >
+          {t.installApp}
+        </button>
+      )}
+      {installer.steps && <p class="install-steps">{t.installSteps}</p>}
       {message && <p class="message">{message}</p>}
+      {failed && (
+        <button type="button" class="again" onClick={() => location.reload()}>
+          {t.tryAgain}
+        </button>
+      )}
       <p class="privacy">
         <a href={t.privacyPage}>{t.privacy}</a>
       </p>
@@ -589,6 +751,33 @@ function useToday(): Day {
     () => ({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }),
     [now],
   );
+}
+
+/**
+ * The month a table opens on. A new month opens it again, so that one left open overnight
+ * shows the new month and year; not under someone typing, though: a minute after the last key.
+ */
+function useMonthShown(today: Day): string {
+  const month = `${today.year}-${today.month}`;
+  const [shown, setShown] = useState(month);
+  const typed = useRef(0);
+  useEffect(() => {
+    const note = () => (typed.current = Date.now());
+    document.addEventListener("input", note);
+    return () => document.removeEventListener("input", note);
+  }, []);
+  useEffect(() => {
+    if (shown === month) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const moveOn = () => {
+      const wait = typed.current + 60_000 - Date.now();
+      if (wait <= 0) setShown(month);
+      else timer = setTimeout(moveOn, wait);
+    };
+    moveOn();
+    return () => clearTimeout(timer);
+  }, [month, shown]);
+  return shown;
 }
 
 function browserLang(): Lang {

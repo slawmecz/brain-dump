@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addDays, monthDays, weekOf } from "./project";
 import { newRowId, Sheet } from "./sheet";
 import { builtInTemplates, projectFrom } from "./starters";
-import { newestRecords, partsOf, periodOf, recordsOf } from "./training";
+import { dayOff, newestRecords, partsOf, periodOf, recordsOf, trainingWritten } from "./training";
 
 const sport = projectFrom(
   builtInTemplates("pl").find((t) => t.id === "sport")!,
@@ -157,6 +157,22 @@ describe("a summary of training", () => {
     expect(month.days).toBe(2);
     expect(month.parts).toEqual([["legs", 1]]);
     expect(summed(month)).toEqual([["run", 5, null]]);
+  });
+
+  it("reads a day off only from a training of nothing but rest", () => {
+    expect(dayOff("REST")).toBe(true);
+    expect(dayOff("Odpoczynek")).toBe(true);
+    expect(dayOff("legs, rest")).toBe(false);
+    expect(dayOff("")).toBe(false);
+  });
+
+  it("offers a day off only to a day with no training written, a weight aside", () => {
+    const written = (cells: Record<string, string>) =>
+      trainingWritten(journal.fields!, (field) => cells[field] ?? "");
+    expect(written({})).toBe(false);
+    expect(written({ weight: "81,4" })).toBe(false);
+    expect(written({ run: "5 slow" })).toBe(true);
+    expect(written({ training: "nogi" })).toBe(true);
   });
 
   it("keeps the newest record of each exercise, whatever its letters' case", () => {

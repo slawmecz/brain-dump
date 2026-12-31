@@ -137,9 +137,12 @@ test("switching to English leaves every number as it was typed, and History take
   await expect(english).toBeDisabled();
   release();
   await expect(historyPanel(page)).toContainText("Język aplikacji: polski.");
+  // Under it, the version this device runs: when it was built.
+  await expect(historyPanel(page)).toContainText(/Wersja aplikacji z \d+ \S+ \d{4}, \d+:\d\d\./);
   await english.click();
   const panel = page.getByRole("complementary", { name: "History" });
   await expect(panel).toContainText("App language: English.");
+  await expect(panel).toContainText(/App version of \S.* \d{4}, \d+:\d\d\./);
   await expect(panel.getByRole("button", { name: "Polski", exact: true })).toBeVisible();
   await saveScreen(page, "history-language");
   await panel.getByRole("button", { name: "Close", exact: true }).click();

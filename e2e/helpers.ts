@@ -18,6 +18,37 @@ export async function ownAccount(page: Page, baseURL: string) {
 }
 
 /** A notebook of projects of this test alone, made the way a new account makes it. */
+/**
+ * A box of a Sport journal's day, named as the app names it: "Bieg 29.12.2026". A day shows only
+ * the boxes that hold something, so an empty one is added first: "+", then the column's button
+ * (today's line has those buttons out already).
+ */
+export async function sportBox(page: Page, name: string) {
+  const date = name.slice(name.lastIndexOf(" ") + 1);
+  const box = page.getByRole("textbox", { name, exact: true });
+  const add = page.getByRole("button", { name: `Dodaj: ${name}`, exact: true });
+  const more = page.getByRole("button", { name: `Dodaj do dnia ${date}`, exact: true });
+  // The day is drawn with one of them.
+  await expect(box.or(add).or(more).first()).toBeVisible();
+  if (await box.count()) return box;
+  if (!(await add.count())) await more.click();
+  await add.click();
+  await expect(box).toBeFocused();
+  return box;
+}
+
+/** Types in a box of a Sport journal's day, adding the box first when the day has none. */
+export async function fillSport(page: Page, name: string, value: string) {
+  await (await sportBox(page, name)).fill(value);
+}
+
+/** Opens the desk's form for a new project: one button until then. */
+export async function openNewProject(page: Page) {
+  const button = page.getByRole("button", { name: "Nowy projekt", exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+}
+
 export async function projectsNotebook(page: Page, baseURL: string, template = "Badania") {
   await page.context().addCookies([{ name: "demo", value: `new-${randomUUID()}`, url: baseURL }]);
   await page.goto("/");

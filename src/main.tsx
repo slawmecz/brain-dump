@@ -1,8 +1,11 @@
 import { render } from "preact";
 import { App } from "./app/App";
 import { dbName } from "./app/db";
+import { keepInstallOffer } from "./app/install";
 import { lastAccount, Store } from "./app/store";
 import "./styles.css";
+
+keepInstallOffer();
 
 const root = document.getElementById("app")!;
 const account = lastAccount();

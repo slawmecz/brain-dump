@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  fillSport,
   openApp,
+  openNewProject,
   projectsNotebook,
   readPage,
   saveScreen,
@@ -130,6 +132,7 @@ test("a desk with tasks, NOW, the week's hours and today's lines reads well and 
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   await tabLink(page, "Biurko").click();
@@ -164,16 +167,13 @@ test("a project with notes, numbers and links in it reads well and fits the scre
   await projectsNotebook(page, baseURL!, "Sport");
   await tabLink(page, "Sport").click();
   const day = new Date();
-  const box = (field: string) =>
-    page.getByRole("textbox", {
-      name: `${field} ${day.getDate()}.${day.getMonth() + 1}.${day.getFullYear()}`,
-      exact: true,
-    });
-  await box("Trening").fill("back and biceps, then a long stretch for the shoulders");
-  await box("Bieg").fill("5K slow pace");
-  await box("Waga").fill("81,4");
+  const fill = (field: string, value: string) =>
+    fillSport(page, `${field} ${day.getDate()}.${day.getMonth() + 1}.${day.getFullYear()}`, value);
+  await fill("Trening", "back and biceps, then a long stretch for the shoulders");
+  await fill("Bieg", "5K slow pace");
+  await fill("Waga", "81,4");
   day.setDate(day.getDate() - 1);
-  await box("Bieg").fill("run 5K");
+  await fill("Bieg", "run 5K");
   const add = page.getByRole("textbox", { name: "Nowy wpis: Rekordy" });
   await add.fill("Bench press 80 kg");
   await add.press("Enter");
@@ -207,13 +207,14 @@ test("a Sport project's summary of weeks, months and records reads well and fits
   for (const [day, training, run, weight] of [
     ["21", "plecy i biceps", "", "82"],
     ["23", "Nogi, pośladki; przedramiona + klatka/triceps & łydki", "5K slow pace", ""],
+    ["24", "odpoczynek", "", "81,9"],
     ["26", "", "10 km", ""],
     ["28", "plecy, biceps", "", "81,6"],
     ["29", "back and biceps, then a long stretch for the shoulders", "run 5K", "81,4"],
   ]) {
-    if (training) await box(`Trening ${day}.12.2026`).fill(training);
-    if (run) await box(`Bieg ${day}.12.2026`).fill(run);
-    if (weight) await box(`Waga ${day}.12.2026`).fill(weight);
+    if (training) await fillSport(page, `Trening ${day}.12.2026`, training);
+    if (run) await fillSport(page, `Bieg ${day}.12.2026`, run);
+    if (weight) await fillSport(page, `Waga ${day}.12.2026`, weight);
   }
   for (const [minute, title] of [
     "Wyciskanie 80 kg",
@@ -237,6 +238,7 @@ test("changing the structure of a project and of the desk reads well and fits", 
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
   await page.getByRole("button", { name: "Sport", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sport" })).toBeVisible();
   await menuButton(page).click();
@@ -252,6 +254,8 @@ test("changing the structure of a project and of the desk reads well and fits", 
 
   await tabLink(page, "Biurko").click();
   await expect(page.getByRole("heading", { level: 2, name: "Projekty" })).toBeVisible();
+  // While the desk is being changed, its form for a new project is open at once.
+  await expect(page.getByRole("textbox", { name: "Nazwa nowego projektu" })).toBeVisible();
   await settled(page);
   expect.soft(await problems(page), "the desk's structure").toEqual([]);
   await saveScreen(page, "modern-build-desk");

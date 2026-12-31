@@ -163,12 +163,19 @@ function GroupRows(props: GroupProps) {
   const { page, store, numbers, t, group, items, year, month, days, off, columns, showHeader } =
     props;
   // The empty last row already has the id its item will get, so typing into it keeps the cursor.
-  const next = useRef(newRowId());
-  if (items.some((item) => item.id === next.current)) next.current = newRowId();
-  const nextId = next.current;
+  // A row added here and emptied again, letter by letter, gives its id back for the same reason.
   const rows = store.sheet.rows(page.id);
+  const next = useRef(newRowId());
+  const added = useRef("");
+  if (items.some((item) => item.id === next.current)) next.current = newRowId();
+  else if (added.current && !rows.has(added.current)) {
+    next.current = added.current;
+    added.current = "";
+  }
+  const nextId = next.current;
 
   const addItem = (name: string) => {
+    added.current = nextId;
     store.set(page.id, nextId, "name", name);
     if (group.id) store.set(page.id, nextId, "group", group.id);
   };
@@ -227,6 +234,7 @@ function GroupRows(props: GroupProps) {
         <CellInput
           value=""
           label={group.label ? `${t.newItem}: ${group.label}` : t.newItem}
+          placeholder={t.newItemHint}
           numbers={numbers}
           multiline
           onChange={addItem}
