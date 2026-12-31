@@ -61,6 +61,41 @@ export function scrollToToday(box: HTMLElement | null, block: ScrollLogicalPosit
   }
 }
 
+/**
+ * Keeps today in sight when the table gets narrower, as when History opens beside it, but only
+ * if it was in sight: a day scrolled to on purpose stays where it is.
+ */
+export function useTodayInSight(scroller: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    let seen = inSight(box);
+    const scrolled = () => (seen = inSight(box));
+    const resized = new ResizeObserver(() => {
+      if (!seen || inSight(box)) return;
+      // Sideways only: the rows stay where they were.
+      const top = box.scrollTop;
+      scrollToToday(box, "nearest");
+      box.scrollTop = top;
+    });
+    box.addEventListener("scroll", scrolled, { passive: true });
+    resized.observe(box);
+    return () => {
+      box.removeEventListener("scroll", scrolled);
+      resized.disconnect();
+    };
+  }, []);
+}
+
+/** Today's cell whole between the frozen first column and the table's right edge. */
+function inSight(box: HTMLElement) {
+  const today = box.querySelector(".today")?.getBoundingClientRect();
+  const corner = box.querySelector("thead th")?.getBoundingClientRect();
+  if (!today || !corner) return false;
+  const right = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+  return today.left >= corner.right - 1 && today.right <= right + 1;
+}
+
 export function useWidth(ref: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(() => window.innerWidth);
   useLayoutEffect(() => {

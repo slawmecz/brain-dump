@@ -390,3 +390,38 @@ test("a row just added keeps the cursor when its name is deleted letter by lette
   await openTab(page, "Ogród");
   await expect(box("Podlewanie")).toHaveValue("Podlewanie");
 });
+
+test("today stays in sight when History opens beside a whole year, unless another day was chosen", async ({
+  page,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(isMobile, "On a phone History covers the whole screen.");
+  // A low window, so that the rows scroll as well.
+  await page.setViewportSize({ width: 1366, height: 420 });
+  await ownAccount(page, baseURL!);
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+  await openApp(page, { id: "sport", title: "Sport" });
+  const today = page.locator("table th.today");
+  await expect(today).toBeInViewport({ ratio: 1 });
+  // Down at the last rows: only the columns move, never the rows.
+  const scroller = page.locator("div.scroll");
+  const top = await scroller.evaluate((box) => {
+    box.scrollTop = box.scrollHeight;
+    return box.scrollTop;
+  });
+  expect(top).toBeGreaterThan(0);
+
+  await button(page, "Historia").click();
+  await expect(historyPanel(page)).toBeVisible();
+  await expect(today).toBeInViewport({ ratio: 1 });
+  expect(await scroller.evaluate((box) => box.scrollTop)).toBe(top);
+
+  // A day scrolled to on purpose stays in sight when History closes and opens again.
+  await button(page, "Historia").click();
+  await expect(historyPanel(page)).toHaveCount(0);
+  await scroller.evaluate((box) => (box.scrollLeft = 0));
+  await button(page, "Historia").click();
+  await expect(historyPanel(page)).toBeVisible();
+  expect(await scroller.evaluate((box) => box.scrollLeft)).toBe(0);
+});
