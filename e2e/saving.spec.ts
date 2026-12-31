@@ -212,6 +212,38 @@ test("goes on typing in the same day when the months shown change", async ({
   await expect(day("7.1.2027")).toHaveValue("");
 });
 
+test("Tab goes on to the next day of the same month, and after its last day to the next month", async ({
+  page,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(isMobile, "A phone shows one month at a time.");
+  await ownAccount(page, baseURL!);
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+  await openApp(page);
+  await openTab(page, "Praca");
+  const box = (name: string) => page.getByRole("textbox", { name, exact: true });
+  await expect(page.locator("table.days thead th.month")).toContainText([
+    "Listopad 2026",
+    "Grudzień 2026",
+  ]);
+
+  await box("Godz. 6.11.2026").fill("8");
+  await page.keyboard.press("Tab");
+  await expect(box("Start 7.11.2026")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(box("Godz. 6.11.2026")).toBeFocused();
+
+  await box("Godz. 30.11.2026").fill("6");
+  await page.keyboard.press("Tab");
+  await expect(box("Start 1.12.2026")).toBeFocused();
+  await page.keyboard.type("8:00");
+  await page.keyboard.press("Tab");
+  await expect(box("Godz. 1.12.2026")).toBeFocused();
+  await expect(box("Start 1.12.2026")).toHaveValue("8:00");
+  await expect(box("Godz. 30.11.2026")).toHaveValue("6");
+});
+
 test("the sync of every minute waits until typing pauses", async ({ page, baseURL }) => {
   await ownAccount(page, baseURL!);
   await page.clock.install({ time: new Date(2027, 0, 5, 9) });

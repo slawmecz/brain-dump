@@ -54,6 +54,26 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
   const showsToday = months.some((m) => compareMonths(m, today) === 0);
   const fields = page.fields;
   const empty = () => fields.map((f) => <td key={f.id} class="none" />);
+  // A row holds the same day of every month shown. Tab goes through a month day by day, as down
+  // a page, and only after its last day on to the next month.
+  const tab = (event: KeyboardEvent) => {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const span = fields.length + 1;
+    const rows = [...(event.currentTarget as HTMLTableElement).tBodies[0].rows];
+    const boxes = tables.flatMap((_, m) =>
+      rows.flatMap((row) =>
+        [...row.cells]
+          .slice(1 + m * span, 1 + (m + 1) * span)
+          .flatMap((cell) => [...cell.querySelectorAll<HTMLElement>("input, textarea")]),
+      ),
+    );
+    const at = boxes.indexOf(event.target as HTMLElement);
+    const next = at < 0 ? undefined : boxes[at + (event.shiftKey ? -1 : 1)];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+    if (next instanceof HTMLInputElement) next.select();
+  };
   // A row's cells of each month go together under the month: when the months shown change, as
   // in a wider window or at midnight at a month's end, the cell being typed in stays on its day.
   const byMonth = (cells: (tb: (typeof tables)[number]) => ComponentChildren) =>
@@ -67,7 +87,7 @@ export function DaysView({ page, store, lang, numbers, today, t }: ViewProps<Pag
         {!showsToday && <Button onClick={() => setStart(null)}>{t.today}</Button>}
       </Toolbar>
       <div class="scroll" ref={scroller}>
-        <table class="grid days">
+        <table class="grid days" onKeyDown={tab}>
           <colgroup>
             <col class="daynum" style={{ width: colWidth(3, true) }} />
             {byMonth(() => [
