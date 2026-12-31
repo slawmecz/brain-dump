@@ -162,7 +162,7 @@ test("a Sport project sums up the weeks and months, the parts trained and the ne
   await expect(page.getByText("Podsumowanie")).toHaveCount(0);
 });
 
-test("a day of rest is one click: a short line of its own colour, taken back by another click", async ({
+test("a day of rest is one click: a short line of its own colour, ended by another click or by training", async ({
   page,
   baseURL,
 }) => {
@@ -172,14 +172,16 @@ test("a day of rest is one click: a short line of its own colour, taken back by 
   const rest = (day: number) => page.getByRole("button", { name: `Odpoczynek ${day}.12.2026` });
   const line = (day: number) => section(page, "Dziennik").locator(".day", { has: rest(day) });
 
-  // A weight is no training, so that day can still be one of rest; a day of training can't.
+  // A weight is no training, so that day can still be one of rest; a day of training can't:
+  // Rest goes as soon as training is added.
   await fillSport(page, "Waga 28.12.2026", "80,8");
+  await expect(rest(28)).toBeVisible();
   const legs = await sportBox(page, "Trening 27.12.2026");
+  await expect(rest(27)).toHaveCount(0);
   await legs.fill("nogi");
-  // Nothing moves while the cursor is in the line.
-  await expect(rest(27)).toBeVisible();
   await legs.blur();
   await expect(rest(27)).toHaveCount(0);
+  await expect(legs).toHaveValue("nogi");
 
   const sent = sentToServer(page, "Odpoczynek");
   await rest(28).click();
@@ -223,9 +225,30 @@ test("a day of rest is one click: a short line of its own colour, taken back by 
   await page.reload();
   await expect(rest(26)).toHaveAttribute("aria-pressed", "true");
   await expect(rest(28)).toHaveAttribute("aria-pressed", "false");
+
+  // A day is rest or training: training added to a day of rest ends the rest, the weight stays.
+  await rest(28).click();
+  await expect(rest(28)).toHaveAttribute("aria-pressed", "true");
+  const run = await sportBox(page, "Bieg 28.12.2026");
+  await expect(rest(28)).toHaveCount(0);
+  await run.fill("5");
+  await run.blur();
+  await expect(rest(28)).toHaveCount(0);
+  await expect(box(page, "Waga 28.12.2026")).toHaveValue("80,6");
+  const gym = await sportBox(page, "Trening 26.12.2026");
+  await expect(gym).toHaveValue("");
+  await expect(rest(26)).toHaveCount(0);
+  await gym.fill("klatka");
+  await gym.blur();
+
+  await page.reload();
+  await expect(box(page, "Bieg 28.12.2026")).toHaveValue("5");
+  await expect(box(page, "Trening 26.12.2026")).toHaveValue("klatka");
+  await expect(rest(26)).toHaveCount(0);
+  await expect(rest(28)).toHaveCount(0);
 });
 
-test("a day of Sport shows only what it holds, each column in its colour, the rest a click away", async ({
+test("a day of Sport shows only what it holds, each column at its place, the rest a click away", async ({
   page,
   baseURL,
   isMobile,
@@ -234,8 +257,8 @@ test("a day of Sport shows only what it holds, each column in its colour, the re
   await projectsNotebook(page, baseURL!, "Sport");
   await openProject(page, "Sport");
   const journal = section(page, "Dziennik");
-  const today = journal.locator(".day").nth(0);
-  const yesterday = journal.locator(".day").nth(1);
+  const today = journal.locator(".day.sport").nth(0);
+  const yesterday = journal.locator(".day.sport").nth(1);
   const leave = () => page.getByRole("heading", { level: 1 }).click();
 
   // Nothing written: no box at all. Today's line has a button for each column, the others "+".
@@ -248,14 +271,15 @@ test("a day of Sport shows only what it holds, each column in its colour, the re
   ]);
   await expect(yesterday.getByRole("button")).toHaveText(["Odpoczynek", "+"]);
 
-  // A column added and written stays, in its own colour; a run is training, so Rest goes.
+  // A column added and written stays; a run is training, so Rest goes. Numbers are in plain
+  // white, what was trained in a colour of its own.
   await page.getByRole("button", { name: "Dodaj: Bieg 29.12.2026" }).click();
   const run = box(page, "Bieg 29.12.2026");
   await expect(run).toBeFocused();
   await run.fill("8 slow");
   await leave();
   await expect(today.getByRole("textbox")).toHaveCount(1);
-  await expect(run).toHaveCSS("color", "rgb(121, 192, 255)");
+  await expect(run).toHaveCSS("color", "rgb(238, 241, 239)");
   await expect(today.getByRole("button")).toHaveText(["+ Trening", "+ Waga"]);
 
   // "+" puts out the buttons of a day, at the first tap even when the line above gets shorter
@@ -281,6 +305,7 @@ test("a day of Sport shows only what it holds, each column in its colour, the re
   // One more column on a day that has one: the box comes after it, as the columns go.
   await fillSport(page, "Trening 28.12.2026", "plecy, biceps");
   await fillSport(page, "Waga 28.12.2026", "81,6");
+  await fillSport(page, "Waga 29.12.2026", "81,2");
   await leave();
   await expect(training).toHaveCSS("color", "rgb(255, 166, 87)");
   const boxes = yesterday.getByRole("textbox");
@@ -289,9 +314,27 @@ test("a day of Sport shows only what it holds, each column in its colour, the re
   await expect(boxes.nth(1)).toHaveAccessibleName("Waga 28.12.2026");
   await expect(boxes.nth(1)).toHaveValue("81,6");
 
+  // Each column has its place and width down the days, the weight at the right. On a phone the
+  // dates stand alone on the left and what was trained goes under the numbers, at the first one.
+  const place = async (name: string) => (await box(page, name).locator("..").boundingBox())!;
+  const [weight28, weight29] = [await place("Waga 28.12.2026"), await place("Waga 29.12.2026")];
+  const [run29, trained] = [await place("Bieg 29.12.2026"), await place("Trening 28.12.2026")];
+  expect(weight28.x).toBeCloseTo(weight29.x, 0);
+  expect(weight28.width).toBeCloseTo(weight29.width, 0);
+  expect(run29.x + run29.width).toBeLessThan(weight29.x);
+  const date = (await yesterday.locator(".date").boundingBox())!;
+  expect(date.x + date.width).toBeLessThan(trained.x);
+  if (isMobile) {
+    expect(trained.x).toBeCloseTo(run29.x, 0);
+    expect(trained.y).toBeGreaterThan(weight28.y + weight28.height);
+  } else {
+    expect(trained.x + trained.width).toBeLessThan(run29.x);
+    expect(trained.width).toBeGreaterThan(run29.width);
+  }
+
   // After a reload as written: the boxes that hold something, nothing empty.
   await page.reload();
-  await expect(journal.getByRole("textbox")).toHaveCount(3);
+  await expect(journal.getByRole("textbox")).toHaveCount(4);
   await expect(run).toHaveValue("8 slow");
   await expect(training).toHaveValue("plecy, biceps");
 });

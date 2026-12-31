@@ -1,4 +1,4 @@
-import { Fragment, type ComponentChild } from "preact";
+import { Fragment, type ComponentChild, type CSSProperties } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
@@ -18,14 +18,7 @@ import {
   weekOf,
 } from "../core/project";
 import { newRowId } from "../core/sheet";
-import {
-  dayOff,
-  newestRecords,
-  periodOf,
-  recordsOf,
-  TRAINING,
-  trainingWritten,
-} from "../core/training";
+import { dayOff, newestRecords, periodOf, recordsOf, TRAINING, trains } from "../core/training";
 import { formatNumber, uncounted } from "../core/values";
 
 type Project = PageOf<"project">;
@@ -223,9 +216,13 @@ function Journal(props: SectionProps) {
   const { later, recent, older } = journalDays(store.sheet, page.id, ids, today, page.starts);
   const days = [...later, ...recent, ...(all ? older : older.slice(0, OLDER_DAYS_ON_PAGE))];
   const made = madeOn(props);
+  // In Sport the training is the widest, and a day ends with "+".
   const columns = [
     "4.2rem",
-    ...fields.map((f) => (f.type === "number" ? "8rem" : "minmax(0, 1fr)")),
+    ...fields.map((f) =>
+      f.type === "number" ? "8rem" : f.id === TRAINING ? "minmax(0, 2fr)" : "minmax(0, 1fr)",
+    ),
+    ...(sport ? ["2.4rem"] : []),
   ];
   const unread = days.some((day) =>
     fields.some(
@@ -245,24 +242,14 @@ function Journal(props: SectionProps) {
       {page.starts && !days.length && (
         <p class="hint">{t.startsOn(dayText(page.starts, lang, today.year))}</p>
       )}
-      {fields.length > 1 &&
-        days.length > 0 &&
-        (sport ? (
-          <p class="legend" aria-hidden="true">
-            {fields.map((f, i) => (
-              <span key={f.id} class={`kind-${i}`}>
-                {f.label}
-              </span>
-            ))}
-          </p>
-        ) : (
-          <div class="day labels" aria-hidden="true">
-            <span />
-            {fields.map((f) => (
-              <span key={f.id}>{f.label}</span>
-            ))}
-          </div>
-        ))}
+      {fields.length > 1 && days.length > 0 && (
+        <div class="day labels" aria-hidden="true">
+          <span />
+          {fields.map((f) => (
+            <span key={f.id}>{f.label}</span>
+          ))}
+        </div>
+      )}
       {days.map((day, i) => {
         // On the whole page the heading above holds the first month.
         const heading = day.slice(0, 7) !== month && (all || i > 0);
@@ -357,9 +344,10 @@ interface Look {
 
 /**
  * A day of the Sport template's journal, as short as the day was: the date and only the boxes
- * that hold something, each column in a colour of its own. Buttons add the others: one for each
- * on today's line, behind "+" on the other days. A day with no training written has a Rest
- * button, and a day of rest is a short line of its own colour.
+ * that hold something, each column at its place down the days and what was trained in a colour
+ * of its own. Buttons add the others: one for each on today's line, behind "+" on the other days.
+ * A day with no training has a Rest button, and a day of rest is a short line of its own colour
+ * with nothing but the weight: training added to it ends the rest.
  */
 function SportDay({ page, section, store, lang, numbers, day, first, made, t }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
@@ -376,10 +364,11 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
   const next = useRef("");
   const lookNow = (): Look => {
     const rest = dayOff(value(TRAINING));
+    const shown = fields.filter((f) => value(f.id) !== "" || added.includes(f.id)).map((f) => f.id);
     return {
       rest,
-      offer: !rest && !trainingWritten(fields, value),
-      shown: fields.filter((f) => value(f.id) !== "" || added.includes(f.id)).map((f) => f.id),
+      offer: !rest && !fields.some((f) => trains(f) && shown.includes(f.id)),
+      shown,
     };
   };
   // While the cursor is in the line, the line keeps the look it had when the cursor came, so no
@@ -387,7 +376,7 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
   // shortens the line once the cursor leaves it. Null while the cursor is elsewhere.
   const [held, setHeld] = useState<Look | null>(null);
   const { rest, offer, shown } = held ?? lookNow();
-  const missing = fields.filter((f) => !shown.includes(f.id) && !(rest && f.id === TRAINING));
+  const missing = fields.filter((f) => !shown.includes(f.id) || (rest && f.id === TRAINING));
 
   useEffect(() => {
     if (!next.current) return;
@@ -411,13 +400,37 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
     setAdded([]);
     setChoosing(false);
   };
-  const add = (field: string) => {
-    next.current = field;
-    setAdded((ids) => [...ids, field]);
-    setHeld((look) => look && { ...look, shown: [...look.shown, field] });
+  const add = (field: JournalField) => {
+    next.current = field.id;
+    if (rest && trains(field)) {
+      store.set(page.id, day, TRAINING, "");
+      setHeld(null);
+    } else {
+      setHeld(
+        (look) =>
+          look && {
+            ...look,
+            offer: look.offer && !trains(field),
+            shown: [...look.shown, field.id],
+          },
+      );
+    }
+    setAdded((ids) => [...ids, field.id]);
     setChoosing(false);
   };
   const restLabel = `${t.rest} ${dateText}`;
+  // Where things go: "--at" is the column on a wide screen. On a phone the numbers share the
+  // date's line, the first by the date and the last at the right ("--phone-at"), and what was
+  // trained takes lines of its own under them.
+  const counted = fields.filter((f) => f.type === "number");
+  const phoneAt = (field: JournalField) => {
+    const i = counted.indexOf(field);
+    return i < 0 ? undefined : i === 0 ? "2" : i === counted.length - 1 ? "4" : "3";
+  };
+  const restPlace = {
+    "--at": String(fields.findIndex((f) => f.id === TRAINING) + 2),
+    "--phone-at": counted[0] && shown.includes(counted[0].id) ? "3" : "2 / 4",
+  };
   return (
     <div
       ref={line}
@@ -439,6 +452,7 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
         <button
           type="button"
           class="rest-day"
+          style={restPlace}
           aria-pressed="true"
           aria-label={restLabel}
           onClick={() => mark("")}
@@ -459,7 +473,8 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
               numbers={numbers}
               label={(f) => `${f.label} ${dateText}`}
               hints
-              kind={i}
+              kind={field.type === "number" ? undefined : i}
+              place={{ "--at": String(i + 2), "--phone-at": phoneAt(field) }}
             />
           ),
       )}
@@ -467,6 +482,7 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
         <button
           type="button"
           class="rest-day"
+          style={restPlace}
           aria-pressed="false"
           aria-label={restLabel}
           onClick={() => mark(t.rest)}
@@ -476,17 +492,19 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
       )}
       {missing.length > 0 &&
         (first || choosing ? (
-          missing.map((field) => (
-            <button
-              key={field.id}
-              type="button"
-              class={`add-field kind-${fields.indexOf(field)}`}
-              aria-label={t.addField(field.label, dateText)}
-              onClick={() => add(field.id)}
-            >
-              + {field.label}
-            </button>
-          ))
+          <span class="add-fields">
+            {missing.map((field) => (
+              <button
+                key={field.id}
+                type="button"
+                class={`add-field${field.type === "number" ? "" : ` kind-${fields.indexOf(field)}`}`}
+                aria-label={t.addField(field.label, dateText)}
+                onClick={() => add(field)}
+              >
+                + {field.label}
+              </button>
+            ))}
+          </span>
         ) : (
           <button
             type="button"
@@ -535,6 +553,8 @@ interface BoxProps extends Omit<BoxesProps, "fields"> {
   field: JournalField;
   /** The colour of its column, in the Sport template's journal. */
   kind?: number;
+  /** Its place in a day of Sport (see SportDay). */
+  place?: CSSProperties;
 }
 
 /** A journal's boxes for one day, as on the project's page and on the desk. */
@@ -552,10 +572,11 @@ export function Boxes({ fields, ...props }: BoxesProps) {
  * The box of one column for one day. Hours that come from Clockify are shown, not typed: the
  * next reading would write over them.
  */
-function Box({ page, field, day, store, numbers, label, hints, kind }: BoxProps) {
+function Box({ page, field, day, store, numbers, label, hints, kind, place }: BoxProps) {
   return (
     <span
       class={`box ${field.type}${kind === undefined ? "" : ` kind-${kind}`}`}
+      style={place}
       data-field={field.id}
     >
       {page.clockify && field.id === HOURS && field.type === "number" ? (

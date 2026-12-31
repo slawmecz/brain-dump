@@ -35,9 +35,12 @@ export function dayOff(text: string): boolean {
   return all.length > 0 && all.every(isRest);
 }
 
+/** Whether a column is one of training: any but an average, such as the weight. */
+export const trains = (field: JournalField) => field.total !== "avg";
+
 /** Whether a day has training written: any of its boxes but an average, such as the weight. */
 export function trainingWritten(fields: JournalField[], value: (field: string) => string) {
-  return fields.some((f) => f.total !== "avg" && value(f.id) !== "");
+  return fields.some((f) => trains(f) && value(f.id) !== "");
 }
 
 export interface Period {
