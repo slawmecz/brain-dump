@@ -51,6 +51,9 @@ export default defineConfig({
   fullyParallel: true,
   workers: 8,
   forbidOnly: !!process.env.CI,
+  // A busy GitHub machine once kept the app loading for 20 seconds. There a failed test runs once
+  // more and, passing, is reported as flaky by name, instead of stopping the tests after it.
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: `http://localhost:${port}`,
     ...engine,

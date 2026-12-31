@@ -3,6 +3,7 @@ import { dayKey } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
 import {
   fillSport,
+  onPhone,
   openNewProject,
   projectsNotebook,
   saveCopy,
@@ -291,7 +292,6 @@ test("a day of rest is one click: a short line of its own colour, ended by anoth
 test("a day of Sport shows only what it holds, each column at its place, the rest a click away", async ({
   page,
   baseURL,
-  isMobile,
 }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
   await projectsNotebook(page, baseURL!, "Sport");
@@ -327,7 +327,7 @@ test("a day of Sport shows only what it holds, each column at its place, the res
   await page.getByRole("button", { name: "Dodaj: Trening 29.12.2026" }).click();
   await expect(box(page, "Trening 29.12.2026")).toBeFocused();
   const more = page.getByRole("button", { name: "Dodaj do dnia 28.12.2026" });
-  await (isMobile ? more.tap() : more.click());
+  await (onPhone(page) ? more.tap() : more.click());
   await expect(today.getByRole("textbox")).toHaveCount(1);
   await expect(yesterday.getByRole("button")).toHaveText([
     "Odpoczynek",
@@ -364,7 +364,7 @@ test("a day of Sport shows only what it holds, each column at its place, the res
   expect(run29.x + run29.width).toBeLessThan(weight29.x);
   const date = (await yesterday.locator(".date").boundingBox())!;
   expect(date.x + date.width).toBeLessThan(trained.x);
-  if (isMobile) {
+  if (onPhone(page)) {
     expect(trained.x).toBeCloseTo(run29.x, 0);
     expect(trained.y).toBeGreaterThan(weight28.y + weight28.height);
   } else {

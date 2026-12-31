@@ -7,6 +7,12 @@ import { unpack } from "../src/export/test-helpers";
 export const tabLink = (page: Page, title: string) =>
   page.getByRole("navigation").getByRole("link", { name: title, exact: true });
 
+/**
+ * A phone's window (the 390 and 360 pixel wide ones), judged by its width as the app judges it:
+ * Firefox has no phone mode in Playwright (isMobile).
+ */
+export const onPhone = (page: Page) => page.viewportSize()!.width <= 600;
+
 export const assistantButton = (page: Page) =>
   page.getByRole("button", { name: "Asystent", exact: true });
 
