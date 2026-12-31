@@ -205,6 +205,7 @@ export function Assistant({
         wait();
       };
       r.onresult = (event) => {
+        begun = true;
         if (on) wait();
         const said = Array.from(event.results, (result) => result[0].transcript)
           .join("")
@@ -219,7 +220,8 @@ export function Assistant({
         setProblem(blocked ? t.micBlocked : t.micFailed);
       };
       r.onend = () => {
-        if (on) return start();
+        // Only once the microphone was on: without it, listening again would never end.
+        if (on && begun) return start();
         clearTimeout(quiet);
         setListening(false);
       };

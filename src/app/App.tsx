@@ -422,17 +422,16 @@ function useOthersWaiting(store: Store) {
 }
 
 /**
- * A new version of the app, fetched and waiting for every window of the app to close. A tab may
- * stay open for months, so it is looked for every hour and whenever the app is shown again.
- * `refresh` starts it at once (see public/sw.js), and every window of the app opens again in it.
+ * Text typed outside the notes, such as a new name: only on the screen until it is used. Notes
+ * are saved as they are typed; a box that looks like one but keeps its text until it is used is
+ * marked "draft".
  */
-/** Text typed outside the notes, such as a new name: only on the screen until it is used. */
 function typedOutside() {
   return [
     ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"),
   ].some(
     (box) =>
-      !box.classList.contains("cell") &&
+      (!box.classList.contains("cell") || box.classList.contains("draft")) &&
       (box instanceof HTMLTextAreaElement || ["text", "search", "password"].includes(box.type)) &&
       box.value.trim() !== "",
   );

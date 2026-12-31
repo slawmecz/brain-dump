@@ -132,6 +132,20 @@ test("listening waits while Chrome asks to use the microphone", async ({ page, b
   await expect(box).toHaveValue("Dodaj kolumnę Ciśnienie");
 });
 
+test("listening ends when the microphone never came on, instead of starting again", async ({
+  page,
+  baseURL,
+}) => {
+  const { mic } = await openAssistant(page, baseURL!);
+  const heard = speech(page);
+  await heard.ask();
+  await mic.click();
+  // A browser that ends listening without ever turning the microphone on.
+  await heard.pause();
+  await expect(mic).toHaveText("Mów");
+  expect(await heard.rounds()).toBe(1);
+});
+
 test("words heard after sending don't come back into the box", async ({ page, baseURL }) => {
   const { box, mic } = await openAssistant(page, baseURL!);
   const heard = speech(page);

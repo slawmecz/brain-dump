@@ -339,6 +339,43 @@ test("a day of Sport shows only what it holds, each column at its place, the res
   await expect(training).toHaveValue("plecy, biceps");
 });
 
+test("a column added from the buttons of a day stays when the pressed button takes no cursor, as in Safari", async ({
+  page,
+  baseURL,
+}) => {
+  // In Safari a click puts no cursor on a button, and takes it from where it was.
+  await page.addInitScript(() =>
+    addEventListener(
+      "mousedown",
+      (e) => {
+        if (!(e.target as Element).closest("button")) return;
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur();
+      },
+      true,
+    ),
+  );
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  const yesterday = section(page, "Dziennik").locator(".day.sport").nth(1);
+
+  await page.getByRole("button", { name: "Dodaj do dnia 28.12.2026" }).click();
+  await expect(yesterday.getByRole("button")).toHaveText([
+    "Odpoczynek",
+    "+ Trening",
+    "+ Bieg",
+    "+ Waga",
+  ]);
+  await page.getByRole("button", { name: "Dodaj: Waga 28.12.2026" }).click();
+  const weight = box(page, "Waga 28.12.2026");
+  await expect(weight).toBeFocused();
+  await weight.pressSequentially("80,4");
+  await page.getByRole("heading", { level: 1 }).click();
+  await page.reload();
+  await expect(weight).toHaveValue("80,4");
+});
+
 test("a new entry keeps the cursor, then goes to the top with its links and under today", async ({
   page,
   baseURL,

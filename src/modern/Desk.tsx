@@ -331,7 +331,7 @@ export function NewProject({ store, lang, t, saveLayout, folded = false }: NewPr
         <>
           <input
             ref={nameBox}
-            class="cell"
+            class="cell draft"
             value={name}
             maxLength={40}
             aria-label={t.projectName}
