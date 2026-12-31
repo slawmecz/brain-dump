@@ -13,6 +13,29 @@ function totalChars(s: Summary): number {
   return (s.vs ? 12 : 5) + extra(s.unit) + extra(s.label);
 }
 
+let dateScale = 0;
+
+/**
+ * How many times wider than Segoe UI, the font the widths are set for, this browser draws a
+ * date. A Mac's font is wider, and there "2026-12-02" was cut to "2026-12-…".
+ */
+function dateFontScale(): number {
+  if (!dateScale && typeof document !== "undefined" && document.body) {
+    const probe = document.createElement("span");
+    // With the digits of the tables, all as wide as a nought.
+    probe.style.cssText =
+      "position: absolute; visibility: hidden; white-space: nowrap; font-variant-numeric: tabular-nums";
+    probe.textContent = "0000-00-00";
+    document.body.append(probe);
+    const em = probe.getBoundingClientRect().width / parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    // Segoe UI draws it 5.11 em wide. Up to 5% more is left as it is, so that Windows keeps its
+    // widths whatever its rounding.
+    dateScale = em > 5.11 * 1.05 ? em / 5.11 : 1;
+  }
+  return dateScale || 1;
+}
+
 /** Rough width of a column in em: enough for its values, its header and its totals. */
 export function fieldEm(
   field: Pick<Field, "type" | "width" | "formula" | "label" | "top" | "bottom">,
@@ -21,9 +44,11 @@ export function fieldEm(
   const type = field.type ?? (field.formula ? "number" : "text");
   const typical = { text: 10, number: 4, time: 5, mark: 1, date: 10 }[type];
   const totals = [...(field.top ?? []), ...(field.bottom ?? [])].map(totalChars);
+  // A date always has all its ten characters, so its column grows with a wider font.
+  const perChar = type === "date" ? 0.56 * dateFontScale() : 0.56;
   // Typed values sit in a field with little padding; headers and totals in a padded cell.
   return Math.max(
-    (field.width ?? typical) * 0.56 + 0.45,
+    (field.width ?? typical) * perChar + 0.45,
     Math.max(field.label.length, ...totals) * 0.56 + 0.6,
   );
 }
