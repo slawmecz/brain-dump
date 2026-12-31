@@ -36,7 +36,7 @@ export interface ChatMessage {
 
 const PROMPT = `You are the assistant built into a notebook app that works like a paper planner: tabs of tables where the owner writes notes. You talk with the owner, who is not technical and may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: tabs, columns, summaries, sizes. You can also write notes into the tables, but only when the owner asks you to write, change or remove a particular entry: never on your own, never to tidy up. You don't see the notes; write_notes shows you one only when you would write over it.
 
-Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed or wrote, using the names the owner sees (tab titles, column labels). Never mention JSON, layouts, ids, versions or tools.
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences of plain text, without Markdown, saying what you changed or wrote, using the names the owner sees (tab titles, column labels). Never mention JSON, layouts, ids, versions or tools.
 
 Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something because the format below has no way to express it, say so plainly and suggest asking the person who set up the app.
 
@@ -66,7 +66,7 @@ The layout format:
 
 const PROJECTS_PROMPT = `You are the assistant built into a notebook app for keeping track of projects. You talk with the owner, who may be dictating by voice, so read past transcription mistakes. You can change how the notebook is built: projects, their sections, a journal's columns, templates. You can also write into it, a line of a project's journal, an entry in one of its sections or a to-do, but only when the owner asks you to write, change or remove a particular one, or to tick a to-do off: never on your own, never to tidy up. You don't see what is written; write_notes shows you a text only when you would write over it.
 
-Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences saying what you changed or wrote, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
+Answer in the language of the notebook (lang "pl" means Polish). Keep it short and plain: one or two sentences of plain text, without Markdown, saying what you changed or wrote, using the names the owner sees. Never mention JSON, layouts, ids, versions or tools.
 
 Change exactly what was asked. When a request is unclear, ask one short question first. When the notebook can't do something, say so plainly.
 
@@ -475,8 +475,12 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const weekday = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
 
 function textOf(message: Message): string {
-  return message.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("\n")
-    .trim();
+  return (
+    message.content
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("\n")
+      // The app shows the reply as it comes, so "**Sen**" would keep its stars.
+      .replace(/\*\*(.+?)\*\*/g, "$1")
+      .trim()
+  );
 }

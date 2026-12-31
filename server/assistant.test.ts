@@ -203,6 +203,15 @@ describe("assistant", () => {
     expect(second.system).toEqual(first.system);
   });
 
+  it("shows its reply without Markdown's stars", async () => {
+    const { ask } = await setup([
+      text("Dodałem tabelę **Ciśnienie** z kolumnami **Rano** i **Wieczór**."),
+    ]);
+    expect(await (await ask("Dodaj tabelę na ciśnienie")).json()).toMatchObject({
+      reply: "Dodałem tabelę Ciśnienie z kolumnami Rano i Wieczór.",
+    });
+  });
+
   it("hands mistakes back to the model and saves only the fixed change", async () => {
     const { ask, claude, current } = await setup([
       change(op("replace", "/fontSize", 8)),
