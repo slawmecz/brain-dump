@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { starterLayout, type Layout, type PageOf } from "../src/core/layout";
-import { builtInTemplates, projectFrom, projectsLayout } from "../src/core/starters";
+import { builtInTemplates, paperLayout, projectFrom, projectsLayout } from "../src/core/starters";
 import type { Bindings } from "./app";
 import type { Claude } from "./assistant";
 import { hiddenNotes } from "./layouts";
@@ -201,6 +201,111 @@ describe("assistant", () => {
       { type: "tool_result", content: "Saved.", is_error: false },
     ]);
     expect(second.system).toEqual(first.system);
+  });
+
+  it("adds a table of every kind to a full paper calendar, and a column to one already there", async () => {
+    // Each kind with the options the prompt names, so the prompt and the check agree.
+    const tables = [
+      {
+        id: "pressure",
+        kind: "days",
+        title: "Ciśnienie",
+        note: "Rano i wieczorem",
+        fields: [
+          { id: "morning", label: "Rano", type: "number", bottom: [{ fn: "avg", round: 1 }] },
+          { id: "evening", label: "Wieczór", type: "number", width: 8, top: [{ fn: "max" }] },
+          { id: "walk", label: "Spacer", type: "mark", bottom: [{ fn: "count" }] },
+          { id: "steps", label: "Kroki", type: "number", bottom: [{ fn: "avg", per: "days" }] },
+        ],
+      },
+      {
+        id: "meters",
+        kind: "months",
+        title: "Liczniki",
+        fields: [
+          { id: "power", label: "Prąd (kWh)", type: "number" },
+          { id: "water", label: "Woda (m³)", type: "number" },
+          { id: "both", label: "Razem", formula: "power + water" },
+        ],
+      },
+      {
+        id: "garden",
+        kind: "items",
+        title: "Ogród",
+        groups: [
+          { id: "veg", label: "Warzywa" },
+          { id: "flowers", label: "Kwiaty" },
+        ],
+        stats: [
+          { label: "Dni w ogrodzie", fn: "days", at: "top" },
+          { label: "Wpisy", fn: "entries", parts: [["veg"], ["flowers"]] },
+        ],
+      },
+      {
+        id: "plot",
+        kind: "ledger",
+        title: "Działka",
+        groups: [{ id: "fixed", label: "Stałe" }],
+        fields: [
+          { id: "in", label: "Wpływy", type: "number" },
+          { id: "out", label: "Wydatki", type: "number" },
+        ],
+        totals: [
+          { id: "left", label: "Saldo", formula: "in - out" },
+          { id: "sofar", label: "Narastająco", formula: "in - out", running: true },
+        ],
+        chart: "left",
+      },
+      {
+        id: "pills",
+        kind: "list",
+        title: "Leki",
+        monthly: true,
+        fields: [
+          { id: "no", label: "Lp.", formula: "nr" },
+          { id: "pill", label: "Lek", width: 20 },
+          { id: "day", label: "Data", type: "date" },
+          { id: "cost", label: "Koszt", type: "number", bottom: [{ fn: "sum", unit: "zł" }] },
+        ],
+        monthFields: [{ id: "plan", label: "Plan", type: "number" }],
+      },
+      {
+        id: "doctors",
+        kind: "list",
+        title: "Lekarze",
+        groupBy: "who",
+        fields: [
+          { id: "who", label: "Kto", width: 12 },
+          { id: "address", label: "Adres", width: 30 },
+        ],
+      },
+    ];
+    const quality = { id: "quality", label: "Jakość snu (1–5)", type: "number" };
+    const first = paperLayout("pl");
+    const { ask, claude, current } = await setup(
+      [
+        change(
+          ...tables.map((table) => op("add", "/pages/-", table)),
+          op("add", "/pages/1/fields/-", quality),
+        ),
+        text("Dodałem sześć tabel i kolumnę Jakość snu w tabeli Sen."),
+      ],
+      {},
+      first,
+    );
+    const res = await ask("Dodaj tabele i kolumnę na jakość snu");
+    expect(await res.json()).toMatchObject({ changed: true, undo: { base: 2, version: 1 } });
+    expect(results(claude.requests[1])).toMatchObject([{ content: "Saved.", is_error: false }]);
+
+    const { version, data } = await current();
+    expect(version).toBe(2);
+    const sleep = first.pages[1] as PageOf<"days">;
+    expect(data.pages).toEqual([
+      first.pages[0],
+      { ...sleep, fields: [...sleep.fields, quality] },
+      ...first.pages.slice(2),
+      ...tables,
+    ]);
   });
 
   it("shows its reply without Markdown's stars", async () => {

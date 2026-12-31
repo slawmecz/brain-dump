@@ -237,7 +237,7 @@ export function mockApi(): Plugin {
           return send(res, 200, { version: saved.version, layout: saved.layout });
         }
         if (url.pathname === "/assistant" && req.method === "POST") {
-          // A stand-in that knows two requests, enough to try the panel without an API key.
+          // A stand-in that knows three requests, enough to try the panel without an API key.
           const { chat, today } = JSON.parse(await read(req)) as {
             chat: { text: string }[];
             today: string;
@@ -270,14 +270,39 @@ export function mockApi(): Plugin {
               notes: [{ page: "log", row: today, col: "hours", value: "7", was }],
             });
           }
-          if (!/większe|bigger/i.test(said)) {
+          const table = /dodaj tabel|add a table/i.test(said);
+          if (!table && !/większe|bigger/i.test(said)) {
             return send(res, 200, {
-              reply: "W wersji pokazowej umiem tylko powiększyć litery i wpisać godziny na dziś.",
+              reply:
+                "W wersji pokazowej umiem tylko powiększyć litery, dodać tabelę i wpisać godziny na dziś.",
               changed: false,
             });
           }
           if (!account.layout) return send(res, 404, { error: "not found" });
           const { version, layout } = account.layout;
+          if (table) {
+            // A new tab at the end, as the assistant adds one.
+            const base = account.saveLayout({
+              ...layout,
+              pages: [
+                ...layout.pages,
+                {
+                  id: "pressure",
+                  kind: "days",
+                  title: "Ciśnienie",
+                  fields: [
+                    { id: "morning", label: "Rano", type: "number" },
+                    { id: "evening", label: "Wieczór", type: "number" },
+                  ],
+                },
+              ],
+            });
+            return send(res, 200, {
+              reply: "Dodałem tabelę Ciśnienie.",
+              changed: true,
+              undo: { base, version },
+            });
+          }
           const fontSize = Math.min(40, layout.fontSize + 4);
           const base = account.saveLayout({ ...layout, fontSize });
           return send(res, 200, {
