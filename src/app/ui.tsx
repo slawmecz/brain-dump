@@ -224,9 +224,14 @@ export function CellInput(props: CellProps) {
           const edit = lists && listKey(e, box.value, box.selectionStart, box.selectionEnd);
           if (!edit) return;
           e.preventDefault();
-          // Typed through the browser, so that Ctrl+Z takes it back like any typing.
+          // Typed through the browser, so that Ctrl+Z takes it back like any typing. A mark that
+          // goes away is deleted: put in as nothing, Safari would take the line break before it.
           box.setSelectionRange(edit.from, edit.to);
-          if (!document.execCommand("insertText", false, edit.text)) {
+          const typed =
+            edit.text || edit.from === edit.to
+              ? document.execCommand("insertText", false, edit.text)
+              : document.execCommand("delete");
+          if (!typed) {
             box.setRangeText(edit.text);
             grow(box);
             input(box.value);

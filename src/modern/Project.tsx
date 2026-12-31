@@ -1,5 +1,5 @@
 import { Fragment, type ComponentChild, type CSSProperties } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
 import { CellInput, Linked } from "../app/ui";
@@ -18,7 +18,18 @@ import {
   weekOf,
 } from "../core/project";
 import { newRowId } from "../core/sheet";
-import { dayOff, newestRecords, periodOf, recordsOf, TRAINING, trains } from "../core/training";
+import {
+  dayOff,
+  fixWord,
+  newestRecords,
+  partText,
+  periodOf,
+  recordsOf,
+  TRAINING,
+  trains,
+  typosIn,
+  wordsUsed,
+} from "../core/training";
 import { formatNumber, uncounted } from "../core/values";
 
 type Project = PageOf<"project">;
@@ -159,7 +170,7 @@ function Training(props: SectionProps) {
           </p>
           {parts.length > 0 && (
             <p class="parts">
-              <Pieces items={parts.map(([part, count]) => `${part} ${count}`)} />
+              <Pieces items={parts.map((part) => partText(part, numbers))} />
             </p>
           )}
         </div>
@@ -224,6 +235,10 @@ function Journal(props: SectionProps) {
     ),
     ...(sport ? ["2.4rem"] : []),
   ];
+  // The words written in it, to tell a mistyped one by.
+  const used = sport
+    ? wordsUsed(store.sheet, page.id, fields, [...later, ...recent, ...older])
+    : undefined;
   const unread = days.some((day) =>
     fields.some(
       (f) =>
@@ -257,7 +272,13 @@ function Journal(props: SectionProps) {
         return (
           <Fragment key={day}>
             {heading && <h3 class="month">{monthLine(props, month)}</h3>}
-            <DayLine {...props} day={day} first={day === recent[0]} made={made.get(day)} />
+            <DayLine
+              {...props}
+              day={day}
+              first={day === recent[0]}
+              made={made.get(day)}
+              used={used}
+            />
           </Fragment>
         );
       })}
@@ -293,6 +314,8 @@ interface DayProps extends SectionProps {
   /** Today's line: an empty box without a unit says what it is for. */
   first: boolean;
   made: Made[] | undefined;
+  /** In Sport, on how many days each word was written (see wordsUsed). */
+  used?: Map<string, number>;
 }
 
 const typedIn = (node: EventTarget | null) =>
@@ -349,7 +372,7 @@ interface Look {
  * A day with no training has a Rest button, and a day of rest is a short line of its own colour
  * with nothing but the weight: training added to it ends the rest.
  */
-function SportDay({ page, section, store, lang, numbers, day, first, made, t }: DayProps) {
+function SportDay({ page, section, store, lang, numbers, day, first, made, used, t }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
   const dateText = `${date}.${month}.${year}`;
   const fields = section.fields ?? [];
@@ -377,8 +400,19 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
   const [held, setHeld] = useState<Look | null>(null);
   const { rest, offer, shown } = held ?? lookNow();
   const missing = fields.filter((f) => !shown.includes(f.id) || (rest && f.id === TRAINING));
+  // A word that looks mistyped, once the cursor has left the line: not while it is typed.
+  const typos =
+    held === null && used
+      ? fields.flatMap((field) =>
+          rest && field.id === TRAINING
+            ? []
+            : typosIn(value(field.id), used).map((typo) => ({ field, ...typo })),
+        )
+      : [];
 
-  useEffect(() => {
+  // As soon as the line is drawn: Safari takes the cursor away from a button that is clicked, and
+  // the line would close before a later effect gave it back.
+  useLayoutEffect(() => {
     if (!next.current) return;
     const target =
       next.current === "+"
@@ -518,6 +552,20 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, t }: 
             +
           </button>
         ))}
+      {typos.length > 0 && (
+        <p class="typos">
+          {typos.map(({ field, word, fix }) => (
+            <button
+              key={`${field.id} ${word}`}
+              type="button"
+              aria-label={`${t.didYouMean(fix)} ${field.label} ${dateText}`}
+              onClick={() => store.set(page.id, day, field.id, fixWord(value(field.id), word, fix))}
+            >
+              {t.didYouMean(fix)}
+            </button>
+          ))}
+        </p>
+      )}
       <MadeThatDay page={page} made={made} />
     </div>
   );

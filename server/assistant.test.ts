@@ -187,6 +187,7 @@ describe("assistant", () => {
         { name: "change_layout", strict: true },
         { name: "undo_layout", strict: true },
         { name: "write_notes", strict: true },
+        { name: "read_notes", strict: true },
       ],
       messages: [{ role: "user", content: "Zmień nazwę pierwszej zakładki na Praca" }],
     });
@@ -584,6 +585,7 @@ describe("assistant", () => {
       "undo_layout",
       "add_project",
       "write_notes",
+      "read_notes",
     ]);
     const system = first.system as Anthropic.Beta.BetaTextBlockParam[];
     expect(system[0].text).toMatch(
@@ -645,6 +647,7 @@ describe("assistant", () => {
       "change_layout",
       "undo_layout",
       "write_notes",
+      "read_notes",
     ]);
     expect(results(claude.requests[1])).toMatchObject([
       { content: "There is no tool called add_project.", is_error: true },
@@ -704,7 +707,7 @@ describe("assistant", () => {
 
     // The model is told the rule as in a notebook of tables: only what the owner asked for.
     const [first] = claude.requests;
-    expect(first.tools!.at(-1)).toMatchObject({
+    expect(first.tools!.at(-2)).toMatchObject({
       name: "write_notes",
       description: expect.stringContaining("only those the owner asked for"),
     });
@@ -1149,5 +1152,97 @@ describe("assistant", () => {
     const sent = claude.requests[0].messages;
     expect(sent).toHaveLength(19);
     expect(sent[0]).toEqual({ role: "user", content: "m6" });
+  });
+});
+
+describe("the assistant reading notes", () => {
+  const book: Layout = {
+    v: 1,
+    lang: "pl",
+    fontSize: 20,
+    pages: [
+      {
+        id: "log",
+        kind: "days",
+        title: "Praca",
+        fields: [
+          { id: "hours", label: "Godz.", type: "number" },
+          { id: "note", label: "Notatka" },
+        ],
+      },
+    ],
+  };
+  const read = (tab: string | null, from: string | null, to: string | null) =>
+    tool("read_notes", { tab, from, to });
+
+  it("answers from the notes a question needs, and changes nothing", async () => {
+    const { t, browser, user, ask, claude, current } = await setup(
+      [read("log", "2027-01-01", "2027-01-31"), text("W styczniu przepracowałeś 15 godzin.")],
+      {},
+      book,
+    );
+    await browser.json("/sync", {
+      app: 4,
+      user: user.id,
+      cursor: 0,
+      layoutVersion: 1,
+      cells: [
+        { page: "log", row: "2026-12-30", col: "hours", value: "9", at: t.clock.now },
+        { page: "log", row: "2027-01-04", col: "hours", value: "7", at: t.clock.now },
+        { page: "log", row: "2027-01-05", col: "hours", value: "8", at: t.clock.now },
+      ],
+      now: t.clock.now,
+    });
+    expect(await (await ask("Ile godzin pracowałem w styczniu?")).json()).toEqual({
+      reply: "W styczniu przepracowałeś 15 godzin.",
+      changed: false,
+    });
+    expect(results(claude.requests[1])).toEqual([
+      {
+        type: "tool_result",
+        tool_use_id: expect.any(String),
+        content:
+          "Praca, 2 rows from 2027-01-01 to 2027-01-31:\n" +
+          "Data | Godz. | Notatka\n2027-01-04 | 7 | \n2027-01-05 | 8 | \n" +
+          "Counted by the app: Godz.: 2 filled, sum 15, average 7.5, least 7, most 8; " +
+          "Notatka: nothing.",
+        is_error: false,
+      },
+    ]);
+    const system = claude.requests[0].system as Anthropic.Beta.BetaTextBlockParam[];
+    expect(system[0].text).toContain("Reading changes nothing.");
+    expect((await current()).version).toBe(1);
+  });
+
+  it("reads no more than so much for one question", async () => {
+    const { user, ask, claude } = await setup(
+      [
+        read("log", null, null),
+        read("log", null, null),
+        read("log", null, null),
+        read("log", null, null),
+        text("Za dużo."),
+      ],
+      {},
+      book,
+    );
+    const days = Array.from({ length: 400 }, (_, i) =>
+      new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+    );
+    await env.DB.batch(
+      days.map((day, i) =>
+        env.DB.prepare(
+          `INSERT INTO cells (user, page, row, col, value, at, seq) VALUES (?, 'log', ?, 'note', ?, 1, ?)`,
+        ).bind(user.id, day, `${day} ${"długa notatka ".repeat(14)}`, i + 1),
+      ),
+    );
+    expect((await ask("Co pisałem przez ostatni rok?")).status).toBe(200);
+    expect(results(claude.requests[1])[0].is_error).toBe(false);
+    expect(results(claude.requests[4])).toMatchObject([
+      {
+        content: "That is enough reading for one question: answer with what you have.",
+        is_error: true,
+      },
+    ]);
   });
 });

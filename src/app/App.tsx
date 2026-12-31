@@ -12,7 +12,8 @@ import type { Day } from "../core/days";
 import { hasDesk, numbersOf, type Page } from "../core/layout";
 import { momentText } from "../core/place";
 import { cellYear } from "../core/sheet";
-import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
+import { Assistant, type WrittenNote } from "./Assistant";
+import { keepChat, keptChat } from "./chat";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
@@ -52,7 +53,8 @@ function Notebook({ store }: { store: Store }) {
   const [panel, setPanel] = useState<Panel | null>(null);
   // Changing the tables or the projects by hand; this device's only, never saved.
   const [building, setBuilding] = useState(false);
-  const [chat, setChat] = useState<ChatLine[]>([]);
+  // The talk with the assistant, kept on this device: it is there again after a reload.
+  const [chat, setChat] = useState(() => keptChat(store.user?.id));
   /** Choosing again what the notebook starts with, while it is still empty. */
   const [again, setAgain] = useState(false);
   const [chooseLang, setChooseLang] = useState<Lang>(browserLang);
@@ -62,10 +64,10 @@ function Notebook({ store }: { store: Store }) {
   const hash = useHash();
   const others = useOthersWaiting(store);
   const installer = useInstallButton();
-  // The talk with the assistant and a layout being changed are only on this screen: a new
-  // version does not start by itself over them.
+  // A question waiting for its answer and a layout being changed are only on this screen: a new
+  // version does not start by itself over them, nor while the assistant is open.
   const held = useRef(false);
-  held.current = panel === "assistant" || chat.length > 0 || building;
+  held.current = panel === "assistant" || chat.at(-1)?.role === "user" || building;
   const newVersion = useNewVersion(store, held);
   // Without a service worker (a page opened past it, say) a reload alone gets the new version.
   const refreshable =
@@ -95,6 +97,8 @@ function Notebook({ store }: { store: Store }) {
   };
 
   useEffect(() => store.subscribe(() => redraw((n) => n + 1)), [store]);
+
+  useEffect(() => keepChat(store.user?.id, chat), [chat]);
 
   // Before the page is drawn, so it never shows in the other look.
   useLayoutEffect(() => setLook(modern), [modern]);
