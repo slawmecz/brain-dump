@@ -15,14 +15,16 @@ function found(command: string, args: string[]): string | null {
   }
 }
 
-// Info-ZIP's unzip where there is one (Linux), else bsdtar, the tar of Windows 10 and later.
-// GNU tar can't read ZIP files.
+// Info-ZIP's unzip where there is one (Linux, Git for Windows), else bsdtar, the tar of a Mac and
+// of Windows 10 and later. GNU tar can't read ZIP files, and in Git Bash Git's own GNU tar comes
+// first on the PATH, so Windows' tar is also looked for where Windows keeps it.
+const windowsTar =
+  process.env.SystemRoot && path.join(process.env.SystemRoot, "System32", "tar.exe");
 const tool =
   found("unzip", ["-v"]) !== null
     ? "unzip"
-    : found("tar", ["--version"])?.includes("bsdtar")
-      ? "tar"
-      : null;
+    : (["tar", windowsTar].find((tar) => tar && found(tar, ["--version"])?.includes("bsdtar")) ??
+      null);
 
 export interface Unpacked {
   /** In the order the tool lists them. */
@@ -46,8 +48,8 @@ export function unpack(bytes: Uint8Array): Unpacked {
       names = output("unzip", ["-Z1", archive]).split(/\r?\n/).filter(Boolean);
       output("unzip", ["-q", archive, "-d", out]);
     } else {
-      names = output("tar", ["-tf", archive]).split(/\r?\n/).filter(Boolean);
-      output("tar", ["-xf", archive, "-C", out]); // fails on a wrong CRC
+      names = output(tool, ["-tf", archive]).split(/\r?\n/).filter(Boolean);
+      output(tool, ["-xf", archive, "-C", out]); // fails on a wrong CRC
     }
     const files = new Map<string, Buffer>();
     const times = new Map<string, Date>();

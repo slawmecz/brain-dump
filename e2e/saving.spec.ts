@@ -295,7 +295,10 @@ test("the sync of every minute waits until typing pauses", async ({ page, baseUR
     sent.push(...cells.map((cell) => cell.value).filter((value) => value.startsWith(before)));
   });
   await field.click();
-  await field.press("End");
+  // To the end of the text: on a Mac the End key only scrolls.
+  await field.evaluate((box: HTMLTextAreaElement) =>
+    box.setSelectionRange(box.value.length, box.value.length),
+  );
   // A key every second for 70 seconds: the minute passes while typing.
   for (let i = 0; i < 70; i++) {
     await field.press("x");

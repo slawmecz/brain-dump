@@ -470,14 +470,14 @@ test("an entry keeps its place while it is cleared and typed again, and goes whe
 
   const first = section(page, "Pomysły").getByRole("textbox", { name: "Tytuł" }).nth(1);
   await first.click();
-  await first.press("Control+a");
+  await first.press("ControlOrMeta+a");
   await first.press("Backspace");
   await expect(first).toBeFocused();
   await page.keyboard.type("Renamed");
   await expect(first).toBeFocused();
   await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second", "Renamed"]);
 
-  await first.press("Control+a");
+  await first.press("ControlOrMeta+a");
   await first.press("Backspace");
   await first.blur();
   await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second"]);
@@ -780,7 +780,7 @@ test("a day and an entry take bullet points: a dash starts them, Enter goes on, 
   await page.keyboard.press("Enter");
   await page.keyboard.type("- ");
   await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n• ");
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n-");
 
   // A browser that cannot type for the page still makes them.
