@@ -1,5 +1,5 @@
 import { Fragment, type ComponentChild, type CSSProperties } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Strings } from "../app/i18n";
 import type { Store } from "../app/store";
 import { CellInput, Linked } from "../app/ui";
@@ -410,7 +410,9 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, used,
         )
       : [];
 
-  useEffect(() => {
+  // As soon as the line is drawn: Safari takes the cursor away from a button that is clicked, and
+  // the line would close before a later effect gave it back.
+  useLayoutEffect(() => {
     if (!next.current) return;
     const target =
       next.current === "+"

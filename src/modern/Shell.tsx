@@ -41,6 +41,15 @@ export function Rail({ pages, current, t, menu }: RailProps) {
     return () => document.removeEventListener("pointerdown", outside);
   }, [items]);
 
+  // Safari leaves a clicked button without the cursor, so Escape is heard on the whole page.
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setItems(null);
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, []);
+
   return (
     <nav class="rail">
       <div class="rail-tabs">
@@ -54,7 +63,7 @@ export function Rail({ pages, current, t, menu }: RailProps) {
           </a>
         ))}
       </div>
-      <div class="more" ref={box} onKeyDown={(e) => e.key === "Escape" && setItems(null)}>
+      <div class="more" ref={box}>
         <button
           aria-label={t.more}
           aria-expanded={!!items}
