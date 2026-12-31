@@ -384,15 +384,26 @@ html.modern .assistant textarea {
 }
 
 .journal .day.sport .add-fields,
+.journal .day.sport .typos,
 .journal .day.sport .made {
   grid-row: auto;
   grid-column: 2 / -1;
 }
 
-.journal .add-fields {
+.journal .add-fields,
+.journal .typos {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 0.6rem;
+}
+
+/* Under a day of Sport, the word a mistyped one may be: a click writes it. */
+.journal .typos {
+  margin: 0;
+}
+
+.journal .typos button {
+  padding: 0.1rem 0.6rem;
 }
 
 .journal .day.sport .cell:not(.uncounted),

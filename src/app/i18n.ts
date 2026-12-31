@@ -247,6 +247,7 @@ const pl = {
   rest: "Odpoczynek",
   addTo: (date: string) => `Dodaj do dnia ${date}`,
   addField: (label: string, date: string) => `Dodaj: ${label} ${date}`,
+  didYouMean: (word: string) => `Czy chodziło o „${word}”?`,
   editStructure: "Zmień układ",
   buildingText: "Zmieniasz układ: nazwy, kolejność i to, co widać. Notatki piszesz po „Gotowe”.",
   done: "Gotowe",
@@ -556,6 +557,7 @@ const en: typeof pl = {
   rest: "Rest",
   addTo: (date: string) => `Add to ${date}`,
   addField: (label: string, date: string) => `Add: ${label} ${date}`,
+  didYouMean: (word: string) => `Did you mean ${word}?`,
   editStructure: "Edit structure",
   buildingText:
     "You are changing names, order and what is shown. Notes are typed again after “Done”.",

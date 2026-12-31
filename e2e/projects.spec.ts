@@ -162,6 +162,46 @@ test("a Sport project sums up the weeks and months, the parts trained and the ne
   await expect(page.getByText("Podsumowanie")).toHaveCount(0);
 });
 
+test("a Sport summary adds up the minutes of each part, and a word typed wrong gets a fix", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
+  await projectsNotebook(page, baseURL!, "Sport");
+  await openProject(page, "Sport");
+  for (const [day, training, run] of [
+    ["21", "barki, wiosłowanie 40min", "5 wolno"],
+    ["22", "Barki (stabilizacja), wiosłowanie 30 min", "7 wolno"],
+    ["23", "wiosłowanie 1 h", ""],
+    ["28", "Brki, klatka", "6 wlono"],
+  ]) {
+    await fillSport(page, `Trening ${day}.12.2026`, training);
+    if (run) await fillSport(page, `Bieg ${day}.12.2026`, run);
+  }
+  const summary = section(page, "Podsumowanie");
+  await expect(summary.locator(".parts")).toHaveText([
+    "brki 1 · klatka 1",
+    "wiosłowanie 130 min · barki 2",
+    "wiosłowanie 130 min · barki 2 · brki 1 · klatka 1",
+  ]);
+
+  // Not while the cursor is in the line: only once it has left.
+  const fixes = page.getByRole("button", { name: /^Czy chodziło o/ });
+  await expect(box(page, "Bieg 28.12.2026")).toBeFocused();
+  await expect(fixes).toHaveCount(0);
+  await page.getByRole("heading", { level: 1, name: "Sport" }).click();
+  await expect(fixes).toHaveText(["Czy chodziło o „barki”?", "Czy chodziło o „wolno”?"]);
+
+  await page.getByRole("button", { name: "Czy chodziło o „barki”? Trening 28.12.2026" }).click();
+  await expect(box(page, "Trening 28.12.2026")).toHaveValue("Barki, klatka");
+  await page.getByRole("button", { name: "Czy chodziło o „wolno”? Bieg 28.12.2026" }).click();
+  await expect(box(page, "Bieg 28.12.2026")).toHaveValue("6 wolno");
+  await expect(fixes).toHaveCount(0);
+  await expect(summary.locator(".parts").last()).toHaveText(
+    "barki 3 · wiosłowanie 130 min · klatka 1",
+  );
+});
+
 test("a day of rest is one click: a short line of its own colour, ended by another click or by training", async ({
   page,
   baseURL,
