@@ -80,7 +80,7 @@ interface Props {
 
 /**
  * A chat that changes how the notebook is built, and writes the notes it is asked to write.
- * It doesn't read the notes; the server shows it a cell only before writing over it.
+ * The server lets it read the notes a question needs, and shows it a cell before it writes over it.
  */
 export function Assistant({
   t,
