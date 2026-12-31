@@ -813,6 +813,29 @@ html:has(main.signin) {
   color-scheme: light;
 }
 
+/* Under Google's button, in its width and colours. */
+.signin .install {
+  display: block;
+  width: 300px;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 0.8rem auto 0;
+  color: #1f1f1f;
+  background: #fff;
+  border: 1px solid #dadce0;
+  border-radius: 4px;
+}
+
+.signin .install:hover {
+  background: #f1f3f4;
+}
+
+/* They answer a click, so they come at once. */
+.signin .install-steps {
+  margin-top: 0.8rem;
+  animation: none;
+}
+
 /* A week of hours, as on the desk: the bars grow one after another, today's in yellow. */
 .week-picture {
   display: flex;
@@ -839,12 +862,14 @@ html:has(main.signin) {
 /* Then the words, a little at a time, and the line under the name. */
 .signin h1,
 .signin p,
-.signin .google {
+.signin .google,
+.signin .install {
   animation: signin-rise 0.6s ease-out 0.3s both;
 }
 
 .signin p,
-.signin .google {
+.signin .google,
+.signin .install {
   animation-delay: 0.5s;
 }
 

@@ -16,7 +16,7 @@ import { Assistant, type ChatLine, type WrittenNote } from "./Assistant";
 import { useCopy } from "./copy";
 import { History } from "./History";
 import { STRINGS, type Strings } from "./i18n";
-import { install, useCanInstall } from "./install";
+import { useInstallButton } from "./install";
 import { inviteCode, withoutInvite } from "./invite";
 import { setLook } from "./look";
 import type { Restored } from "./restore";
@@ -61,7 +61,7 @@ function Notebook({ store }: { store: Store }) {
   const month = useMonthShown(today);
   const hash = useHash();
   const others = useOthersWaiting(store);
-  const installable = useCanInstall();
+  const installer = useInstallButton();
   // The talk with the assistant and a layout being changed are only on this screen: a new
   // version does not start by itself over them.
   const held = useRef(false);
@@ -212,7 +212,9 @@ function Notebook({ store }: { store: Store }) {
             { label: t.clockify, pressed: panel === "clockify", onClick: () => toggle("clockify") },
             { label: t.editStructure, pressed: building, onClick: () => setBuilding(!building) },
             ...((await store.holdsNotes()) ? [] : [{ label: t.startAgain, onClick: startAgain }]),
-            ...(installable ? [{ label: t.installApp, onClick: () => void install() }] : []),
+            ...(installer.shown
+              ? [{ label: t.installApp, pressed: installer.pressed, onClick: installer.press }]
+              : []),
           ]}
         />
       )}
@@ -247,10 +249,15 @@ function Notebook({ store }: { store: Store }) {
                 {t.editTablesShort}
               </Button>
             )}
-            {installable && <Button onClick={() => void install()}>{t.installApp}</Button>}
+            {installer.shown && (
+              <Button pressed={installer.pressed} onClick={installer.press}>
+                {t.installApp}
+              </Button>
+            )}
           </span>
         </nav>
       )}
+      {installer.steps && <p class="status">{t.installSteps}</p>}
       {((syncState !== "ok" && syncState !== "choose") ||
         store.notSaved ||
         others.length > 0 ||
@@ -605,6 +612,7 @@ interface SignInProps {
 function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
+  const installer = useInstallButton();
 
   async function signedIn(user: User) {
     const leaveInvite = () => {
@@ -678,6 +686,17 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       <p>{t.about}</p>
       <p>{inviteCode(location) === undefined ? t.signInText : t.signInInvited}</p>
       <div class="google" ref={button} />
+      {installer.shown && (
+        <button
+          type="button"
+          class="install"
+          aria-pressed={installer.pressed}
+          onClick={installer.press}
+        >
+          {t.installApp}
+        </button>
+      )}
+      {installer.steps && <p class="install-steps">{t.installSteps}</p>}
       {message && <p class="message">{message}</p>}
       <p class="privacy">
         <a href={t.privacyPage}>{t.privacy}</a>

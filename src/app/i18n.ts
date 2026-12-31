@@ -102,6 +102,8 @@ const pl = {
   startAgainText: "Notatnik jest jeszcze pusty: możesz zacząć od czegoś innego.",
   startAgain: "Zacznij od nowa",
   installApp: "Zainstaluj aplikację",
+  installSteps:
+    "Stuknij Udostępnij (w iOS 26 pod przyciskiem ···), a potem „Do ekranu początkowego”.",
   languageText: "Język aplikacji: polski. Twoje nazwy, wpisy i liczby zostają takie, jak są.",
   version: (when: string) => `Wersja aplikacji z ${when}.`,
   otherLanguage: "English",
@@ -411,6 +413,7 @@ const en: typeof pl = {
   startAgainText: "The notebook is still empty: you can start with something else.",
   startAgain: "Start again",
   installApp: "Install the app",
+  installSteps: "Tap Share (in iOS 26 under the ··· button), then “Add to Home Screen”.",
   languageText: "App language: English. Your names, notes and numbers stay as they are.",
   version: (when: string) => `App version of ${when}.`,
   otherLanguage: "Polski",

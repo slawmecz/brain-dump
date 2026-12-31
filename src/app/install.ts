@@ -37,13 +37,49 @@ export async function install(): Promise<void> {
   await used?.prompt().catch(() => undefined);
 }
 
-export function useCanInstall(): boolean {
-  const [can, setCan] = useState(canInstall);
+/**
+ * An iPhone or an iPad, where an app is installed only from the Share menu. An iPad asks for
+ * pages as a Mac does, but a Mac has no touch screen.
+ */
+export const fromShareMenu = ({ userAgent, maxTouchPoints }: Navigator) =>
+  /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+
+/** The app opened from its own icon, in a window of its own. */
+const ownWindow = () => matchMedia("(display-mode: standalone)");
+
+/**
+ * How the app can be installed here: by the browser's own window ("offer"), by steps the app
+ * shows ("steps"), or not at all, as when it runs installed already.
+ */
+function installing(): "offer" | "steps" | null {
+  if (ownWindow().matches || (navigator as { standalone?: boolean }).standalone) return null;
+  if (canInstall()) return "offer";
+  return fromShareMenu(navigator) ? "steps" : null;
+}
+
+/**
+ * The app's own button that installs it, shown only where it can be installed. Where the browser
+ * can't do it with one click, the button shows the steps instead.
+ */
+export function useInstallButton() {
+  const [how, setHow] = useState(installing);
+  const [steps, setSteps] = useState(false);
   useEffect(() => {
-    const watch = () => setCan(canInstall());
+    const watch = () => setHow(installing());
+    const mode = ownWindow();
     watchers.add(watch);
+    mode.addEventListener("change", watch);
     watch();
-    return () => void watchers.delete(watch);
+    return () => {
+      watchers.delete(watch);
+      mode.removeEventListener("change", watch);
+    };
   }, []);
-  return can;
+  return {
+    shown: how !== null,
+    /** For the steps, the button opens and closes them. */
+    pressed: how === "steps" ? steps : undefined,
+    steps: how === "steps" && steps,
+    press: () => (how === "offer" ? void install() : setSteps((open) => !open)),
+  };
 }
