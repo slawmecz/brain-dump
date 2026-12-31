@@ -355,3 +355,38 @@ test("a notebook of projects keeps its own way of changing, without the paper on
   await expect(panel.getByRole("heading", { name: "Historia" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Zmień tabele ręcznie" })).toHaveCount(0);
 });
+
+test("a row just added keeps the cursor when its name is deleted letter by letter", async ({
+  page,
+  baseURL,
+}) => {
+  await withoutAssistant(page);
+  await ownAccount(page, baseURL!);
+  await openApp(page);
+  await button(page, "Zmień tabele").click();
+  const form = part(page, "Nowa tabela");
+  await form.getByRole("textbox", { name: "Nazwa nowej tabeli" }).fill("Ogród");
+  await form.getByRole("radio", { name: /^Cały rok/ }).check();
+  await button(page, "Utwórz tabelę").click();
+  await expect(tabLink(page, "Ogród")).toHaveAttribute("aria-current", "page");
+
+  const box = (name: string) => page.getByRole("textbox", { name, exact: true });
+  const typeAgain = async (typo: string, name: string) => {
+    await box("dopisz nową pozycję").click();
+    await page.keyboard.type(typo);
+    await expect(box(typo)).toBeFocused();
+    for (let i = 0; i < typo.length; i++) await page.keyboard.press("Backspace");
+    await page.keyboard.type(name);
+    await expect(box(name)).toBeFocused();
+    await expect(box(typo)).toHaveCount(0);
+    await expect(box("dopisz nową pozycję")).toHaveValue("");
+  };
+  await typeAgain("Podlwanie", "Podlewanie");
+  await openTab(page, "Budżet");
+  await typeAgain("Czysz", "Czynsz");
+
+  await page.reload();
+  await expect(box("Czynsz")).toHaveValue("Czynsz");
+  await openTab(page, "Ogród");
+  await expect(box("Podlewanie")).toHaveValue("Podlewanie");
+});

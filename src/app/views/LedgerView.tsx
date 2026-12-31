@@ -157,9 +157,15 @@ function LedgerGroup({
   items,
   showHeader,
 }: GroupProps) {
-  // As in the yearly tables: the empty last row already has its id, so typing keeps the cursor.
+  // As in the yearly tables: the empty last row already has its id, so typing keeps the cursor,
+  // and a row added here and emptied again gives its id back.
   const next = useRef(newRowId());
+  const added = useRef("");
   if (items.some((item) => item.id === next.current)) next.current = newRowId();
+  else if (added.current && !store.sheet.rows(page.id).has(added.current)) {
+    next.current = added.current;
+    added.current = "";
+  }
   const nextId = next.current;
 
   const out: VNode[] = [];
@@ -218,6 +224,7 @@ function LedgerGroup({
           numbers={numbers}
           multiline
           onChange={(name) => {
+            added.current = nextId;
             store.set(page.id, nextId, "name", name);
             if (group.id) store.set(page.id, nextId, "group", group.id);
           }}
