@@ -3,6 +3,12 @@ import { defineConfig, type Project } from "@playwright/test";
 // Another copy of the project can run its tests at the same time on its own port.
 const port = Number(process.env.E2E_PORT) || 5190;
 
+// Chrome, or BROWSER=firefox or BROWSER=webkit (Safari's engine), as GitHub runs them
+// (.github/workflows/browsers.yml).
+const browser = process.env.BROWSER ?? "chrome";
+const engine =
+  browser === "chrome" ? { channel: "chrome" } : { browserName: browser as "firefox" | "webkit" };
+
 interface Screen {
   name: string;
   width: number;
@@ -24,7 +30,8 @@ const screens: Screen[] = [
 const device = ({ width, height, phone }: Screen): Project["use"] => ({
   viewport: { width, height },
   deviceScaleFactor: phone ?? 1,
-  isMobile: !!phone,
+  // Firefox has no phone mode in Playwright: there a phone is a small window with touch.
+  isMobile: !!phone && browser !== "firefox",
   hasTouch: !!phone,
 });
 
@@ -44,9 +51,12 @@ export default defineConfig({
   fullyParallel: true,
   workers: 8,
   forbidOnly: !!process.env.CI,
+  // A busy GitHub machine once kept the app loading for 20 seconds. There a failed test runs once
+  // more and, passing, is reported as flaky by name, instead of stopping the tests after it.
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: `http://localhost:${port}`,
-    channel: "chrome",
+    ...engine,
     locale: "pl-PL",
     // Scrollbars take room from the tables on a real laptop, so keep them in the tests too.
     launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },

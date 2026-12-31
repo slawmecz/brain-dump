@@ -3,6 +3,7 @@ import { dayKey } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
 import {
   fillSport,
+  onPhone,
   openNewProject,
   projectsNotebook,
   saveCopy,
@@ -291,7 +292,6 @@ test("a day of rest is one click: a short line of its own colour, ended by anoth
 test("a day of Sport shows only what it holds, each column at its place, the rest a click away", async ({
   page,
   baseURL,
-  isMobile,
 }) => {
   await page.clock.setFixedTime(new Date(2026, 11, 29, 12));
   await projectsNotebook(page, baseURL!, "Sport");
@@ -327,7 +327,7 @@ test("a day of Sport shows only what it holds, each column at its place, the res
   await page.getByRole("button", { name: "Dodaj: Trening 29.12.2026" }).click();
   await expect(box(page, "Trening 29.12.2026")).toBeFocused();
   const more = page.getByRole("button", { name: "Dodaj do dnia 28.12.2026" });
-  await (isMobile ? more.tap() : more.click());
+  await (onPhone(page) ? more.tap() : more.click());
   await expect(today.getByRole("textbox")).toHaveCount(1);
   await expect(yesterday.getByRole("button")).toHaveText([
     "Odpoczynek",
@@ -364,7 +364,7 @@ test("a day of Sport shows only what it holds, each column at its place, the res
   expect(run29.x + run29.width).toBeLessThan(weight29.x);
   const date = (await yesterday.locator(".date").boundingBox())!;
   expect(date.x + date.width).toBeLessThan(trained.x);
-  if (isMobile) {
+  if (onPhone(page)) {
     expect(trained.x).toBeCloseTo(run29.x, 0);
     expect(trained.y).toBeGreaterThan(weight28.y + weight28.height);
   } else {
@@ -470,14 +470,14 @@ test("an entry keeps its place while it is cleared and typed again, and goes whe
 
   const first = section(page, "Pomysły").getByRole("textbox", { name: "Tytuł" }).nth(1);
   await first.click();
-  await first.press("Control+a");
+  await first.press("ControlOrMeta+a");
   await first.press("Backspace");
   await expect(first).toBeFocused();
   await page.keyboard.type("Renamed");
   await expect(first).toBeFocused();
   await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second", "Renamed"]);
 
-  await first.press("Control+a");
+  await first.press("ControlOrMeta+a");
   await first.press("Backspace");
   await first.blur();
   await expect.poll(() => titles(page, "Pomysły")).toEqual(["Second"]);
@@ -763,6 +763,7 @@ test("a day holds paragraphs, and a long day stays ten lines high until it is ty
 test("a day and an entry take bullet points: a dash starts them, Enter goes on, an empty one ends them, Ctrl+Z takes one back", async ({
   page,
   baseURL,
+  browserName,
 }) => {
   await projectsNotebook(page, baseURL!);
   await openProject(page, "Badania");
@@ -780,8 +781,16 @@ test("a day and an entry take bullet points: a dash starts them, Enter goes on, 
   await page.keyboard.press("Enter");
   await page.keyboard.type("- ");
   await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n• ");
-  await page.keyboard.press("Control+z");
-  await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n-");
+  await page.keyboard.press("ControlOrMeta+z");
+  if (browserName === "webkit" && process.platform === "darwin") {
+    // On a Mac, WebKit takes back the whole run of typing at once, the bullet with it, and
+    // Cmd+Shift+Z gives it all back.
+    await expect(today).toHaveValue("");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n• ");
+  } else {
+    await expect(today).toHaveValue("Plan:\n• czytać\n• liczyć\nKoniec\n-");
+  }
 
   // A browser that cannot type for the page still makes them.
   await page.evaluate(() => {

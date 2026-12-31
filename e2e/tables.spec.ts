@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { dayKey } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
 import {
+  onPhone,
   openApp,
   openTab,
   ownAccount,
@@ -394,9 +395,8 @@ test("a row just added keeps the cursor when its name is deleted letter by lette
 test("today stays in sight when History opens beside a whole year, unless another day was chosen", async ({
   page,
   baseURL,
-  isMobile,
 }) => {
-  test.skip(isMobile, "On a phone History covers the whole screen.");
+  test.skip(onPhone(page), "On a phone History covers the whole screen.");
   // A low window, so that the rows scroll as well.
   await page.setViewportSize({ width: 1366, height: 420 });
   await ownAccount(page, baseURL!);

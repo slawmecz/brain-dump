@@ -9,6 +9,8 @@ const slowdown = 4;
 /** Generous, so that only a real slowdown fails, not a busy test computer. */
 const limit = 3000;
 
+test.skip(({ browserName }) => browserName !== "chromium", "The slowdown is Chrome's own.");
+
 /** Clicks a tab; resolves with the time until it was drawn and stopped changing, in ms. */
 function clickTab(title: string): Promise<number> {
   return new Promise((done) => {

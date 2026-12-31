@@ -1,0 +1,43 @@
+name: Browsers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Firefox on Windows, where the app is used; WebKit on a Mac, the nearest to Safari.
+          - browser: firefox
+            os: windows-latest
+          - browser: webkit
+            os: macos-latest
+    name: ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install ${{ matrix.browser }}
+      # Every test but the speed ones, which time Chrome on a slowed-down computer.
+      - run: npx playwright test --project="1366x768 edits" --project="390x844 edits" --workers=3 --reporter=line
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-${{ matrix.browser }}
+          path: test-results
+          retention-days: 14

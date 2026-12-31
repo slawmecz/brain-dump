@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { openApp, openTab, ownAccount, sentToServer, settled, tabLink } from "./helpers.ts";
+import {
+  onPhone,
+  openApp,
+  openTab,
+  ownAccount,
+  sentToServer,
+  settled,
+  tabLink,
+} from "./helpers.ts";
 
 const today = new Date();
 const month = today.getMonth() + 1;
@@ -29,10 +37,13 @@ const cases: Case[] = [
 ];
 
 for (const { tab, kind, cell, typed, shows = typed } of cases) {
-  test(`${tab} (${kind}): a typed value stays after a reload`, async ({ page, isMobile }) => {
+  test(`${tab} (${kind}): a typed value stays after a reload`, async ({ page }) => {
     await openApp(page);
     await openTab(page, tab);
-    const field = page.getByRole("textbox", { name: cell(isMobile ? phone : laptop), exact: true });
+    const field = page.getByRole("textbox", {
+      name: cell(onPhone(page) ? phone : laptop),
+      exact: true,
+    });
     await expect(field).not.toHaveValue(shows);
 
     const sent = sentToServer(page, shows);
@@ -48,7 +59,6 @@ for (const { tab, kind, cell, typed, shows = typed } of cases) {
 
 test("says why a note waits when the server takes no more from this account today", async ({
   page,
-  isMobile,
 }) => {
   await page.route("**/api/sync", async (route) => {
     const { cells } = route.request().postDataJSON() as { cells: unknown[] };
@@ -57,7 +67,7 @@ test("says why a note waits when the server takes no more from this account toda
   });
   await openApp(page);
   await openTab(page, "Praca");
-  const day = (isMobile ? phone : laptop).day + 1;
+  const day = (onPhone(page) ? phone : laptop).day + 1;
   const field = page.getByRole("textbox", { name: `Godz. ${day}.${month}.${year}`, exact: true });
   await field.fill("7");
   await field.press("Tab");
@@ -135,11 +145,10 @@ test("names another account whose notes on this device the server does not have 
 
 test("amounts after a comma add up, and digits the app cannot read show in red", async ({
   page,
-  isMobile,
 }) => {
   await openApp(page);
   await openTab(page, "Budżet");
-  const roman = isMobile ? "XI" : "V";
+  const roman = onPhone(page) ? "XI" : "V";
   const field = page.getByRole("textbox", { name: `Zakupy ${roman} Wyd.`, exact: true });
   // Amounts are added with a plus here, so a phone shows its whole keyboard.
   await expect(field).not.toHaveAttribute("inputmode");
@@ -203,12 +212,8 @@ test("passing through a cell without typing changes nothing", async ({ page }) =
   await expect(field).toHaveValue("830");
 });
 
-test("goes on typing in the same day when the months shown change", async ({
-  page,
-  baseURL,
-  isMobile,
-}) => {
-  test.skip(isMobile, "The months move the same way in any window; one size is enough.");
+test("goes on typing in the same day when the months shown change", async ({ page, baseURL }) => {
+  test.skip(onPhone(page), "The months move the same way in any window; one size is enough.");
   await ownAccount(page, baseURL!);
   await page.setViewportSize({ width: 700, height: 768 });
   await page.clock.install({ time: new Date(2026, 11, 31, 23, 59, 50) });
@@ -248,9 +253,8 @@ test("goes on typing in the same day when the months shown change", async ({
 test("Tab goes on to the next day of the same month, and after its last day to the next month", async ({
   page,
   baseURL,
-  isMobile,
 }) => {
-  test.skip(isMobile, "A phone shows one month at a time.");
+  test.skip(onPhone(page), "A phone shows one month at a time.");
   await ownAccount(page, baseURL!);
   await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
   await openApp(page);
@@ -291,7 +295,10 @@ test("the sync of every minute waits until typing pauses", async ({ page, baseUR
     sent.push(...cells.map((cell) => cell.value).filter((value) => value.startsWith(before)));
   });
   await field.click();
-  await field.press("End");
+  // To the end of the text: on a Mac the End key only scrolls.
+  await field.evaluate((box: HTMLTextAreaElement) =>
+    box.setSelectionRange(box.value.length, box.value.length),
+  );
   // A key every second for 70 seconds: the minute passes while typing.
   for (let i = 0; i < 70; i++) {
     await field.press("x");
