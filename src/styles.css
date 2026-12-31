@@ -814,7 +814,8 @@ html:has(main.signin) {
 }
 
 /* Under Google's button, in its width and colours. */
-.signin .install {
+.signin .install,
+.signin .again {
   display: block;
   width: 300px;
   max-width: 100%;
@@ -826,7 +827,8 @@ html:has(main.signin) {
   border-radius: 4px;
 }
 
-.signin .install:hover {
+.signin .install:hover,
+.signin .again:hover {
   background: #f1f3f4;
 }
 
@@ -863,13 +865,15 @@ html:has(main.signin) {
 .signin h1,
 .signin p,
 .signin .google,
-.signin .install {
+.signin .install,
+.signin .again {
   animation: signin-rise 0.6s ease-out 0.3s both;
 }
 
 .signin p,
 .signin .google,
-.signin .install {
+.signin .install,
+.signin .again {
   animation-delay: 0.5s;
 }
 

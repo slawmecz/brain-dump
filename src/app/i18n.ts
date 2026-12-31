@@ -38,6 +38,7 @@ const pl = {
   otherGoogle:
     "Notatnik tego adresu należy do innego konta Google. Napisz do osoby, która Cię zaprosiła.",
   loginFailed: "Logowanie się nie udało. Spróbuj jeszcze raz.",
+  tryAgain: "Spróbuj jeszcze raz",
   noStorage: "Ta przeglądarka nie pozwala zapisywać notatek.",
   loading: "Wczytuję…",
   privacy: "Prywatność",
@@ -348,6 +349,7 @@ const en: typeof pl = {
   otherGoogle:
     "The notebook of this address belongs to another Google account. Ask the person who invited you.",
   loginFailed: "Sign-in failed. Please try again.",
+  tryAgain: "Try again",
   noStorage: "This browser does not allow saving notes.",
   loading: "Loading…",
   privacy: "Privacy",

@@ -611,6 +611,8 @@ interface SignInProps {
 function SignIn({ store, t, lang, onDone }: SignInProps) {
   const button = useRef<HTMLDivElement>(null);
   const [message, setMessage] = useState(t.loading);
+  // The page could not get ready (no server, or no Google button): a reload tries again.
+  const [failed, setFailed] = useState(false);
   const installer = useInstallButton();
 
   async function signedIn(user: User) {
@@ -653,11 +655,17 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       const res = await fetch("/api/me").catch(() => null);
       if (!live) return;
       if (res?.ok) return signedIn(((await res.json()) as { user: User }).user);
-      if (!res) return setMessage(t.offline);
+      if (!res) {
+        setFailed(true);
+        return setMessage(t.offline);
+      }
       const { clientId } = (await res.json().catch(() => ({}))) as { clientId?: string };
       const google = clientId ? await loadGoogle().catch(() => null) : null;
       if (!live) return;
-      if (!google || !button.current) return setMessage(t.loginFailed);
+      if (!google || !button.current) {
+        setFailed(true);
+        return setMessage(t.loginFailed);
+      }
       google.initialize({
         client_id: clientId!,
         callback: (response) => void login(response.credential),
@@ -697,6 +705,11 @@ function SignIn({ store, t, lang, onDone }: SignInProps) {
       )}
       {installer.steps && <p class="install-steps">{t.installSteps}</p>}
       {message && <p class="message">{message}</p>}
+      {failed && (
+        <button type="button" class="again" onClick={() => location.reload()}>
+          {t.tryAgain}
+        </button>
+      )}
       <p class="privacy">
         <a href={t.privacyPage}>{t.privacy}</a>
       </p>
