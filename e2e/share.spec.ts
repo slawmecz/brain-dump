@@ -53,6 +53,7 @@ const apiCalls = (requests: Request[]) =>
 test("a link shows one project to whoever has it, read-only, and leaves nothing behind", async ({
   page,
   browser,
+  browserName,
   baseURL,
 }) => {
   await projectsNotebook(page, baseURL!);
@@ -73,10 +74,12 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   await expect(panel.locator(".links:not(.off) li p")).toHaveText([
     `Promotor · Badania · utworzony ${today} · jeszcze nieotwarty`,
   ]);
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // Only Chrome lets a test read the clipboard; elsewhere the button says it was copied.
+  const chrome = browserName === "chromium";
+  if (chrome) await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await panel.getByRole("button", { name: "Kopiuj" }).click();
   await expect(panel.getByRole("button", { name: "Skopiowano" })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+  if (chrome) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
   await saveScreen(page, "share-link-made");
 
   // The owner opens it in the browser they are signed in with: still no cookie goes with it.
