@@ -30,25 +30,29 @@ describe("the desk", () => {
     sheet.set("desk", f, "now", "2026-12-29");
     sheet.set("thesis", a, "task", "Another page");
 
-    const tasks = tasksOf(sheet, "desk", today);
+    const tasks = tasksOf(sheet, "desk");
     expect(tasks.now.map((t) => t.task)).toEqual(["Run the ablation"]);
     expect(tasks.open.map((t) => t.task)).toEqual([
       "Read the aliasing paper",
       "Ask about GPU hours",
     ]);
-    expect(tasks.doneToday).toEqual([
-      { row: d, task: "Fix the loader", now: "2026-12-29", done: "2026-12-29" },
-    ]);
-    expect(tasks.doneEarlier.map((t) => t.task)).toEqual([
+    expect(tasks.done[0]).toEqual({
+      row: d,
+      task: "Fix the loader",
+      now: "2026-12-29",
+      done: "2026-12-29",
+    });
+    expect(tasks.done.map((t) => t.task)).toEqual([
+      "Fix the loader",
       "Send the draft",
       "Renew the library card",
     ]);
 
     // The task being typed again keeps its place, even with no cells left.
     sheet.set("desk", b, "task", "");
-    expect(tasksOf(sheet, "desk", today, b).open.map((t) => t.row)).toEqual([a, b]);
-    expect(tasksOf(sheet, "desk", today).open.map((t) => t.row)).toEqual([a]);
-    expect(tasksOf(sheet, "desk", today, f).now.map((t) => t.row)).toEqual([c, f]);
+    expect(tasksOf(sheet, "desk", b).open.map((t) => t.row)).toEqual([a, b]);
+    expect(tasksOf(sheet, "desk").open.map((t) => t.row)).toEqual([a]);
+    expect(tasksOf(sheet, "desk", f).now.map((t) => t.row)).toEqual([c, f]);
   });
 
   it("adds up the hours of this week over the shown projects' journals", () => {

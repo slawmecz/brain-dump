@@ -1,4 +1,4 @@
-import { dayKey, type Lang } from "./dates.ts";
+import type { Lang } from "./dates.ts";
 import type { Day } from "./days.ts";
 import type { Layout } from "./layout.ts";
 import { weekOf } from "./project.ts";
@@ -18,12 +18,11 @@ export interface Task {
 }
 
 /**
- * The desk's tasks: the ones lifted into NOW, the others still to do and the ones ticked off
- * today, oldest first, then the ones ticked off on other days, the latest day first. A row
- * without text is no task, except `keep`, the one being typed again, which keeps its place.
+ * The desk's tasks: the ones lifted into NOW and the others still to do, oldest first, then the
+ * ones ticked off, the latest day first. A row without text is no task, except `keep`, the one
+ * being typed again, which keeps its place.
  */
-export function tasksOf(sheet: Sheet, desk: string, today: Day, keep = "") {
-  const day = dayKey(today.year, today.month, today.day);
+export function tasksOf(sheet: Sheet, desk: string, keep = "") {
   const found = new Map<string, Task>();
   for (const [row, cells] of sheet.rows(desk)) {
     const task = cells.get("task") ?? "";
@@ -36,9 +35,8 @@ export function tasksOf(sheet: Sheet, desk: string, today: Day, keep = "") {
   return {
     now: tasks.filter((t) => !t.done && t.now),
     open: tasks.filter((t) => !t.done && !t.now),
-    doneToday: tasks.filter((t) => t.done === day),
-    doneEarlier: tasks
-      .filter((t) => t.done && t.done !== day)
+    done: tasks
+      .filter((t) => t.done)
       .sort((a, b) => (a.done === b.done ? 0 : a.done < b.done ? 1 : -1)),
   };
 }
