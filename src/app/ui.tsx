@@ -61,6 +61,41 @@ export function scrollToToday(box: HTMLElement | null, block: ScrollLogicalPosit
   }
 }
 
+/**
+ * Keeps today in sight when the table gets narrower, as when History opens beside it, but only
+ * if it was in sight: a day scrolled to on purpose stays where it is.
+ */
+export function useTodayInSight(scroller: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    let seen = inSight(box);
+    const scrolled = () => (seen = inSight(box));
+    const resized = new ResizeObserver(() => {
+      if (!seen || inSight(box)) return;
+      // Sideways only: the rows stay where they were.
+      const top = box.scrollTop;
+      scrollToToday(box, "nearest");
+      box.scrollTop = top;
+    });
+    box.addEventListener("scroll", scrolled, { passive: true });
+    resized.observe(box);
+    return () => {
+      box.removeEventListener("scroll", scrolled);
+      resized.disconnect();
+    };
+  }, []);
+}
+
+/** Today's cell whole between the frozen first column and the table's right edge. */
+function inSight(box: HTMLElement) {
+  const today = box.querySelector(".today")?.getBoundingClientRect();
+  const corner = box.querySelector("thead th")?.getBoundingClientRect();
+  if (!today || !corner) return false;
+  const right = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+  return today.left >= corner.right - 1 && today.right <= right + 1;
+}
+
 export function useWidth(ref: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(() => window.innerWidth);
   useLayoutEffect(() => {
@@ -137,13 +172,10 @@ interface CellProps {
   onFocus?: () => void;
   /** Shown while the cell is empty, such as what to write in it. */
   placeholder?: string;
-  /** Words may follow a number, as in "8 slow": a phone then shows its whole keyboard. */
-  words?: boolean;
 }
 
 export function CellInput(props: CellProps) {
-  const { value, onChange, type, label, numbers, multiline, lists, onFocus, placeholder, words } =
-    props;
+  const { value, onChange, type, label, numbers, multiline, lists, onFocus, placeholder } = props;
   const numeric = type === "number" || type === "time";
   // Shown in red, so that a typo is not quietly left out of a total.
   const wrong = numeric && uncounted(type, value, numbers);
@@ -170,8 +202,13 @@ export function CellInput(props: CellProps) {
       if (!typed.current) return;
       typed.current = false;
       const text = (e.currentTarget as HTMLInputElement).value;
+      // A phone writes the first letter as a capital, so "X" is a mark too.
       const tidy =
-        type === "time" ? normalizeTime(text) : type === "mark" && text === "x" ? "×" : text;
+        type === "time"
+          ? normalizeTime(text)
+          : type === "mark" && text.toLowerCase() === "x"
+            ? "×"
+            : text;
       if (tidy !== text) onChange(tidy);
     },
   };
@@ -204,11 +241,13 @@ export function CellInput(props: CellProps) {
       />
     );
   }
+  // A phone shows its keyboard of digits only for a time: a number box may also take a plus or
+  // words, as in "900 + 1600" or "5 km slow".
   return (
     <input
       {...common}
       size={1}
-      inputMode={numeric && !words ? "decimal" : undefined}
+      inputMode={type === "time" ? "decimal" : undefined}
       autoComplete="off"
       onInput={(e) => input(e.currentTarget.value)}
     />

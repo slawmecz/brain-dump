@@ -12,7 +12,7 @@ import {
 import { itemMonths, itemsOf, statRows, type Item } from "../../core/items";
 import type { PageOf } from "../../core/layout";
 import { newRowId } from "../../core/sheet";
-import { Button, CellInput, scrollToToday, Toolbar } from "../ui";
+import { Button, CellInput, scrollToToday, Toolbar, useTodayInSight } from "../ui";
 import type { ViewProps } from "./props";
 
 /** One table for a whole year: months I-XII and the days of the chosen month. */
@@ -29,6 +29,7 @@ export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<Pa
   useLayoutEffect(() => {
     scrollToToday(scroller.current, "nearest");
   }, [year, month]);
+  useTodayInSight(scroller);
 
   const items = itemsOf(page, store.sheet);
   const stats = statRows(page, store.sheet, items, year, month, numbers);

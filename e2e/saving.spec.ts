@@ -141,8 +141,8 @@ test("amounts after a comma add up, and digits the app cannot read show in red",
   await openTab(page, "Budżet");
   const roman = isMobile ? "XI" : "V";
   const field = page.getByRole("textbox", { name: `Zakupy ${roman} Wyd.`, exact: true });
-  // Only amounts go here: a phone shows the keyboard of digits.
-  await expect(field).toHaveAttribute("inputmode", "decimal");
+  // Amounts are added with a plus here, so a phone shows its whole keyboard.
+  await expect(field).not.toHaveAttribute("inputmode");
   const column = await field.evaluate((el) => el.closest("td")!.cellIndex);
   const total = page.locator("tfoot tr.summary > *").nth(column);
 
@@ -154,6 +154,39 @@ test("amounts after a comma add up, and digits the app cannot read show in red",
   await field.fill("700, 1 500");
   await expect(field).not.toHaveAttribute("aria-invalid");
   await expect(total).toHaveText("2 200");
+});
+
+test("a time box keeps a phone's keyboard of digits, as a time needs nothing else", async ({
+  page,
+  baseURL,
+}) => {
+  await ownAccount(page, baseURL!);
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+  await openApp(page);
+  await openTab(page, "Praca");
+  const start = page.getByRole("textbox", { name: "Start 7.12.2026", exact: true });
+  await expect(start).toHaveAttribute("inputmode", "decimal");
+  await start.fill("7,30");
+  await start.blur();
+  await expect(start).toHaveValue("7:30");
+});
+
+test("a mark typed as a capital X, as a phone writes it, becomes the same × as a small one", async ({
+  page,
+  baseURL,
+}) => {
+  await ownAccount(page, baseURL!);
+  await page.clock.setFixedTime(new Date(2026, 11, 30, 12));
+  await openApp(page, { id: "sport", title: "Sport" });
+  for (const [day, typed] of [
+    ["29.12", "X"],
+    ["30.12", "x"],
+  ]) {
+    const box = page.getByRole("textbox", { name: `Basen ${day}`, exact: true });
+    await box.fill(typed);
+    await box.blur();
+    await expect(box).toHaveValue("×");
+  }
 });
 
 test("passing through a cell without typing changes nothing", async ({ page }) => {
