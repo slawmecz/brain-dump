@@ -323,13 +323,14 @@ export async function readHours(
   const today = dayIn(zone, time);
   const first = after(today, 1 - DAYS);
   // A day more than the days written, so the first of them is read whole in any time zone.
+  // No end: Clockify reads it in the person's time zone, which left out the last hours of work.
   const since = iso(time - (DAYS + 1) * DAY);
   const entries: Entry[] = [];
   let whole = false;
   for (let page = 1; page <= 4 && !whole; page++) {
     const path =
       `/workspaces/${encodeURIComponent(workspace)}/user/${encodeURIComponent(person)}` +
-      `/time-entries?start=${since}&end=${iso(time)}&page-size=${PAGE}&page=${page}`;
+      `/time-entries?start=${since}&page-size=${PAGE}&page=${page}`;
     const answer = await ask(get, path, key);
     const parsed = v.safeParse(Entries, answer);
     if (!parsed.success) return note(db, account.id, problemOf(answer) ?? "failed");

@@ -108,6 +108,8 @@ const Page = v.variant("kind", [
     kind: v.literal("items"),
     groups: v.optional(Groups),
     stats: v.optional(list(Stat, 30)),
+    // Where the twelve months and the year stand: before the days (the first apps) or after.
+    months: v.optional(v.picklist(["first", "last"])),
   }),
   v.strictObject({
     ...base,
@@ -178,6 +180,7 @@ export const hasDesk = (layout: Layout) => layout.pages[0].kind === "desk";
  * a project's first day with the fifth.
  */
 export function appFor(layout: Layout): number {
+  if (layout.pages.some((p) => p.kind === "items" && p.months)) return 6;
   if (layout.pages.some((p) => p.kind === "project" && p.starts)) return 5;
   if (layout.pages.some((p) => p.kind === "project" && p.clockify)) return 4;
   return layout.numbers ? 3 : hasDesk(layout) ? 2 : 1;

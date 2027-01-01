@@ -63,13 +63,19 @@ function fakeClockify() {
         const query = new URLSearchParams(path.split("?")[1]);
         const size = Number(query.get("page-size"));
         const from = (Number(query.get("page")) - 1) * size;
+        // As Clockify does: an end is read in the person's time zone, an hour ahead of UTC.
+        const end = query.get("end");
+        const before = end ? Date.parse(end) - 3_600_000 : Infinity;
         return Response.json(
-          fake.entries.slice(from, from + size).map((e, i) => ({
-            id: `e${i}`,
-            projectId: e.projectId,
-            type: e.type ?? "REGULAR",
-            timeInterval: { start: e.start, end: e.end, duration: null },
-          })),
+          fake.entries
+            .filter((e) => Date.parse(e.start) < before)
+            .slice(from, from + size)
+            .map((e, i) => ({
+              id: `e${i}`,
+              projectId: e.projectId,
+              type: e.type ?? "REGULAR",
+              timeInterval: { start: e.start, end: e.end, duration: null },
+            })),
         );
       }
       return new Response("{}", { status: 404 });
@@ -191,7 +197,7 @@ describe("hours from Clockify", () => {
     });
     const path = fake.calls.at(-1)!;
     expect(path).toContain("start=2026-11-30T12:00:00Z");
-    expect(path).toContain("end=2027-01-05T12:00:00Z");
+    expect(path).not.toContain("end=");
 
     // Within five minutes Clockify is not asked again.
     fake.entries[0].end = "2027-01-05T10:00:00Z";
@@ -221,6 +227,16 @@ describe("hours from Clockify", () => {
       `SELECT value FROM history WHERE page = 'thesis' AND row = '2027-01-04' ORDER BY at`,
     ).all<{ value: string }>();
     expect(kept.results.map((r) => r.value)).toEqual(["2:00", ""]);
+  });
+
+  it("reads the work of the last hour too", async () => {
+    const { fake, browser, sync } = await setup(notebook({ thesis: "p1" }));
+    await browser.json("/clockify", { key: KEY });
+    fake.entries = [
+      { projectId: "p1", start: "2027-01-05T10:30:00Z", end: "2027-01-05T11:00:00Z" },
+      { projectId: "p1", start: "2027-01-05T11:10:00Z", end: "2027-01-05T11:50:00Z" },
+    ];
+    expect(hoursIn((await sync()).cells)).toEqual({ "thesis 2027-01-05": "1:10" });
   });
 
   it("leaves projects without a link, hidden ones and the typed hours of other days alone", async () => {

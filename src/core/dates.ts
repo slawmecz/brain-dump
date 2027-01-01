@@ -32,7 +32,7 @@ export const MONTH_NAMES: Record<Lang, string[]> = {
 };
 
 export const WEEKDAYS: Record<Lang, string[]> = {
-  pl: ["nd", "pn", "wt", "śr", "cz", "pt", "so"],
+  pl: ["nd", "pn", "wt", "śr", "cz", "pt", "sb"],
   en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
 };
 

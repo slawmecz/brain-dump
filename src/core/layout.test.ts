@@ -227,6 +227,17 @@ describe("notebooks of projects", () => {
     expect(appFor(starterLayout("pl"))).toBe(1);
   });
 
+  it("let a whole year put its twelve months after the days, which needs the sixth app", () => {
+    const sport = { id: "sport", kind: "items" as const, title: "Sport" };
+    const paper = starterLayout("pl");
+    const year = (months: "first" | "last") => ({ ...paper, pages: [{ ...sport, months }] });
+    expect(errorsOf(year("last"))).toEqual([]);
+    expect(errorsOf(year("first"))).toEqual([]);
+    expect(errorsOf(year("end" as "last"))).not.toEqual([]);
+    expect(appFor(year("last"))).toBe(6);
+    expect(appFor({ ...paper, pages: [sport] })).toBe(1);
+  });
+
   it("take a project's first day only as a real day, which needs the fifth app", () => {
     const from = (starts: string) => ({ ...projects, pages: [desk, { ...thesis, starts }] });
     expect(errorsOf(from("2027-01-01"))).toEqual([]);

@@ -425,3 +425,39 @@ test("today stays in sight when History opens beside a whole year, unless anothe
   await expect(historyPanel(page)).toBeVisible();
   expect(await scroller.evaluate((box) => box.scrollLeft)).toBe(0);
 });
+
+test("a whole year can show the days of the month first and the twelve months after them", async ({
+  page,
+  baseURL,
+}) => {
+  await ownAccount(page, baseURL!);
+  await page.clock.setFixedTime(new Date(2027, 0, 1, 12));
+  await openApp(page, { id: "sport", title: "Sport" });
+  const heads = page.locator("table.items thead tr").first().locator("th");
+  await expect(heads.nth(1)).toHaveText("I");
+  await expect(heads.last()).toHaveText("Styczeń");
+
+  // As the assistant does when asked.
+  await page.evaluate(async () => {
+    const post = (url: string, body: unknown) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-account": "1" },
+        body: JSON.stringify(body),
+      }).then((res) => res.json());
+    const { layout } = await post("/api/sync", { cursor: 0, layoutVersion: 0, cells: [] });
+    const pages = layout.data.pages.map((p: { id: string }) =>
+      p.id === "sport" ? { ...p, months: "last" } : p,
+    );
+    await post("/api/layout", { base: layout.version, layout: { ...layout.data, pages } });
+  });
+  await page.reload();
+  await expect(heads.nth(1)).toHaveText("1");
+  await expect(heads.nth(32)).toHaveText("Styczeń");
+  await expect(heads.nth(33)).toHaveText("I");
+  await expect(heads.last()).toHaveText("Rok");
+  // Every row has its cells in the same order as the heads.
+  const row = page.locator("table.items tbody tr:not(.group)").first();
+  await expect(row.locator("td").nth(31)).toHaveClass(/year/);
+  await expect(row.locator("td").last()).toHaveClass(/year/);
+});
