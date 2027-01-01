@@ -1,6 +1,6 @@
 import { Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { monthName, shortDate, WEEKDAYS, type Lang } from "../core/dates";
+import { dayKey, monthName, shortDate, WEEKDAYS, type Lang } from "../core/dates";
 import type { JournalField } from "../core/layout";
 import { Linked } from "../app/ui";
 import { columnTotal, entriesOf, monthDays, totalText } from "../core/project";
@@ -141,16 +141,39 @@ function Project({ project, link, only }: { project: SharedProject; link: string
   );
 }
 
-/** "3 h", or "Pages 12" for a number without a unit; text as it was written. */
-function shownValue(field: JournalField, value: string): string {
-  if (field.type !== "number") return value;
-  return field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
+/** An entry made on a day, shown under that day's line as in the app. */
+interface Made {
+  row: string;
+  title: string;
+  text: string;
+  section: string;
 }
 
-/** The days with something written, newest first, under the line of their month. */
+/** The entries of every section, by the day each was made. */
+function madeOn(project: SharedProject, sheet: Sheet): Map<string, Made[]> {
+  const found = new Map<string, Made[]>();
+  for (const section of project.sections) {
+    if (section.kind !== "notes") continue;
+    for (const { row, title, text, at } of entriesOf(sheet, PAGE, section.id)) {
+      if (!at || !title) continue;
+      const date = new Date(at);
+      const day = dayKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
+      found.set(day, [...(found.get(day) ?? []), { row, title, text, section: section.title }]);
+    }
+  }
+  return found;
+}
+
+/** The days with something written or made, newest first, under the line of their month. */
 function Journal({ project, sheet, link, words, thisYear, all, section }: SectionProps) {
   const fields = section.fields ?? [];
-  const written = [...sheet.rows(PAGE).keys()].filter((row) => DAY_ROW.test(row));
+  const made = madeOn(project, sheet);
+  const written = [
+    ...new Set([
+      ...[...sheet.rows(PAGE).keys()].filter((row) => DAY_ROW.test(row)),
+      ...made.keys(),
+    ]),
+  ];
   written.sort().reverse();
   const days = all ? written : written.slice(0, DAYS_ON_PAGE);
 
@@ -179,7 +202,13 @@ function Journal({ project, sheet, link, words, thisYear, all, section }: Sectio
         return (
           <Fragment key={day}>
             {heading && <h3>{monthLine(month)}</h3>}
-            <DayLine day={day} fields={fields} sheet={sheet} lang={project.lang} />
+            <DayLine
+              day={day}
+              fields={fields}
+              sheet={sheet}
+              lang={project.lang}
+              made={made.get(day)}
+            />
           </Fragment>
         );
       })}
@@ -197,27 +226,50 @@ interface DayProps {
   fields: JournalField[];
   sheet: Sheet;
   lang: Lang;
+  made: Made[] | undefined;
 }
 
-function DayLine({ day, fields, sheet, lang }: DayProps) {
+/**
+ * A day as the owner sees it: the date, a box for each column, and under them the entries made
+ * that day, each opening to its text.
+ */
+function DayLine({ day, fields, sheet, lang, made }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
-  const values = fields.flatMap((field) => {
-    const value = sheet.get(PAGE, day, field.id);
-    return value ? [shownValue(field, value)] : [];
-  });
+  const columns = [
+    "3.2rem",
+    ...fields.map((f) => (f.type === "number" ? "7rem" : "minmax(0, 1fr)")),
+  ].join(" ");
   return (
-    <div class="day">
+    <div class="day" style={{ "--columns": columns }}>
       <span class="date">
         {WEEKDAYS[lang][new Date(year, month - 1, date).getDay()]} {date}
       </span>
-      <span class="values">
-        {values.map((value, i) => (
-          <Fragment key={i}>
-            {i > 0 && "\u00a0· "}
-            <Linked text={value} />
-          </Fragment>
-        ))}
-      </span>
+      {fields.map((field) => {
+        const value = sheet.get(PAGE, day, field.id);
+        const number = field.type === "number";
+        return (
+          <span class={number ? "box number" : "box"} key={field.id} title={field.label}>
+            {value && (number ? value : <Linked text={value} />)}
+            {value && number && (field.unit ? ` ${field.unit}` : "")}
+          </span>
+        );
+      })}
+      {made && (
+        <div class="made">
+          {made.map(({ row, title, text, section }) => (
+            <details key={row}>
+              <summary>
+                <Linked text={title} /> <span class="section">{section}</span>
+              </summary>
+              {text && (
+                <p>
+                  <Linked text={text} />
+                </p>
+              )}
+            </details>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

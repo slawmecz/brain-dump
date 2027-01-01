@@ -107,7 +107,15 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   await expect(view.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   const month = monthName({ year: thisYear, month: new Date().getMonth() + 1 }, "pl", thisYear);
   await expect(view.locator(".journal h3")).toHaveText([`${month} · 3:00 h`]);
-  await expect(view.locator(".day .values")).toHaveText(["3 h · Loader fixed"]);
+  // A day as the owner sees it: its boxes, and under them the finding made that day, which
+  // opens to its text.
+  await expect(view.locator(".day .box")).toHaveText(["3 h", "Loader fixed"]);
+  const made = view.locator(".day .made details");
+  await expect(made.locator("summary")).toHaveText("Loader bug Wyniki");
+  await expect(made.locator("p")).toBeHidden();
+  await made.locator("summary").click();
+  await expect(made.locator("p")).toHaveText(FINDING);
+  await saveScreen(view, "share-day-opened");
   await expect(view.locator(".outline")).toHaveText(
     "Dziennik · Wyniki · Literatura · Zrozumienie · Pomysły",
   );
