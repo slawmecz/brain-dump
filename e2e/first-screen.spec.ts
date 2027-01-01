@@ -23,6 +23,8 @@ test("asks a new notebook once what it starts with", async ({ page, baseURL }) =
   await page.context().addCookies([{ ...newAccount(), url: baseURL }]);
   await page.goto("/");
   await expect(firstScreen(page)).toBeVisible();
+  // A browser's translator would change the notes and the short names of the days.
+  await expect(page.locator("html")).toHaveAttribute("translate", "no");
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveCount(0);
   await saveScreen(page, "first-screen");
