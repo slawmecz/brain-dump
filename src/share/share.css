@@ -96,25 +96,34 @@ footer {
   margin-top: 0.3rem;
 }
 
-.day .made summary {
+/* An entry shows its title; a click opens its text and shuts it again. */
+summary {
   width: fit-content;
   cursor: pointer;
   list-style: none;
 }
 
-.day .made summary::-webkit-details-marker {
+summary::-webkit-details-marker {
   display: none;
 }
 
-.day .made summary::before {
+summary::before {
   content: "▸";
   display: inline-block;
   width: 1.1em;
   color: #ffc247;
 }
 
-.day .made details[open] summary::before {
+details[open] > summary::before {
   content: "▾";
+}
+
+.entry summary {
+  display: flex;
+}
+
+.entry summary h3 {
+  display: inline;
 }
 
 .day .made .section {
@@ -156,7 +165,7 @@ footer {
 }
 
 .entry p {
-  margin: 0.2rem 0 0;
+  margin: 0.2rem 0 0 1.1em;
 }
 
 .all,

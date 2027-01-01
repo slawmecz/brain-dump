@@ -741,23 +741,29 @@ interface EntryProps extends SectionProps {
 }
 
 /**
- * An entry: its title, and its text under it. The text shows its addresses as links, and is
- * a box to type in while the cursor is in the entry. Both wrap, so nothing is cut off on a phone.
+ * An entry: its title, and its text under it, shut until it is opened, so a section reads as a
+ * list of titles. The text shows its addresses as links, and is a box to type in while the
+ * cursor is in the entry. Both wrap, so nothing is cut off on a phone.
  */
 function EntryEditor(props: EntryProps) {
   const { page, row, store, lang, numbers, today, t, at, begin, label, placeholder } = props;
   const title = row ? store.sheet.get(page.id, row, "title") : "";
   const text = row ? store.sheet.get(page.id, row, "text") : "";
   const [inside, setInside] = useState(false);
+  // An entry being written is open; one the cursor goes into opens and stays so until shut.
+  const [open, setOpen] = useState(!!begin);
   const box = useRef<HTMLDivElement>(null);
   const toText = useRef(false);
 
   const textBox = () => box.current?.querySelector<HTMLElement>(":scope > textarea");
 
+  // Kept until the box is there: a redraw in between, as when the sign loses the cursor, would
+  // otherwise use it up.
   useEffect(() => {
-    if (!toText.current) return;
+    const area = textBox();
+    if (!toText.current || !area) return;
     toText.current = false;
-    textBox()?.focus();
+    area.focus();
   });
 
   const set = (col: string) => (value: string) => {
@@ -768,8 +774,11 @@ function EntryEditor(props: EntryProps) {
     <div
       class={begin ? "entry new" : "entry"}
       ref={box}
-      onFocusIn={() => {
-        setInside(true);
+      onFocusIn={(e) => {
+        // The sign opens the text to read; a box the cursor goes into opens it to type in.
+        const typing = !(e.target as Element).closest(".fold");
+        setInside(typing);
+        if (typing) setOpen(true);
         props.onEnter?.();
       }}
       onFocusOut={(e) => {
@@ -785,6 +794,19 @@ function EntryEditor(props: EntryProps) {
       }}
     >
       <div class="entry-head">
+        {!begin && (text || open) ? (
+          <button
+            type="button"
+            class="fold"
+            aria-expanded={open}
+            aria-label={open ? t.closeEntry(title) : t.openEntry(title)}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "▾" : "▸"}
+          </button>
+        ) : (
+          <span class="fold" />
+        )}
         <CellInput
           value={title}
           onChange={set("title")}
@@ -795,7 +817,7 @@ function EntryEditor(props: EntryProps) {
         />
         {at ? <span class="date">{shortDate(at, lang, today.year)}</span> : null}
       </div>
-      {inside && (title || text || !begin) ? (
+      {!open ? null : inside && (title || text || !begin) ? (
         <CellInput
           value={text}
           onChange={set("text")}

@@ -123,6 +123,10 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   // The finding is text: nothing in it runs, and only the web address is a link.
   const entry = view.locator(".entry");
   await expect(entry.locator("h3")).toHaveText(`Loader bug${today}`);
+  // A section is a list of titles: an entry's text opens with a click on it.
+  await expect(entry.locator("p")).toBeHidden();
+  await entry.locator("summary").click();
+  await expect(entry.locator("p")).toBeVisible();
   await expect(view.locator('a[href^="javascript"]')).toHaveCount(0);
   await expect(view.locator("article script, article img")).toHaveCount(0);
   expect(await view.evaluate(() => (window as { ran?: number }).ran)).toBeUndefined();

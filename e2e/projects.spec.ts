@@ -442,6 +442,11 @@ test("a new entry keeps the cursor, then goes to the top with its links and unde
   await page.getByRole("heading", { level: 1 }).click();
   await expect(add).toHaveValue("");
   expect(await titles(page, "Wyniki")).toEqual(["Loader bug"]);
+  // Left, the entry shows its title only; the sign before it opens the text and shuts it.
+  await expect(findings.locator(".body")).toHaveCount(0);
+  await findings.getByRole("button", { name: "Pokaż treść: Loader bug" }).click();
+  const fold = findings.getByRole("button", { name: "Ukryj treść: Loader bug" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
   const link = findings.getByRole("link", { name: "https://example.org/runs/41" });
   await expect(link).toHaveAttribute("href", "https://example.org/runs/41");
   await expect(link).toHaveAttribute("target", "_blank");
@@ -456,6 +461,10 @@ test("a new entry keeps the cursor, then goes to the top with its links and unde
   // A click on the text opens it for typing again; a click on the link would open the link.
   await findings.locator(".body").click({ position: { x: 5, y: 5 } });
   await expect(text).toBeFocused();
+  await fold.click();
+  await expect(findings.getByRole("button", { name: "Pokaż treść: Loader bug" })).toBeVisible();
+  await expect(text).toHaveCount(0);
+  await expect(findings.locator(".body")).toHaveCount(0);
 });
 
 test("an entry keeps its place while it is cleared and typed again, and goes when left empty", async ({

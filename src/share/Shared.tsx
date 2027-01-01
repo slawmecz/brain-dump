@@ -274,7 +274,7 @@ function DayLine({ day, fields, sheet, lang, made }: DayProps) {
   );
 }
 
-/** Entries, newest first: each a title with its date, and its text. */
+/** Entries, newest first: each a title with its date, opening to its text. */
 function Notes({ project, sheet, link, words, thisYear, all, section }: SectionProps) {
   const entries = entriesOf(sheet, PAGE, section.id);
   const shown = all ? entries : entries.slice(0, ENTRIES_ON_PAGE);
@@ -287,17 +287,19 @@ function Notes({ project, sheet, link, words, thisYear, all, section }: SectionP
       )}
       {!entries.length && <p class="quiet">{words.nothingYet}</p>}
       {shown.map(({ row, title, text, at }) => (
-        <div class="entry" key={row}>
-          <h3>
-            <Linked text={title} />
-            {at ? <span class="date">{shortDate(at, project.lang, thisYear)}</span> : null}
-          </h3>
+        <details class="entry" key={row}>
+          <summary>
+            <h3>
+              <Linked text={title} />
+              {at ? <span class="date">{shortDate(at, project.lang, thisYear)}</span> : null}
+            </h3>
+          </summary>
           {text && (
             <p>
               <Linked text={text} />
             </p>
           )}
-        </div>
+        </details>
       ))}
       {!all && entries.length > shown.length && (
         <a class="all" href={`#${link}/${section.id}`}>
