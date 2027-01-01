@@ -15,7 +15,7 @@ import { newRowId } from "../../core/sheet";
 import { Button, CellInput, scrollToToday, Toolbar, useTodayInSight } from "../ui";
 import type { ViewProps } from "./props";
 
-/** One table for a whole year: months I-XII and the days of the chosen month. */
+/** One table for a whole year: months I-XII and the days of the chosen month, or the other way. */
 export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<PageOf<"items">>) {
   const [year, setYear] = useState(today.year);
   const [month, setMonth] = useState(today.month);
@@ -38,6 +38,7 @@ export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<Pa
   const off = days.map((d) => isDayOff(year, month, d));
   const isToday = (d: number) => year === today.year && month === today.month && d === today.day;
   const columns = 1 + 13 + n + 1;
+  const last = page.months === "last";
 
   // A day column is as wide as its longest entry ("×" mostly, sometimes "12,5").
   const rows = store.sheet.rows(page.id);
@@ -52,16 +53,23 @@ export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<Pa
   const statRow = (stat: (typeof stats)[number]) => (
     <tr class="stat" key={stat.stat.label}>
       <th class="name">{stat.stat.label}</th>
-      {stat.months.slice(1).map((text, m) => (
-        <td key={m}>{text}</td>
-      ))}
-      <td class="year">{stat.months[0]}</td>
-      {stat.days.map((text, i) => (
-        <td class={off[i] ? "off" : undefined} key={i}>
-          {text}
-        </td>
-      ))}
-      <td class="year">{stat.months[month]}</td>
+      {inOrder(
+        last,
+        <>
+          {stat.months.slice(1).map((text, m) => (
+            <td key={m}>{text}</td>
+          ))}
+          <td class="year">{stat.months[0]}</td>
+        </>,
+        <>
+          {stat.days.map((text, i) => (
+            <td class={off[i] ? "off" : undefined} key={i}>
+              {text}
+            </td>
+          ))}
+          <td class="year">{stat.months[month]}</td>
+        </>,
+      )}
     </tr>
   );
 
@@ -85,41 +93,57 @@ export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<Pa
         <table class="grid items">
           <colgroup>
             <col class="itemname" />
-            {ROMAN.map((roman) => (
-              <col class="mon" key={roman} />
-            ))}
-            <col class="mon" />
-            {days.map((d, i) => (
-              <col key={d} style={{ width: `${dayWidth[i]}em` }} />
-            ))}
-            <col class="mon" />
+            {inOrder(
+              last,
+              <>
+                {ROMAN.map((roman) => (
+                  <col class="mon" key={roman} />
+                ))}
+                <col class="mon" />
+              </>,
+              <>
+                {days.map((d, i) => (
+                  <col key={d} style={{ width: `${dayWidth[i]}em` }} />
+                ))}
+                <col class="mon" />
+              </>,
+            )}
           </colgroup>
           <thead>
             <tr>
               <th class="name corner" rowSpan={2}>
                 {page.title} {year}
               </th>
-              {ROMAN.map((roman, m) => (
-                <th class={m + 1 === month ? "chosen" : undefined} rowSpan={2} key={roman}>
-                  <button type="button" class="pick" onClick={() => setMonth(m + 1)}>
-                    {roman}
-                  </button>
-                </th>
-              ))}
-              <th rowSpan={2} class="year">
-                {t.year}
-              </th>
-              {days.map((d, i) => (
-                <th
-                  class={`${off[i] ? "off" : ""}${isToday(d) ? " today" : ""}`.trim() || undefined}
-                  key={d}
-                >
-                  {d}
-                </th>
-              ))}
-              <th rowSpan={2} class="year">
-                {MONTH_NAMES[lang][month - 1]}
-              </th>
+              {inOrder(
+                last,
+                <>
+                  {ROMAN.map((roman, m) => (
+                    <th class={m + 1 === month ? "chosen" : undefined} rowSpan={2} key={roman}>
+                      <button type="button" class="pick" onClick={() => setMonth(m + 1)}>
+                        {roman}
+                      </button>
+                    </th>
+                  ))}
+                  <th rowSpan={2} class="year">
+                    {t.year}
+                  </th>
+                </>,
+                <>
+                  {days.map((d, i) => (
+                    <th
+                      class={
+                        `${off[i] ? "off" : ""}${isToday(d) ? " today" : ""}`.trim() || undefined
+                      }
+                      key={d}
+                    >
+                      {d}
+                    </th>
+                  ))}
+                  <th rowSpan={2} class="year">
+                    {MONTH_NAMES[lang][month - 1]}
+                  </th>
+                </>,
+              )}
             </tr>
             <tr class="weekdays">
               {days.map((d, i) => (
@@ -134,7 +158,7 @@ export function ItemsView({ page, store, lang, numbers, today, t }: ViewProps<Pa
             {groups.map((group) => (
               <GroupRows
                 key={group.id}
-                {...{ page, store, numbers, t, year, month, days, off, columns }}
+                {...{ page, store, numbers, t, year, month, days, off, columns, last }}
                 group={group}
                 items={items.filter((item) => item.group === group.id || !page.groups?.length)}
                 showHeader={groups.length > 1 || !!group.label}
@@ -157,12 +181,21 @@ interface GroupProps extends Omit<ViewProps<PageOf<"items">>, "today" | "lang"> 
   days: number[];
   off: boolean[];
   columns: number;
+  last: boolean;
   showHeader: boolean;
 }
 
+/** The twelve months with the year, and the days with the month's total, in the page's order. */
+const inOrder = (last: boolean, months: VNode, days: VNode) => (
+  <>
+    {last ? days : months}
+    {last ? months : days}
+  </>
+);
+
 function GroupRows(props: GroupProps) {
-  const { page, store, numbers, t, group, items, year, month, days, off, columns, showHeader } =
-    props;
+  const { page, store, numbers, t, group, items, year, month, days, off, columns, last } = props;
+  const { showHeader } = props;
   // The empty last row already has the id its item will get, so typing into it keeps the cursor.
   // A row added here and emptied again, letter by letter, gives its id back for the same reason.
   const rows = store.sheet.rows(page.id);
@@ -205,27 +238,34 @@ function GroupRows(props: GroupProps) {
             onChange={(value) => store.set(page.id, item.id, "name", value)}
           />
         </th>
-        {months.slice(1).map((text, m) => (
-          <td class="calc" key={m}>
-            {text}
-          </td>
-        ))}
-        <td class="year">{months[0]}</td>
-        {days.map((d, i) => {
-          const col = dayKey(year, month, d);
-          return (
-            <td class={off[i] ? "off" : undefined} key={d}>
-              <CellInput
-                value={cells.get(col) ?? ""}
-                type="mark"
-                label={`${item.name} ${d}.${month}`}
-                numbers={numbers}
-                onChange={(value) => store.set(page.id, item.id, col, value)}
-              />
-            </td>
-          );
-        })}
-        <td class="year">{months[month]}</td>
+        {inOrder(
+          last,
+          <>
+            {months.slice(1).map((text, m) => (
+              <td class="calc" key={m}>
+                {text}
+              </td>
+            ))}
+            <td class="year">{months[0]}</td>
+          </>,
+          <>
+            {days.map((d, i) => {
+              const col = dayKey(year, month, d);
+              return (
+                <td class={off[i] ? "off" : undefined} key={d}>
+                  <CellInput
+                    value={cells.get(col) ?? ""}
+                    type="mark"
+                    label={`${item.name} ${d}.${month}`}
+                    numbers={numbers}
+                    onChange={(value) => store.set(page.id, item.id, col, value)}
+                  />
+                </td>
+              );
+            })}
+            <td class="year">{months[month]}</td>
+          </>,
+        )}
       </tr>,
     );
   }
@@ -241,14 +281,21 @@ function GroupRows(props: GroupProps) {
           onChange={addItem}
         />
       </th>
-      {ROMAN.map((_, m) => (
-        <td class="calc" key={m} />
-      ))}
-      <td class="year" />
-      {days.map((d, i) => (
-        <td class={off[i] ? "off" : undefined} key={d} />
-      ))}
-      <td class="year" />
+      {inOrder(
+        last,
+        <>
+          {ROMAN.map((_, m) => (
+            <td class="calc" key={m} />
+          ))}
+          <td class="year" />
+        </>,
+        <>
+          {days.map((d, i) => (
+            <td class={off[i] ? "off" : undefined} key={d} />
+          ))}
+          <td class="year" />
+        </>,
+      )}
     </tr>,
   );
   return <>{out}</>;
