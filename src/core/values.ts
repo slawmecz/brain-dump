@@ -97,6 +97,10 @@ export function formatTime(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
+/** Hours as a clock shows them, 60 minutes to the hour: 0.75 as "0:45", -1.5 as "-1:30". */
+export const formatHours = (hours: number): string =>
+  (hours < 0 ? "-" : "") + formatTime(Math.round(Math.abs(hours) * 60));
+
 /** Tidies a typed time ("1330" -> "13:30") and leaves anything else as typed. */
 export function normalizeTime(text: string): string {
   const minutes = parseTime(text);

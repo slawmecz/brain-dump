@@ -849,7 +849,7 @@ test("switching to English leaves every number of a notebook of projects as it w
     return [week, month, ...lines].map((text) => text?.replace(/\s+/g, " "));
   };
   expect(await shown()).toEqual([
-    "1,5 h w tym tygodniu",
+    "1:30 h w tym tygodniu",
     "Dziennik Grudzień · 5,25 km · śr. 81,5 kg",
     "Ten tydzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
     "Grudzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
@@ -863,7 +863,7 @@ test("switching to English leaves every number of a notebook of projects as it w
   await expect(english).toContainText("App language: English.");
   await english.getByRole("button", { name: "Close", exact: true }).click();
   const numbers = [
-    "1,5 h this week",
+    "1:30 h this week",
     "Dziennik December · 5,25 km · avg 81,5 kg",
     "This week · 1 training day · 5,25 km · avg 81,5 kg",
     "December · 1 training day · 5,25 km · avg 81,5 kg",

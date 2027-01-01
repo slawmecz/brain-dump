@@ -30,7 +30,7 @@ import {
   typosIn,
   wordsUsed,
 } from "../core/training";
-import { formatNumber, uncounted } from "../core/values";
+import { formatHours, formatNumber, uncounted } from "../core/values";
 
 type Project = PageOf<"project">;
 
@@ -162,7 +162,10 @@ function Training(props: SectionProps) {
                 ...totals.map(({ field, value, change }) => {
                   const text = totalText(field, value, numbers, t.average);
                   if (change === null || Math.abs(change) < 0.05) return text;
-                  const shown = formatNumber(change, numbers, { sign: true, decimals: 1 });
+                  const shown =
+                    field.id === HOURS
+                      ? (change > 0 ? "+" : "") + formatHours(change)
+                      : formatNumber(change, numbers, { sign: true, decimals: 1 });
                   return `${text} (${shown})`;
                 }),
               ]}

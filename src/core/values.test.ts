@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   amount,
   daysBetween,
+  formatHours,
   formatNumber,
   normalizeTime,
   parseDate,
@@ -157,5 +158,15 @@ describe("numbers on screen", () => {
     expect(formatNumber(-35, "pl", { sign: true })).toBe("-35");
     expect(formatNumber(5, "pl", { sign: true })).toBe("+5");
     expect(formatNumber(3.5, "en")).toBe("3.5");
+  });
+});
+
+describe("hours", () => {
+  it("are shown with 60 minutes to the hour, never as a fraction", () => {
+    expect(formatHours(0.93)).toBe("0:56");
+    expect(formatHours(0.75)).toBe("0:45");
+    expect(formatHours(12)).toBe("12:00");
+    expect(formatHours(-1.5)).toBe("-1:30");
+    expect(formatHours(55 / 60 + 40 / 3600)).toBe("0:56");
   });
 });

@@ -154,7 +154,7 @@ test("a desk with tasks, NOW, the week's hours and today's lines reads well and 
   await box("Sport: Bieg").fill("5K slow pace");
   await box("Sport: Waga").fill("81,4");
   await page.getByRole("heading", { level: 1 }).click();
-  await expect(page.locator(".week-total b")).toHaveText("3,5 h");
+  await expect(page.locator(".week-total b")).toHaveText("3:30 h");
   await settled(page);
   expect.soft(await problems(page), "a full desk").toEqual([]);
   await saveScreen(page, "modern-desk-full");
