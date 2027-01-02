@@ -79,7 +79,7 @@ To start a project, call add_project with its title and a template. Make other c
 
 Write with write_notes, all entries of one request in one call. An entry names a tab by its id, a row and a column:
 - a line of a journal: the tab is the project, the row is the date, as 2027-01-04, and the column is the id of one of the journal's columns. The journal takes days up to the end of next year. Hours that come from Clockify (a project with clockify) can't be written.
-- a new entry in a section of kind "notes": the tab is the project and the row is the section's id and /new1, as findings/new1 (/new2 for a second one), with entries in the columns title and text. Entries already there can't be changed.
+- a new entry in a section of kind "notes": the tab is the project and the row is the section's id and /new1, as findings/new1 (/new2 for a second one), with entries in the columns title and text. Entries already there can't be changed. A new quote in a section of kind "quotes" is written the same way, in the column text only.
 - a to-do: the tab is the desk. A new one is the row new1 (new2 for a second one) with its text in the column task. One already there has its whole text as its row. To tick it off, write the day it was done, usually today, in its column done, and only when the owner says it is done. Today's date in its column now lifts it into the short list of what is being done now. An empty value takes either back.
 Count dates from today, given at the end. If write_notes says a cell already holds other text, tell the owner what is there and ask whether to replace it or add to it; only after they answer, write again with replace true and the whole new text. Then say exactly what you wrote where, with the names the owner sees: the project, the date and the column label, or the to-do.
 
@@ -89,10 +89,11 @@ The layout format:
 - Layout: {v: 1, lang: "pl" | "en", numbers (optional, the app keeps it when lang changes: leave it as it is), fontSize: 16 to 40 (text size in px, 20 is normal), pages: the tabs, in order, templates (optional)}.
 - The first page is the desk: {id, kind: "desk", title}. It shows the to-do list and today's line of every project; only its title can change.
 - A project: {id, kind: "project", title (up to 40 characters), note (optional): a line under the title, hidden (optional): true, sections: 1 to 12}.
-- A section: {id, title, kind: "journal" | "notes", hint (optional): what an entry should hold, shown where one is added, hidden (optional): true}. A project has one journal at most.
+- A section: {id, title, kind: "journal" | "notes" | "quotes", hint (optional): what an entry should hold, shown where one is added, hidden (optional): true}. A project has one journal at most.
 - A journal has a line a day. fields: 1 to 4 columns [{id, label (up to 60 characters), type: "text" | "number", unit (optional, up to 10 characters, shown after a number), total (optional, numbers only): "sum" | "avg" for the month}]. On the desk, a number column with the id "hours" adds up the week.
 - A section of kind "notes" holds entries, each a title and a text.
-- templates (optional, up to 12): [{id, title, sections: as above, without id and hidden}]. A new project starts from one of them or from a built-in template: research, sport or blank.`;
+- A section of kind "quotes" holds quotes, each a text alone, shown whole, newest first, with the day it was written. A project of nothing but quotes shows them all under its title.
+- templates (optional, up to 12): [{id, title, sections: as above, without id and hidden}]. A new project starts from one of them or from a built-in template: research, sport, blank, or quotes (one section of quotes).`;
 
 const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
@@ -190,7 +191,7 @@ const ADD_PROJECT: Anthropic.Beta.BetaTool = {
       title: { type: "string", description: "The project's name, up to 40 characters" },
       template: {
         type: "string",
-        description: "research, sport, blank, or the id of one of the notebook's templates",
+        description: "research, sport, blank, quotes, or the id of one of the notebook's templates",
       },
     },
     required: ["title", "template"],

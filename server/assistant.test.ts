@@ -594,6 +594,22 @@ describe("assistant", () => {
     expect(results(second)).toMatchObject([{ content: "Saved.", is_error: false }]);
   });
 
+  it("starts a project of quotes, for which an older app is asked to update", async () => {
+    const { ask, browser, user } = await setup(
+      [tool("add_project", { title: "Cytaty", template: "quotes" }), text("Dodałem projekt.")],
+      {},
+      projects(),
+    );
+    expect((await ask("Dodaj projekt na cytaty")).status).toBe(200);
+    const sync = (app: number) =>
+      browser.call("/sync", { app, user: user.id, cursor: 0, layoutVersion: 0, cells: [] });
+    expect((await sync(6)).status).toBe(426);
+    const reply = (await (await sync(7)).json()) as { layout: { data: Layout } };
+    const added = reply.layout.data.pages.at(-1) as PageOf<"project">;
+    expect(added).toMatchObject({ kind: "project", title: "Cytaty" });
+    expect(added.sections).toEqual([{ id: "cytaty", title: "Cytaty", kind: "quotes" }]);
+  });
+
   it("hands a template it doesn't know back to the model, and saves nothing", async () => {
     const { ask, claude, current } = await setup(
       [tool("add_project", { title: "Obiady", template: "cooking" }), text("Nie ma takiego.")],
