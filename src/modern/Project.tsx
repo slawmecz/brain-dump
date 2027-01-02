@@ -30,7 +30,7 @@ import {
   typosIn,
   wordsUsed,
 } from "../core/training";
-import { formatNumber, uncounted } from "../core/values";
+import { formatHours, formatNumber, uncounted } from "../core/values";
 
 type Project = PageOf<"project">;
 
@@ -41,7 +41,10 @@ const OLDER_DAYS_ON_PAGE = 7;
 
 export interface ProjectProps {
   page: Project;
-  /** The section shown alone, with all it holds: the part of the address after the slash. */
+  /**
+   * The part of the address after the slash: a section shown alone, with all it holds, and
+   * after another slash one of its entries, opened and brought into view.
+   */
   only: string | undefined;
   store: Store;
   lang: Lang;
@@ -55,6 +58,8 @@ interface SectionProps extends Omit<ProjectProps, "only"> {
   section: Section;
   /** On the section's own page: everything it holds. */
   all: boolean;
+  /** The row of the entry the address opens, or "". */
+  target: string;
 }
 
 const address = (page: Project, section?: Section) =>
@@ -64,10 +69,21 @@ const address = (page: Project, section?: Section) =>
 export function ProjectPage({ page, only, ...rest }: ProjectProps) {
   const top = useRef<HTMLDivElement>(null);
   const sections = page.sections.filter((s) => !s.hidden);
-  const alone = sections.find((s) => s.id === only);
+  const [sectionId, entryId] = (only ?? "").split("/");
+  const alone = sections.find((s) => s.id === sectionId);
+  const target = alone && entryId ? `${alone.id}/${entryId}` : "";
+  // A project of nothing but quotes shows them all under its name, which a heading would repeat.
+  const whole =
+    alone ?? (sections.length === 1 && sections[0].kind === "quotes" ? sections[0] : undefined);
 
-  // A section opened from the page starts at its top, and so does the page coming back.
-  useEffect(() => top.current?.scrollTo(0, 0), [only]);
+  // A section opened from the page starts at its top, and so does the page coming back; an
+  // entry opened from the line of its day is brought into view.
+  useEffect(() => {
+    const entries = [...(top.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const entry = target && entries.find((e) => e.dataset.row === target);
+    if (entry) entry.scrollIntoView({ block: "start" });
+    else top.current?.scrollTo(0, 0);
+  }, [only]);
 
   return (
     <div class="modern-page" ref={top}>
@@ -93,15 +109,17 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
             ))}
           </p>
         )}
-        {(alone ? [alone] : sections).map((section) => {
-          const props = { ...rest, page, section, all: !!alone };
+        {(whole ? [whole] : sections).map((section) => {
+          const props = { ...rest, page, section, all: !!whole, target };
           return section.kind === "journal" ? (
             <Fragment key={section.id}>
               <Journal {...props} />
               {!alone && section.fields?.some((f) => f.id === TRAINING) && <Training {...props} />}
             </Fragment>
           ) : (
-            <Notes key={section.id} {...props} />
+            // Opened at an entry, a section is drawn anew: the entry is open before it is brought
+            // into view, also when the project page showed it a moment ago.
+            <Notes key={target || section.id} {...props} />
           );
         })}
       </article>
@@ -162,7 +180,10 @@ function Training(props: SectionProps) {
                 ...totals.map(({ field, value, change }) => {
                   const text = totalText(field, value, numbers, t.average);
                   if (change === null || Math.abs(change) < 0.05) return text;
-                  const shown = formatNumber(change, numbers, { sign: true, decimals: 1 });
+                  const shown =
+                    field.id === HOURS
+                      ? (change > 0 ? "+" : "") + formatHours(change)
+                      : formatNumber(change, numbers, { sign: true, decimals: 1 });
                   return `${text} (${shown})`;
                 }),
               ]}
@@ -571,13 +592,13 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, used,
   );
 }
 
-/** Under a day, the entries made that day. */
+/** Under a day, the entries made that day: each opens its section, open at that entry. */
 function MadeThatDay({ page, made }: { page: Project; made: Made[] | undefined }) {
   if (!made) return null;
   return (
     <p class="made">
-      {made.map(({ section, title, row }) => (
-        <a key={row} href={address(page, section)}>
+      {made.map(({ title, row }) => (
+        <a key={row} href={`#${page.id}/${row}`}>
           {title}
         </a>
       ))}
@@ -669,9 +690,11 @@ function madeOn({ store, page }: SectionProps) {
   return found;
 }
 
-/** Entries, newest first, under a line that adds one. */
+/** Entries, newest first, under a line that adds one: notes under their titles, or quotes. */
 function Notes(props: SectionProps) {
   const { page, section, store, t, all } = props;
+  const quotes = section.kind === "quotes";
+  const Entry = quotes ? QuoteEditor : EntryEditor;
   // The new entry's row, made by the first key pressed in the add line, so the entry is dated
   // by when it was written. It stays in that line, with the cursor, until the cursor leaves.
   const adding = useRef("");
@@ -688,26 +711,26 @@ function Notes(props: SectionProps) {
   const shown = all ? entries : entries.slice(0, ENTRIES_ON_PAGE);
   const begin = () => (adding.current ||= `${section.id}/${newRowId()}`);
   return (
-    <section class="notes">
+    <section class={quotes ? "quotes" : "notes"}>
       {!all && (
         <h2>
           <a href={address(page, section)}>{section.title}</a>
         </h2>
       )}
-      <EntryEditor
+      <Entry
         key="add"
         {...props}
         row={adding.current}
         begin={begin}
-        label={t.newEntry(section.title)}
-        placeholder={section.hint ?? t.entryHint}
+        label={quotes ? t.newQuote : t.newEntry(section.title)}
+        placeholder={section.hint ?? (quotes ? t.quoteHint : t.entryHint)}
         onLeave={() => {
           adding.current = "";
           moved((n) => n + 1);
         }}
       />
       {shown.map((entry) => (
-        <EntryEditor
+        <Entry
           key={entry.row}
           {...props}
           row={entry.row}
@@ -718,10 +741,43 @@ function Notes(props: SectionProps) {
       ))}
       {!all && entries.length > shown.length && (
         <a class="all" href={address(page, section)}>
-          {t.allEntries(entries.length)}
+          {quotes ? t.allQuotes(entries.length) : t.allEntries(entries.length)}
         </a>
       )}
     </section>
+  );
+}
+
+/**
+ * A quote: its words, in a box that wraps and grows with them, and the day it was written. It
+ * has no title and nothing to open: the whole quote is always there.
+ */
+function QuoteEditor(props: EntryProps) {
+  const { page, row, store, lang, numbers, today, t, at, begin, label, placeholder } = props;
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      class={begin ? "quote new" : "quote"}
+      ref={box}
+      onFocusIn={() => props.onEnter?.()}
+      onFocusOut={(e) => {
+        if (box.current?.contains(e.relatedTarget as Node | null)) return;
+        props.onLeave?.();
+      }}
+    >
+      <CellInput
+        value={row ? store.sheet.get(page.id, row, "text") : ""}
+        onChange={(value) => {
+          const target = row || begin?.();
+          if (target) store.set(page.id, target, "text", value);
+        }}
+        label={label ?? t.quote}
+        placeholder={placeholder}
+        numbers={numbers}
+        multiline
+      />
+      {at ? <span class="date">{shortDate(at, lang, today.year)}</span> : null}
+    </div>
   );
 }
 
@@ -738,23 +794,30 @@ interface EntryProps extends SectionProps {
 }
 
 /**
- * An entry: its title, and its text under it. The text shows its addresses as links, and is
- * a box to type in while the cursor is in the entry. Both wrap, so nothing is cut off on a phone.
+ * An entry: its title, and its text under it, shut until it is opened, so a section reads as a
+ * list of titles. The text shows its addresses as links, and is a box to type in while the
+ * cursor is in the entry. Both wrap, so nothing is cut off on a phone.
  */
 function EntryEditor(props: EntryProps) {
   const { page, row, store, lang, numbers, today, t, at, begin, label, placeholder } = props;
   const title = row ? store.sheet.get(page.id, row, "title") : "";
   const text = row ? store.sheet.get(page.id, row, "text") : "";
   const [inside, setInside] = useState(false);
+  // An entry being written is open, and so is one the address opens; one the cursor goes into
+  // opens too, and each stays so until shut.
+  const [open, setOpen] = useState(!!begin || (!!row && row === props.target));
   const box = useRef<HTMLDivElement>(null);
   const toText = useRef(false);
 
   const textBox = () => box.current?.querySelector<HTMLElement>(":scope > textarea");
 
+  // Kept until the box is there: a redraw in between, as when the sign loses the cursor, would
+  // otherwise use it up.
   useEffect(() => {
-    if (!toText.current) return;
+    const area = textBox();
+    if (!toText.current || !area) return;
     toText.current = false;
-    textBox()?.focus();
+    area.focus();
   });
 
   const set = (col: string) => (value: string) => {
@@ -765,8 +828,12 @@ function EntryEditor(props: EntryProps) {
     <div
       class={begin ? "entry new" : "entry"}
       ref={box}
-      onFocusIn={() => {
-        setInside(true);
+      data-row={row || undefined}
+      onFocusIn={(e) => {
+        // The sign opens the text to read; a box the cursor goes into opens it to type in.
+        const typing = !(e.target as Element).closest(".fold");
+        setInside(typing);
+        if (typing) setOpen(true);
         props.onEnter?.();
       }}
       onFocusOut={(e) => {
@@ -782,6 +849,19 @@ function EntryEditor(props: EntryProps) {
       }}
     >
       <div class="entry-head">
+        {!begin && (text || open) ? (
+          <button
+            type="button"
+            class="fold"
+            aria-expanded={open}
+            aria-label={open ? t.closeEntry(title) : t.openEntry(title)}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "▾" : "▸"}
+          </button>
+        ) : (
+          <span class="fold" />
+        )}
         <CellInput
           value={title}
           onChange={set("title")}
@@ -792,7 +872,7 @@ function EntryEditor(props: EntryProps) {
         />
         {at ? <span class="date">{shortDate(at, lang, today.year)}</span> : null}
       </div>
-      {inside && (title || text || !begin) ? (
+      {!open ? null : inside && (title || text || !begin) ? (
         <CellInput
           value={text}
           onChange={set("text")}

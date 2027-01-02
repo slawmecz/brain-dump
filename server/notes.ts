@@ -134,7 +134,8 @@ export async function writeNotes(
     const sections = page.sections.filter((s) => !s.hidden);
     const slash = row.indexOf("/");
     if (slash >= 0) {
-      const notes = sections.filter((s) => s.kind === "notes");
+      // Notes, each a title and a text, or quotes, each a text alone.
+      const notes = sections.filter((s) => s.kind !== "journal");
       const section = notes.find((s) => s.id === row.slice(0, slash));
       if (!section) {
         const ids = notes.map((s) => s.id).join(", ");
@@ -149,6 +150,8 @@ export async function writeNotes(
           problem: `Entries already in ${section.title} can't be changed; a new one is ${section.id}/new1.`,
         };
       }
+      if (section.kind === "quotes" && column !== "text")
+        return { problem: `A quote in ${section.title} is a text alone, in the column text.` };
       if (column !== "title" && column !== "text")
         return { problem: `An entry in ${section.title} has a title and a text, not ${column}.` };
       return `${section.id}/${newRow(page, row)}`;

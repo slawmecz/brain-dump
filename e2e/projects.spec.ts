@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { dayKey } from "../src/core/dates";
+import { dayKey, shortDate } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
 import {
   fillSport,
@@ -7,6 +7,7 @@ import {
   openNewProject,
   projectsNotebook,
   saveCopy,
+  saveScreen,
   sentToServer,
   sportBox,
   tabLink,
@@ -442,6 +443,11 @@ test("a new entry keeps the cursor, then goes to the top with its links and unde
   await page.getByRole("heading", { level: 1 }).click();
   await expect(add).toHaveValue("");
   expect(await titles(page, "Wyniki")).toEqual(["Loader bug"]);
+  // Left, the entry shows its title only; the sign before it opens the text and shuts it.
+  await expect(findings.locator(".body")).toHaveCount(0);
+  await findings.getByRole("button", { name: "Pokaż treść: Loader bug" }).click();
+  const fold = findings.getByRole("button", { name: "Ukryj treść: Loader bug" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
   const link = findings.getByRole("link", { name: "https://example.org/runs/41" });
   await expect(link).toHaveAttribute("href", "https://example.org/runs/41");
   await expect(link).toHaveAttribute("target", "_blank");
@@ -450,12 +456,16 @@ test("a new entry keeps the cursor, then goes to the top with its links and unde
   await expect(page.getByRole("heading", { level: 2, name: /^Wyniki/ })).toHaveText("Wyniki");
   await expect(page.locator(".made").getByRole("link", { name: "Loader bug" })).toHaveAttribute(
     "href",
-    /^#badania_[a-z0-9]{4}\/wyniki$/,
+    /^#badania_[a-z0-9]{4}\/wyniki\/[0-9a-z]{13}$/,
   );
 
   // A click on the text opens it for typing again; a click on the link would open the link.
   await findings.locator(".body").click({ position: { x: 5, y: 5 } });
   await expect(text).toBeFocused();
+  await fold.click();
+  await expect(findings.getByRole("button", { name: "Pokaż treść: Loader bug" })).toBeVisible();
+  await expect(text).toHaveCount(0);
+  await expect(findings.locator(".body")).toHaveCount(0);
 });
 
 test("an entry keeps its place while it is cleared and typed again, and goes when left empty", async ({
@@ -539,6 +549,64 @@ test("a section opens alone with all its entries, and leads back to its project"
   await expect(page.getByRole("button", { name: /^Wcześniej/ })).toBeVisible();
 });
 
+test("an entry's name under its day opens its section with that entry open and in sight", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const write = async (title: string, text: string) => {
+    const add = box(page, "Nowy wpis: Wyniki");
+    await add.fill(title);
+    await add.press("Enter");
+    await section(page, "Wyniki").getByRole("textbox", { name: "Treść" }).fill(text);
+    await page.getByRole("heading", { level: 1 }).click();
+  };
+  await write("Opacity reset", "Thin parts fade after a reset.");
+  const long = Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`).join("\n");
+  for (let n = 1; n <= 14; n++) {
+    if (n === 10) await write("Run 10", long);
+    else await addEntry(page, "Wyniki", `Run ${n}`);
+  }
+
+  const link = page.locator(".made").getByRole("link", { name: "Opacity reset" });
+  await expect(link).toHaveAttribute("href", /^#badania_[a-z0-9]{4}\/wyniki\/[0-9a-z]{13}$/);
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Wyniki" })).toBeVisible();
+  // The oldest of fifteen, at the bottom: open and in sight, while the others stay shut.
+  const fold = page.getByRole("button", { name: "Ukryj treść: Opacity reset" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  const opened = page.locator(".entry", { has: fold });
+  await expect(opened.locator(".body")).toHaveText("Thin parts fade after a reset.");
+  await expect(opened).toBeInViewport();
+  await expect(page.locator(".entry .body")).toHaveCount(1);
+  const scrolled = () => page.locator(".modern-page").evaluate((el) => el.scrollTop);
+  expect(await scrolled()).toBeGreaterThan(0);
+
+  // Back on the project, the section's own link starts at its top, every entry shut.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Badania" })).toBeVisible();
+  await page.locator(".outline").getByRole("link", { name: "Wyniki" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Wyniki" })).toBeVisible();
+  await expect(page.locator(".entry .body")).toHaveCount(0);
+  expect(await scrolled()).toBe(0);
+
+  // One of the newest, which the project page shows as well, opens at the top of the screen.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Badania" })).toBeVisible();
+  await page.locator(".made").getByRole("link", { name: "Run 10" }).click();
+  const tenth = page.locator(".entry", {
+    has: page.getByRole("button", { name: "Ukryj treść: Run 10" }),
+  });
+  await expect(tenth.locator(".body")).toContainText("Step 30");
+  const fromTop = () =>
+    tenth.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top - el.closest(".modern-page")!.getBoundingClientRect().top,
+    );
+  await expect.poll(async () => Math.abs(await fromTop())).toBeLessThan(1.5);
+});
+
 test("the desk makes a project from a template, or a plain one with Enter, behind one button", async ({
   page,
   baseURL,
@@ -586,6 +654,60 @@ test("the desk makes a project from a template, or a plain one with Enter, behin
     "Bieganie",
     "Viewer app",
   ]);
+});
+
+test("a project of quotes shows each whole, newest first, with the day it was written", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
+  await box(page, "Nazwa nowego projektu").fill("Na co dzień");
+  await page.getByRole("button", { name: "Cytaty", exact: true }).click();
+  await expect(tabLink(page, "Na co dzień")).toHaveAttribute("aria-current", "page");
+  // Nothing but quotes: the project's name, and no heading or outline saying it again.
+  await expect(page.getByRole("heading", { level: 1, name: "Na co dzień" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await expect(page.locator(".outline")).toHaveCount(0);
+
+  const add = box(page, "Nowy cytat");
+  await expect(add).toHaveAttribute("placeholder", "Dodaj cytat");
+  await add.click();
+  await page.keyboard.type("Kto pyta, nie błądzi.");
+  // Enter starts a new line, as for whose words they are.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("przysłowie");
+  await expect(add).toBeFocused();
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(add).toHaveValue("");
+
+  const quotes = box(page, "Cytat");
+  const values = () =>
+    quotes.evaluateAll((boxes) => boxes.map((b) => (b as HTMLTextAreaElement).value));
+  await expect.poll(values).toEqual(["Kto pyta, nie błądzi.\nprzysłowie"]);
+  const today = shortDate(Date.now(), "pl", new Date().getFullYear());
+  await expect(page.locator(".quote:not(.new) .date")).toHaveText([today]);
+  // Nothing to open: the whole quote is there, in a box as tall as its two lines.
+  await expect(page.locator(".quote .fold")).toHaveCount(0);
+  const height = await quotes.evaluate((b) => b.getBoundingClientRect().height);
+  const line = await add.evaluate((b) => b.getBoundingClientRect().height);
+  expect(height).toBeGreaterThan(line * 1.6);
+
+  await add.fill("Carpe diem.");
+  await add.blur();
+  await expect.poll(values).toEqual(["Carpe diem.", "Kto pyta, nie błądzi.\nprzysłowie"]);
+
+  // A quote changes in place; emptied, it keeps its place until the cursor leaves it.
+  await quotes.first().fill("Carpe diem, quam minimum credula postero.");
+  await quotes.nth(1).fill("");
+  await expect.poll(values).toEqual(["Carpe diem, quam minimum credula postero.", ""]);
+  await quotes.nth(1).blur();
+  await expect.poll(values).toEqual(["Carpe diem, quam minimum credula postero."]);
+  await saveScreen(page, "quotes");
+
+  await page.reload();
+  await expect.poll(values).toEqual(["Carpe diem, quam minimum credula postero."]);
+  await expect(page.locator(".quote:not(.new) .date")).toHaveText([today]);
 });
 
 test("a copy on disk has the tasks, the journal and each section as tables, words and all", async ({
@@ -849,7 +971,7 @@ test("switching to English leaves every number of a notebook of projects as it w
     return [week, month, ...lines].map((text) => text?.replace(/\s+/g, " "));
   };
   expect(await shown()).toEqual([
-    "1,5 h w tym tygodniu",
+    "1:30 h w tym tygodniu",
     "Dziennik Grudzień · 5,25 km · śr. 81,5 kg",
     "Ten tydzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
     "Grudzień · 1 dzień treningu · 5,25 km · śr. 81,5 kg",
@@ -863,7 +985,7 @@ test("switching to English leaves every number of a notebook of projects as it w
   await expect(english).toContainText("App language: English.");
   await english.getByRole("button", { name: "Close", exact: true }).click();
   const numbers = [
-    "1,5 h this week",
+    "1:30 h this week",
     "Dziennik December · 5,25 km · avg 81,5 kg",
     "This week · 1 training day · 5,25 km · avg 81,5 kg",
     "December · 1 training day · 5,25 km · avg 81,5 kg",

@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
 import { monthName, shortDate } from "../src/core/dates";
+import { newRowId } from "../src/core/sheet";
 import { projectsNotebook, readPage, saveScreen, sentToServer, tabLink } from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
@@ -106,8 +107,20 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   await expect(view).toHaveTitle("Badania");
   await expect(view.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
   const month = monthName({ year: thisYear, month: new Date().getMonth() + 1 }, "pl", thisYear);
-  await expect(view.locator(".journal h3")).toHaveText([`${month} · 3 h`]);
-  await expect(view.locator(".day .values")).toHaveText(["3 h · Loader fixed"]);
+  await expect(view.locator(".journal h3")).toHaveText([`${month} · 3:00 h`]);
+  // A day as the owner sees it: its boxes, and under them the finding made that day, which
+  // opens its section at that finding, as in the app.
+  await expect(view.locator(".day .box")).toHaveText(["3 h", "Loader fixed"]);
+  await expect(view.locator(".day .made p")).toHaveText("Loader bug Wyniki");
+  const made = view.locator(".day .made").getByRole("link", { name: "Loader bug" });
+  await expect(made).toHaveAttribute("href", new RegExp(`^#${key}/wyniki/[0-9a-z]{13}$`));
+  await made.click();
+  await expect(view.getByRole("heading", { level: 1 })).toHaveText("Wyniki");
+  await expect(view.locator(".entry p")).toHaveText(FINDING);
+  await expect(view.locator(".entry")).toBeInViewport();
+  await saveScreen(view, "share-day-opened");
+  await view.goBack();
+  await expect(view.getByRole("heading", { level: 1 })).toHaveText("Badania");
   await expect(view.locator(".outline")).toHaveText(
     "Dziennik · Wyniki · Literatura · Zrozumienie · Pomysły",
   );
@@ -115,6 +128,10 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   // The finding is text: nothing in it runs, and only the web address is a link.
   const entry = view.locator(".entry");
   await expect(entry.locator("h3")).toHaveText(`Loader bug${today}`);
+  // A section is a list of titles: an entry's text opens with a click on it.
+  await expect(entry.locator("p")).toBeHidden();
+  await entry.locator("summary").click();
+  await expect(entry.locator("p")).toBeVisible();
   await expect(view.locator('a[href^="javascript"]')).toHaveCount(0);
   await expect(view.locator("article script, article img")).toHaveCount(0);
   expect(await view.evaluate(() => (window as { ran?: number }).ran)).toBeUndefined();
@@ -201,6 +218,70 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   await expect(view.getByText(GONE)).toBeVisible();
   await expect(view.locator("article")).toHaveCount(0);
   await reader.close();
+});
+
+test("a linked project of quotes shows each whole, newest first, with its day", async ({
+  page,
+}) => {
+  const thisYear = new Date().getFullYear();
+  const first = new Date(thisYear, 0, 1, 9).getTime();
+  const second = new Date(thisYear, 0, 2, 9).getTime();
+  const project = {
+    lang: "pl",
+    numbers: "pl",
+    title: "Na co dzień",
+    sections: [{ id: "cytaty", title: "Cytaty", kind: "quotes" }],
+    cells: [
+      { row: `cytaty/${newRowId(first)}`, col: "text", value: "Kto pyta, nie błądzi.\nprzysłowie" },
+      { row: `cytaty/${newRowId(second)}`, col: "text", value: "Carpe diem." },
+    ],
+  };
+  await page.route("**/api/share", (route) => route.fulfill({ json: project }));
+  await page.goto(`/share#${"A".repeat(22)}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Na co dzień");
+  // Nothing but quotes: no heading saying it again, and nothing to open.
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await expect(page.locator("details")).toHaveCount(0);
+  await expect(page.locator(".quote p")).toHaveText([
+    "Carpe diem.",
+    /^Kto pyta, nie błądzi\.\s+przysłowie$/,
+  ]);
+  await expect(page.locator(".quote .date")).toHaveText([
+    shortDate(second, "pl", thisYear),
+    shortDate(first, "pl", thisYear),
+  ]);
+  const facts = await readPage(page);
+  expect(facts.texts.filter((t) => t.fontSize < 16)).toEqual([]);
+  await saveScreen(page, "share-quotes");
+});
+
+test("a linked entry far down a long section opens at the top of the screen", async ({ page }) => {
+  // Fifty findings made one morning, newest first: run 25 has half of them above it.
+  const start = new Date(2026, 5, 30, 9).getTime();
+  const rows = Array.from({ length: 50 }, (_, n) => `wyniki/${newRowId(start + n * 60_000)}`);
+  const project = {
+    lang: "pl",
+    numbers: "pl",
+    title: "Badania",
+    sections: [
+      { id: "dziennik", title: "Dziennik", kind: "journal" },
+      { id: "wyniki", title: "Wyniki", kind: "notes" },
+    ],
+    cells: rows.flatMap((row, n) => [
+      { row, col: "title", value: `Run ${n + 1}` },
+      { row, col: "text", value: `What run ${n + 1} showed.` },
+    ]),
+  };
+  await page.route("**/api/share", (route) => route.fulfill({ json: project }));
+  await page.goto(`/share#${"A".repeat(22)}`);
+  await page.locator(".day .made").getByRole("link", { name: "Run 25" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Wyniki");
+  const opened = page.locator(".entry[open]");
+  await expect(opened).toHaveCount(1);
+  await expect(opened.locator("h3")).toHaveText(/^Run 25/);
+  await expect(opened.locator("p")).toHaveText("What run 25 showed.");
+  const fromTop = () => opened.evaluate((el) => el.getBoundingClientRect().top);
+  await expect.poll(async () => Math.abs(await fromTop())).toBeLessThan(1.5);
 });
 
 test("the page says when a link opens nothing, is used up for today or can't be reached", async ({

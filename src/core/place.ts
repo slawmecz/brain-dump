@@ -213,9 +213,11 @@ export function cellPlace(
         break;
       }
       const section = page.sections.find((s) => s.id === row.slice(0, slash));
+      // A quote has no title: its first words say which one it is.
+      const name = sheet.get(page.id, row, section?.kind === "quotes" ? "text" : "title");
       where = [
         section?.title ?? row.slice(0, slash),
-        short(sheet.get(page.id, row, "title")) || w.entry,
+        short(name) || w.entry,
         w.entryColumns[col] ?? col,
       ];
       break;

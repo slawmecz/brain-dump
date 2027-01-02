@@ -8,7 +8,7 @@ import { tasksOf, weekHours, weekNumber, type Task } from "../core/desk";
 import type { Layout, PageOf, Template } from "../core/layout";
 import { newRowId } from "../core/sheet";
 import { builtInTemplates, newId, projectFrom } from "../core/starters";
-import { formatNumber } from "../core/values";
+import { formatHours } from "../core/values";
 import { Boxes } from "./Project";
 
 export interface DeskProps {
@@ -76,13 +76,13 @@ function Head({ store, lang, numbers, today, t }: Parts) {
                   {WEEKDAYS[lang][new Date(year, month - 1, day).getDay()]}
                 </span>
                 <span class="hours-bar" style={{ "--height": `${height}%` }} />
-                <span class="hours">{hours ? formatNumber(hours, numbers) : ""}</span>
+                <span class="hours">{hours ? formatHours(hours) : ""}</span>
               </li>
             );
           })}
         </ol>
         <p class="week-total">
-          <b>{formatNumber(week.total, numbers)} h</b> {t.thisWeek}
+          <b>{formatHours(week.total)} h</b> {t.thisWeek}
         </p>
       </div>
     </header>

@@ -74,7 +74,7 @@ test("a project takes its hours from Clockify: shown in its journal and on the d
   await tabLink(page, "Biurko").click();
   await expect(box(page, "Badania: Godziny, Clockify")).toHaveValue("1:30");
   const week = page.getByRole("list", { name: "Godziny w tym tygodniu" });
-  await expect(week.locator(".today .hours")).toHaveText("1,5");
+  await expect(week.locator(".today .hours")).toHaveText("1:30");
 
   await menu(page, "Historia");
   const history = page.getByRole("complementary", { name: "Historia" });

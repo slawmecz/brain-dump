@@ -348,6 +348,39 @@ describe("tables", () => {
     expect(english[2].header).toEqual(["Date", "Title", "Text"]);
   });
 
+  it("gives a section of quotes a table of the day each was written and the quote", () => {
+    const life: PageOf<"project"> = {
+      id: "life",
+      kind: "project",
+      title: "Na co dzień",
+      sections: [{ id: "quotes", title: "Cytaty", kind: "quotes" }],
+    };
+    const monday = newRowId(Date.UTC(2027, 0, 4, 9));
+    const tuesday = newRowId(Date.UTC(2027, 0, 5, 9));
+    const sheet = sheetWith("life", {
+      [`quotes/${tuesday}`]: { text: "Carpe diem." },
+      [`quotes/${monday}`]: { text: "Festina lente,\nmówili Rzymianie." },
+      [`quotes/${newRowId(Date.UTC(2027, 0, 6, 9))}`]: { title: "nie cytat" },
+    });
+    const desk = { id: "desk", kind: "desk", title: "Biurko" } as const;
+    const [, quotes] = pageTables(layoutOf([desk, life]), sheet, today);
+    expect([quotes.file, quotes.name + quotes.suffix]).toEqual([
+      "life-quotes",
+      "Na co dzień (Cytaty)",
+    ]);
+    expect(quotes.header).toEqual(["Data", "Cytat"]);
+    expect(quotes.rows).toEqual([
+      [{ year: 2027, month: 1, day: 4 }, "Festina lente,\nmówili Rzymianie."],
+      [{ year: 2027, month: 1, day: 5 }, "Carpe diem."],
+    ]);
+    const english = pageTables(layoutOf([desk, life], "en"), sheet, today);
+    expect(english[1].header).toEqual(["Date", "Quote"]);
+    // A title is no part of a quote: it goes to the list of what the tables don't show.
+    const shown = shownBy(layoutOf([desk, life]), sheet);
+    expect(shown({ page: "life", row: `quotes/${monday}`, col: "text", value: "x" })).toBe(true);
+    expect(shown({ page: "life", row: `quotes/${monday}`, col: "title", value: "x" })).toBe(false);
+  });
+
   it("tells which stored cells the tables show", () => {
     const layout = layoutOf([
       {

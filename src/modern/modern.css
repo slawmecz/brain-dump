@@ -521,6 +521,21 @@ html.modern .assistant textarea {
   width: calc(100% + 1rem);
 }
 
+/* The sign that opens an entry's text and shuts it again; the text stands under the title. */
+.entry .fold {
+  flex: 0 0 1.2rem;
+  margin-right: -0.4rem;
+  padding: 0.1rem 0 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 1.3em;
+  line-height: 1.1;
+  text-align: left;
+  cursor: pointer;
+}
+
 .entry-head .cell {
   flex: 1;
   margin-right: 0;
@@ -544,6 +559,32 @@ html.modern .assistant textarea {
   overflow-wrap: anywhere;
   color: var(--ink-2);
   cursor: text;
+}
+
+/* A quote: all its words, and the day it was written at the end of its first line. */
+.quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.quote.new {
+  border-bottom-style: dashed;
+}
+
+.quote .cell {
+  flex: 1;
+  margin-left: -0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.quote .date {
+  padding-top: 0.25rem;
+  line-height: 1.35;
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 
 /* The Sport template's summary: a line a week or month with the parts trained under it, then
@@ -1186,4 +1227,13 @@ html.modern .assistant textarea {
 .share-links h3 {
   margin: 1.4rem 0 0;
   font-size: 1rem;
+}
+
+.entry > .body,
+.entry > .cell {
+  margin-left: 1.3rem;
+}
+
+.entry > .cell {
+  width: calc(100% - 0.8rem);
 }

@@ -56,20 +56,103 @@ footer {
   font-size: 1rem;
 }
 
+/* A day as the owner sees it: the date, a box for each column, the entries made that day. */
 .day {
-  display: flex;
-  gap: 1rem;
-  padding: 0.3rem 0;
+  display: grid;
+  grid-template-columns: var(--columns);
+  column-gap: 0.7rem;
+  align-items: start;
+  padding: 0.4rem 0;
   border-bottom: 1px solid #2b343a;
 }
 
 .day .date {
-  flex: 0 0 3rem;
+  padding-top: 0.3rem;
+  white-space: nowrap;
 }
 
-.day .values,
+.day .box {
+  min-width: 0;
+  min-height: 2.2rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #2b343a;
+  border-radius: 0.4rem;
+  background: #171c20;
+}
+
+.day .box.number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.day .box,
 .entry p {
   white-space: pre-wrap;
+}
+
+.day .made {
+  grid-column: 2 / -1;
+  margin-top: 0.3rem;
+}
+
+/* An entry shows its title; a click opens its text and shuts it again. */
+summary {
+  width: fit-content;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "▸";
+  display: inline-block;
+  width: 1.1em;
+  color: #ffc247;
+}
+
+details[open] > summary::before {
+  content: "▾";
+}
+
+.entry summary {
+  display: flex;
+}
+
+.entry summary h3 {
+  display: inline;
+}
+
+/* An entry made that day opens its section at that entry, as in the app. */
+.day .made p {
+  margin: 0.1rem 0 0;
+}
+
+.day .made a::before {
+  content: "›";
+  display: inline-block;
+  width: 1.1em;
+  color: #ffc247;
+}
+
+.day .made .section {
+  margin-left: 0.3rem;
+  color: #a8b3b8;
+}
+
+/* On a phone the date stands over the boxes, which share the width. */
+@media (max-width: 30rem) {
+  .day {
+    grid-template-columns: 7rem minmax(0, 1fr);
+    row-gap: 0.3rem;
+  }
+
+  .day .date,
+  .day .made {
+    grid-column: 1 / -1;
+  }
 }
 
 .entry {
@@ -89,7 +172,27 @@ footer {
 }
 
 .entry p {
-  margin: 0.2rem 0 0;
+  margin: 0.2rem 0 0 1.1em;
+}
+
+/* A quote: all its words, and the day it was written at the end of its first line. */
+.quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #2b343a;
+}
+
+.quote p {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.quote .date {
+  color: #a8b3b8;
+  white-space: nowrap;
 }
 
 .all,
@@ -123,13 +226,21 @@ footer {
   .quiet,
   .day .date,
   .entry .date,
+  .quote .date,
   footer {
     color: #444;
   }
 
   .day,
-  .entry {
+  .entry,
+  .quote,
+  .day .box {
     border-bottom-color: #ccc;
+  }
+
+  .day .box {
+    border-color: #ccc;
+    background: none;
   }
 
   .outline,

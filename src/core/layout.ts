@@ -84,8 +84,11 @@ const JournalField = v.strictObject({
 
 const sectionShape = {
   title: Title,
-  /** "journal": a line a day, with its columns; "notes": entries, each a title and a text. */
-  kind: v.picklist(["journal", "notes"]),
+  /**
+   * "journal": a line a day, with its columns; "notes": entries, each a title and a text;
+   * "quotes": entries of a text alone, each shown whole with the day it was written.
+   */
+  kind: v.picklist(["journal", "notes", "quotes"]),
   /** What an entry should hold, shown where a new one is added. */
   hint: v.optional(v.pipe(v.string(), v.maxLength(200))),
   fields: v.optional(list(JournalField, 4)),
@@ -177,9 +180,15 @@ export const hasDesk = (layout: Layout) => layout.pages[0].kind === "desk";
 /**
  * The oldest app that can show the layout: the desk and projects came with the second, numbers
  * kept in the language they were typed in with the third, hours from Clockify with the fourth,
- * a project's first day with the fifth.
+ * a project's first day with the fifth, a whole year's months after its days with the sixth,
+ * sections of quotes with the seventh.
  */
 export function appFor(layout: Layout): number {
+  const sections = [
+    ...layout.pages.flatMap((p) => (p.kind === "project" ? p.sections : [])),
+    ...(layout.templates ?? []).flatMap((t) => t.sections),
+  ];
+  if (sections.some((s) => s.kind === "quotes")) return 7;
   if (layout.pages.some((p) => p.kind === "items" && p.months)) return 6;
   if (layout.pages.some((p) => p.kind === "project" && p.starts)) return 5;
   if (layout.pages.some((p) => p.kind === "project" && p.clockify)) return 4;
@@ -283,7 +292,7 @@ function checkSections(sections: Omit<Section, "id">[], where: string, errors: s
   for (const section of sections) {
     const at = `${where}, section "${section.title}"`;
     const fields = section.fields ?? [];
-    if (section.kind === "notes" && section.fields) {
+    if (section.kind !== "journal" && section.fields) {
       errors.push(`${at}: only a journal has columns`);
     }
     if (section.kind === "journal" && !fields.length) {
@@ -397,10 +406,11 @@ export function hiddenParts(before: Layout, after: Layout): Part[] {
       // A list for each month shows only rows of a month, and a plain list only the others.
       out.push({ page: page.id });
     } else if (page.kind === "project" && next.kind === "project") {
+      // Notes and quotes are both rows of entries, but a quote shows no title.
       for (const section of page.sections) {
-        if (section.hidden || section.kind !== "notes") continue;
+        if (section.hidden || section.kind === "journal") continue;
         const now = next.sections.find((s) => s.id === section.id && !s.hidden);
-        if (now?.kind !== "notes") out.push({ page: page.id, section: section.id });
+        if (now?.kind !== section.kind) out.push({ page: page.id, section: section.id });
       }
       const was = journalOf(page);
       const is = journalOf(next);

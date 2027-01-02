@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { itemsOf } from "./items";
-import { checkLayout, type Layout, type PageOf } from "./layout";
+import { appFor, checkLayout, type Layout, type PageOf } from "./layout";
 import { listRows, monthFieldValues } from "./list";
 import { Sheet } from "./sheet";
 import {
@@ -13,6 +13,7 @@ import {
   projectsLayout,
   slug,
   starterCells,
+  startingTemplates,
 } from "./starters";
 
 const page = <K extends Layout["pages"][number]["kind"]>(layout: Layout, id: string, kind: K) => {
@@ -109,8 +110,28 @@ describe("project templates", () => {
         expect(project.id).toMatch(new RegExp(`^${slug(template.title, "project")}_[a-z0-9]{4}$`));
       }
     }
-    expect(builtInTemplates("pl").map((t) => t.title)).toEqual(["Badania", "Sport", "Projekt"]);
-    expect(builtInTemplates("en").map((t) => t.title)).toEqual(["Research", "Sport", "Project"]);
+    expect(builtInTemplates("pl").map((t) => t.title)).toEqual([
+      "Badania",
+      "Sport",
+      "Projekt",
+      "Cytaty",
+    ]);
+    expect(builtInTemplates("en").map((t) => t.title)).toEqual([
+      "Research",
+      "Sport",
+      "Project",
+      "Quotes",
+    ]);
+  });
+
+  it("give quotes a single section of quotes, which only the seventh app can show", () => {
+    const quotes = builtInTemplates("en").find((t) => t.id === "quotes")!;
+    const project = projectFrom(quotes, "quotes_ab12");
+    expect(project.sections).toEqual([{ id: "quotes", title: "Quotes", kind: "quotes" }]);
+    expect(appFor(projectsLayout(quotes, "en"))).toBe(7);
+    expect(appFor(projectsLayout(builtInTemplates("en")[0], "en"))).toBe(2);
+    // A new notebook starts with a project to work on; quotes are added on the desk.
+    expect(startingTemplates("en").map((t) => t.id)).toEqual(["research", "sport", "blank"]);
   });
 
   it("give research a journal of hours, and sport a run summed and a weight averaged", () => {

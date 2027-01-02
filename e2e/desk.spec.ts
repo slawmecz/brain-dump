@@ -156,7 +156,7 @@ test("today's line of a project is its journal's own, and the week adds up its h
 
   await box(page, "Badania: Godziny").fill("2,5");
   await box(page, "Sport: Bieg").fill("5K slow pace");
-  await expect(page.locator(".week-total b")).toHaveText("2,5 h");
+  await expect(page.locator(".week-total b")).toHaveText("2:30 h");
 
   await tabLink(page, "Badania").click();
   await expect(box(page, "Godziny 29.12.2026")).toHaveValue("2,5");
@@ -166,9 +166,9 @@ test("today's line of a project is its journal's own, and the week adds up its h
 
   await tabLink(page, "Biurko").click();
   const week = page.getByRole("list", { name: "Godziny w tym tygodniu" });
-  await expect(week.locator(".hours")).toHaveText(["4,5", "2,5", "", "", "", "", ""]);
+  await expect(week.locator(".hours")).toHaveText(["4:30", "2:30", "", "", "", "", ""]);
   await expect(week.locator(".today .weekday")).toHaveText("wt");
-  await expect(page.locator(".week-total b")).toHaveText("7 h");
+  await expect(page.locator(".week-total b")).toHaveText("7:00 h");
 });
 
 test("only the clock moves: it turns with the minute, and nothing on the desk animates", async ({

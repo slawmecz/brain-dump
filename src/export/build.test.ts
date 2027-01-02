@@ -325,6 +325,10 @@ describe("an export of a notebook of projects", () => {
         marked.push(cell(project.id, row, "title", `MARK-${marked.length + 1}`, at(4)));
         marked.push(cell(project.id, row, "text", `MARK-${marked.length + 1}`, at(4)));
       }
+      if (section.kind === "quotes") {
+        const row = `${section.id}/${newRowId(at(4))}`;
+        marked.push(cell(project.id, row, "text", `MARK-${marked.length + 1}`, at(4)));
+      }
     }
   }
   // Tasks on the desk: one to do, one in NOW, one done.
@@ -370,6 +374,7 @@ describe("an export of a notebook of projects", () => {
       "Sport (Rekordy)",
       "Projekt (Dziennik)",
       "Projekt (Notatki)",
+      "Cytaty (Cytaty)",
     ]);
     expect(text(copy, "CZYTAJ.txt")).toContain("Dziennik projektu ma wiersz na dzień");
     expect(text(copy, "CZYTAJ.txt")).toContain("Pierwsza zakładka ma wiersz na zadanie");
@@ -377,7 +382,7 @@ describe("an export of a notebook of projects", () => {
   });
 
   it("keeps the notes of a hidden section, project or column in ukryte.csv", () => {
-    const [research, sport, blank] = projects;
+    const [research, sport, blank, quotes] = projects;
     const hide = (page: PageOf<"project">, id: string) => ({
       ...page,
       sections: page.sections.map((s) => (s.id === id ? { ...s, hidden: true as const } : s)),
@@ -394,7 +399,7 @@ describe("an export of a notebook of projects", () => {
     const copy = exported(
       {
         ...notebook,
-        pages: [desk, hide(research, "literatura"), fewer, { ...blank, hidden: true }],
+        pages: [desk, hide(research, "literatura"), fewer, { ...blank, hidden: true }, quotes],
       },
       cells,
     );

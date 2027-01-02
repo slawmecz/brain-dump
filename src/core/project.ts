@@ -2,7 +2,10 @@ import { dayKey, daysInMonth, type Lang } from "./dates.ts";
 import type { Day } from "./days.ts";
 import type { JournalField } from "./layout.ts";
 import type { Sheet } from "./sheet.ts";
-import { formatNumber, parseNumber } from "./values.ts";
+import { formatHours, formatNumber, parseNumber } from "./values.ts";
+
+/** The journal column the desk adds up for the week, in every project that has one. */
+export const HOURS = "hours";
 
 /** A journal's line for a day: its row is the date. */
 const DAY_ROW = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,7 +106,10 @@ export function totalText(
   numbers: Lang,
   average: string,
 ): string {
-  const value = formatNumber(total, numbers, { decimals: field.total === "avg" ? 1 : 2 });
+  const value =
+    field.id === HOURS
+      ? formatHours(total)
+      : formatNumber(total, numbers, { decimals: field.total === "avg" ? 1 : 2 });
   const text = field.unit ? `${value} ${field.unit}` : `${field.label} ${value}`;
   return field.total === "avg" ? `${average} ${text}` : text;
 }

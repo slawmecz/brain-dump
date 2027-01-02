@@ -1,12 +1,11 @@
 import type { Lang } from "./dates.ts";
 import type { Day } from "./days.ts";
 import type { Layout } from "./layout.ts";
-import { weekOf } from "./project.ts";
+import { HOURS, weekOf } from "./project.ts";
 import type { Sheet } from "./sheet.ts";
 import { parseNumber } from "./values.ts";
 
-/** The journal column the desk adds up for the week, in every project that has one. */
-export const HOURS = "hours";
+export { HOURS };
 
 export interface Task {
   row: string;

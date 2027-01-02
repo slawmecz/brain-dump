@@ -92,7 +92,10 @@ const projects: Layout = {
       id: "books",
       kind: "project",
       title: "Książki",
-      sections: [{ id: "read", title: "Przeczytane", kind: "notes" }],
+      sections: [
+        { id: "read", title: "Przeczytane", kind: "notes" },
+        { id: "quotes", title: "Cytaty", kind: "quotes" },
+      ],
     },
     {
       id: "garden",
@@ -364,6 +367,28 @@ describe("notes written by the assistant in a notebook of projects", () => {
     ]);
   });
 
+  it("are a new quote too, a text alone, named by its words", async () => {
+    const { write, cells } = await setup(projects, desk);
+    const quote = "Nie ma tego złego, co by na dobre nie wyszło.";
+    const result = await write([entry("books", "quotes/new1", "text", quote)]);
+    if (!("written" in result)) throw new Error(result.error);
+    expect(result.written).toEqual([
+      {
+        page: "books",
+        row: expect.stringMatching(/^quotes\/[0-9a-z]{13}$/),
+        col: "text",
+        value: quote,
+        was: "",
+      },
+    ]);
+    expect(result.text).toBe(
+      `Written: Książki · Cytaty · Nie ma tego złego, co by na… · tekst: "${quote}".`,
+    );
+    expect((await cells()).filter((c) => c.page === "books")).toEqual([
+      { page: "books", row: result.written[0].row, col: "text", value: quote },
+    ]);
+  });
+
   it("find a to-do by its text, tick it off, and change one only with the owner's yes", async () => {
     const { write, cells, versions } = await setup(projects, desk);
     // The one still to do is meant, not the one ticked off in December.
@@ -431,6 +456,10 @@ describe("notes written by the assistant in a notebook of projects", () => {
         "The hours of Doktorat come from Clockify and can't be written.",
       ],
       [entry("books", "2027-01-05", "text", "Lem"), "Książki has no journal."],
+      [
+        entry("books", "quotes/new1", "title", "Solaris"),
+        "A quote in Cytaty is a text alone, in the column text.",
+      ],
       [entry("garden", "ideas/new1", "title", "Róże"), "Ogród is hidden: show it again first."],
       [
         entry("sport", "plans/new1", "title", "Maraton"),

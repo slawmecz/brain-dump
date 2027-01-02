@@ -304,8 +304,17 @@ export function builtInTemplates(lang: Lang): Template[] {
         { title: t("Notatki", "Notes"), kind: "notes" },
       ],
     },
+    {
+      id: "quotes",
+      title: t("Cytaty", "Quotes"),
+      sections: [{ title: t("Cytaty", "Quotes"), kind: "quotes" }],
+    },
   ];
 }
+
+/** The templates a new notebook can start with: a project to work on, not one of quotes. */
+export const startingTemplates = (lang: Lang) =>
+  builtInTemplates(lang).filter((template) => template.id !== "quotes");
 
 /** A title as an id: small letters a to z, digits and "_", starting with a letter. */
 export function slug(title: string, fallback: string): string {
