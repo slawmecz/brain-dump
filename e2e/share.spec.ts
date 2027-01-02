@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
 import { monthName, shortDate } from "../src/core/dates";
+import { newRowId } from "../src/core/sheet";
 import { projectsNotebook, readPage, saveScreen, sentToServer, tabLink } from "./helpers.ts";
 
 const box = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
@@ -213,6 +214,41 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   await expect(view.getByText(GONE)).toBeVisible();
   await expect(view.locator("article")).toHaveCount(0);
   await reader.close();
+});
+
+test("a linked project of quotes shows each whole, newest first, with its day", async ({
+  page,
+}) => {
+  const thisYear = new Date().getFullYear();
+  const first = new Date(thisYear, 0, 1, 9).getTime();
+  const second = new Date(thisYear, 0, 2, 9).getTime();
+  const project = {
+    lang: "pl",
+    numbers: "pl",
+    title: "Na co dzień",
+    sections: [{ id: "cytaty", title: "Cytaty", kind: "quotes" }],
+    cells: [
+      { row: `cytaty/${newRowId(first)}`, col: "text", value: "Kto pyta, nie błądzi.\nprzysłowie" },
+      { row: `cytaty/${newRowId(second)}`, col: "text", value: "Carpe diem." },
+    ],
+  };
+  await page.route("**/api/share", (route) => route.fulfill({ json: project }));
+  await page.goto(`/share#${"A".repeat(22)}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Na co dzień");
+  // Nothing but quotes: no heading saying it again, and nothing to open.
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await expect(page.locator("details")).toHaveCount(0);
+  await expect(page.locator(".quote p")).toHaveText([
+    "Carpe diem.",
+    /^Kto pyta, nie błądzi\.\s+przysłowie$/,
+  ]);
+  await expect(page.locator(".quote .date")).toHaveText([
+    shortDate(second, "pl", thisYear),
+    shortDate(first, "pl", thisYear),
+  ]);
+  const facts = await readPage(page);
+  expect(facts.texts.filter((t) => t.fontSize < 16)).toEqual([]);
+  await saveScreen(page, "share-quotes");
 });
 
 test("the page says when a link opens nothing, is used up for today or can't be reached", async ({

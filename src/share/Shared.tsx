@@ -91,6 +91,10 @@ function Project({ project, link, only }: { project: SharedProject; link: string
     return sheet;
   }, [project]);
   const alone = project.sections.find((s) => s.id === only);
+  // A project of nothing but quotes shows them all, as the app does.
+  const { sections } = project;
+  const whole =
+    alone ?? (sections.length === 1 && sections[0].kind === "quotes" ? sections[0] : undefined);
   const words = WORDS[project.lang];
   const view: View = {
     project,
@@ -98,7 +102,7 @@ function Project({ project, link, only }: { project: SharedProject; link: string
     link,
     words,
     thisYear: new Date().getFullYear(),
-    all: !!alone,
+    all: !!whole,
   };
 
   useEffect(() => {
@@ -129,9 +133,11 @@ function Project({ project, link, only }: { project: SharedProject; link: string
           ))}
         </p>
       )}
-      {(alone ? [alone] : project.sections).map((section) =>
+      {(whole ? [whole] : sections).map((section) =>
         section.kind === "journal" ? (
           <Journal key={section.id} {...view} section={section} />
+        ) : section.kind === "quotes" ? (
+          <Quotes key={section.id} {...view} section={section} />
         ) : (
           <Notes key={section.id} {...view} section={section} />
         ),
@@ -304,6 +310,35 @@ function Notes({ project, sheet, link, words, thisYear, all, section }: SectionP
       {!all && entries.length > shown.length && (
         <a class="all" href={`#${link}/${section.id}`}>
           {words.allEntries(entries.length)}
+        </a>
+      )}
+    </section>
+  );
+}
+
+/** Quotes, newest first: each whole, with the day it was written. */
+function Quotes({ project, sheet, link, words, thisYear, all, section }: SectionProps) {
+  const quotes = entriesOf(sheet, PAGE, section.id).filter((quote) => quote.text);
+  const shown = all ? quotes : quotes.slice(0, ENTRIES_ON_PAGE);
+  return (
+    <section class="quotes">
+      {!all && (
+        <h2>
+          <a href={`#${link}/${section.id}`}>{section.title}</a>
+        </h2>
+      )}
+      {!quotes.length && <p class="quiet">{words.nothingYet}</p>}
+      {shown.map(({ row, text, at }) => (
+        <div class="quote" key={row}>
+          <p>
+            <Linked text={text} />
+          </p>
+          {at ? <span class="date">{shortDate(at, project.lang, thisYear)}</span> : null}
+        </div>
+      ))}
+      {!all && quotes.length > shown.length && (
+        <a class="all" href={`#${link}/${section.id}`}>
+          {words.allQuotes(quotes.length)}
         </a>
       )}
     </section>

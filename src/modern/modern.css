@@ -561,6 +561,32 @@ html.modern .assistant textarea {
   cursor: text;
 }
 
+/* A quote: all its words, and the day it was written at the end of its first line. */
+.quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.quote.new {
+  border-bottom-style: dashed;
+}
+
+.quote .cell {
+  flex: 1;
+  margin-left: -0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.quote .date {
+  padding-top: 0.25rem;
+  line-height: 1.35;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
 /* The Sport template's summary: a line a week or month with the parts trained under it, then
    the newest record of each exercise. A piece of a line wraps whole when it fits a line. */
 .training .line {

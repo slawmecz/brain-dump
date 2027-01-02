@@ -112,7 +112,8 @@ function polish(f: ReadmeFacts, n: Names): string[] {
                 "    Gdy w polu z liczbą są też słowa (5K wolno), obok liczby jest kolumna",
                 "    z tym, co wpisano. Pierwsza zakładka ma wiersz na zadanie, od",
                 "    najstarszego: jego treść i dni, w których je dodano, przeniesiono do",
-                "    „Teraz” i zrobiono.",
+                "    „Teraz” i zrobiono. Część z cytatami ma wiersz na cytat: dzień, w którym",
+                "    go zapisano, i sam cytat.",
               ]
             : [
                 "    Kolumny mają te same nazwy co w aplikacji; przed nimi bywa jeszcze dzień,",
@@ -285,7 +286,8 @@ function english(f: ReadmeFacts, n: Names): string[] {
                 "    and its text. Where a number box also holds words (5K slow pace), a",
                 "    column next to the number has what was typed. The first tab has a row",
                 "    a task, oldest first: its text and the days it was added, lifted into",
-                "    Now and done.",
+                "    Now and done. A section of quotes has a row a quote: the day it was",
+                "    written and the quote.",
               ]
             : [
                 "    The columns have the names they have in the app, some after a day, month",

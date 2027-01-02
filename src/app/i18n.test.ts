@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builtInTemplates } from "../core/starters";
+import { startingTemplates } from "../core/starters";
 import { dayOff } from "../core/training";
 import { STRINGS } from "./i18n";
 
@@ -31,7 +31,7 @@ describe("texts", () => {
 
   it("name and describe every choice of a new notebook's first screen", () => {
     for (const lang of ["pl", "en"] as const) {
-      const choices = ["paper", ...builtInTemplates(lang).map((template) => template.id)];
+      const choices = ["paper", ...startingTemplates(lang).map((template) => template.id)];
       for (const id of choices) {
         expect(STRINGS[lang].choices[id]?.filter(Boolean)).toHaveLength(2);
       }

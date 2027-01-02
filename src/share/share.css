@@ -168,6 +168,26 @@ details[open] > summary::before {
   margin: 0.2rem 0 0 1.1em;
 }
 
+/* A quote: all its words, and the day it was written at the end of its first line. */
+.quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #2b343a;
+}
+
+.quote p {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.quote .date {
+  color: #a8b3b8;
+  white-space: nowrap;
+}
+
 .all,
 .up {
   display: inline-block;
@@ -199,12 +219,14 @@ footer {
   .quiet,
   .day .date,
   .entry .date,
+  .quote .date,
   footer {
     color: #444;
   }
 
   .day,
   .entry,
+  .quote,
   .day .box {
     border-bottom-color: #ccc;
   }

@@ -172,8 +172,11 @@ describe("changing a notebook's structure by hand", () => {
     sheet.set(research.id, `wyniki/${newRowId()}`, "title", "Loader bug");
     sheet.set(research.id, `wyniki/${newRowId()}`, "text", "Only a text");
     sheet.set(research.id, `pomysly/${newRowId()}`, "title", "Prune");
+    sheet.set(research.id, `cytaty/${newRowId()}`, "text", "Festina lente");
     const [journal, found] = research.sections;
+    const quotes = { id: "cytaty", title: "Cytaty", kind: "quotes" } as const;
     expect(sectionCount(sheet, research.id, journal)).toBe(2);
     expect(sectionCount(sheet, research.id, found)).toBe(2);
+    expect(sectionCount(sheet, research.id, quotes)).toBe(1);
   });
 });

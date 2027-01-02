@@ -163,6 +163,14 @@ describe("cellPlace", () => {
     expect(at("gym", "records/r1", "text")).toBe("Sport · Rekordy · Wyciskanie 80 kg · tekst");
     expect(at("gym", "records/r2", "title")).toBe("Sport · Rekordy · wpis · tytuł");
     expect(at("gym", "old/r1", "title", "en")).toBe("Sport · old · entry · title");
+    // A quote has no title, so its first words name it.
+    const quoted = withGym((gym) => {
+      gym.sections.push({ id: "mysli", title: "Cytaty", kind: "quotes" });
+    });
+    notes.set("gym", "mysli/q1", "text", "Nie wszystko złoto, co się świeci, mówi przysłowie");
+    expect(cellPlace(quoted, notes, { page: "gym", row: "mysli/q1", col: "text" }, "pl")).toBe(
+      "Sport · Cytaty · Nie wszystko złoto, co się… · tekst",
+    );
   });
 });
 

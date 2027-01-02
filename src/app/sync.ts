@@ -36,9 +36,10 @@ interface SyncReply {
 
 /**
  * What this version of the app can draw: 2 is notebooks of projects too, 3 numbers read in the
- * language they were typed in, 4 hours from Clockify, 5 a project's first day (see appFor).
+ * language they were typed in, 4 hours from Clockify, 5 a project's first day, 6 a whole year's
+ * months after its days, 7 sections of quotes (see appFor).
  */
-const APP = 6;
+const APP = 7;
 const BATCH = 500;
 /** Keeps one request well below the server's limit of 1 MB, even with long notes. */
 const BATCH_CHARS = 300_000;

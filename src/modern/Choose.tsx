@@ -3,11 +3,11 @@ import { STRINGS } from "../app/i18n";
 import type { Lang } from "../core/dates";
 import type { Layout } from "../core/layout";
 import {
-  builtInTemplates,
   paperLayout,
   paperRows,
   projectsLayout,
   starterCells,
+  startingTemplates,
 } from "../core/starters";
 
 type Rows = [string, string, string, string][];
@@ -44,7 +44,7 @@ export function Choose({ lang, setLang, again, onChoose, onBack }: Props) {
       id: "paper",
       make: () => pick(paperLayout(lang), starterCells(paperRows(lang))),
     },
-    ...builtInTemplates(lang).map((template) => ({
+    ...startingTemplates(lang).map((template) => ({
       id: template.id,
       make: () => pick(projectsLayout(template, lang), []),
     })),

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { dayKey } from "../src/core/dates";
+import { dayKey, shortDate } from "../src/core/dates";
 import { parseCsv } from "../src/export/test-helpers";
 import {
   fillSport,
@@ -7,6 +7,7 @@ import {
   openNewProject,
   projectsNotebook,
   saveCopy,
+  saveScreen,
   sentToServer,
   sportBox,
   tabLink,
@@ -595,6 +596,60 @@ test("the desk makes a project from a template, or a plain one with Enter, behin
     "Bieganie",
     "Viewer app",
   ]);
+});
+
+test("a project of quotes shows each whole, newest first, with the day it was written", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openNewProject(page);
+  await box(page, "Nazwa nowego projektu").fill("Na co dzień");
+  await page.getByRole("button", { name: "Cytaty", exact: true }).click();
+  await expect(tabLink(page, "Na co dzień")).toHaveAttribute("aria-current", "page");
+  // Nothing but quotes: the project's name, and no heading or outline saying it again.
+  await expect(page.getByRole("heading", { level: 1, name: "Na co dzień" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  await expect(page.locator(".outline")).toHaveCount(0);
+
+  const add = box(page, "Nowy cytat");
+  await expect(add).toHaveAttribute("placeholder", "Dodaj cytat");
+  await add.click();
+  await page.keyboard.type("Kto pyta, nie błądzi.");
+  // Enter starts a new line, as for whose words they are.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("przysłowie");
+  await expect(add).toBeFocused();
+  await page.getByRole("heading", { level: 1 }).click();
+  await expect(add).toHaveValue("");
+
+  const quotes = box(page, "Cytat");
+  const values = () =>
+    quotes.evaluateAll((boxes) => boxes.map((b) => (b as HTMLTextAreaElement).value));
+  await expect.poll(values).toEqual(["Kto pyta, nie błądzi.\nprzysłowie"]);
+  const today = shortDate(Date.now(), "pl", new Date().getFullYear());
+  await expect(page.locator(".quote:not(.new) .date")).toHaveText([today]);
+  // Nothing to open: the whole quote is there, in a box as tall as its two lines.
+  await expect(page.locator(".quote .fold")).toHaveCount(0);
+  const height = await quotes.evaluate((b) => b.getBoundingClientRect().height);
+  const line = await add.evaluate((b) => b.getBoundingClientRect().height);
+  expect(height).toBeGreaterThan(line * 1.6);
+
+  await add.fill("Carpe diem.");
+  await add.blur();
+  await expect.poll(values).toEqual(["Carpe diem.", "Kto pyta, nie błądzi.\nprzysłowie"]);
+
+  // A quote changes in place; emptied, it keeps its place until the cursor leaves it.
+  await quotes.first().fill("Carpe diem, quam minimum credula postero.");
+  await quotes.nth(1).fill("");
+  await expect.poll(values).toEqual(["Carpe diem, quam minimum credula postero.", ""]);
+  await quotes.nth(1).blur();
+  await expect.poll(values).toEqual(["Carpe diem, quam minimum credula postero."]);
+  await saveScreen(page, "quotes");
+
+  await page.reload();
+  await expect.poll(values).toEqual(["Carpe diem, quam minimum credula postero."]);
+  await expect(page.locator(".quote:not(.new) .date")).toHaveText([today]);
 });
 
 test("a copy on disk has the tasks, the journal and each section as tables, words and all", async ({

@@ -4,7 +4,7 @@ import type { Store } from "../app/store";
 import { NameBox } from "../app/ui";
 import type { Lang } from "../core/dates";
 import { HOURS } from "../core/desk";
-import type { Layout, Page, PageOf, Section } from "../core/layout";
+import type { Layout, Page, PageOf } from "../core/layout";
 import {
   addSection,
   hidePage,
@@ -131,7 +131,7 @@ function Sections(props: PartProps & { project: PageOf<"project"> }) {
   const hasJournal = sections.some((s) => s.kind === "journal");
   const full = (store.layout!.templates ?? []).length >= MOST_TEMPLATES;
 
-  const add = async (kind: Section["kind"]) => {
+  const add = async (kind: "notes" | "journal") => {
     if (await change((l) => addSection(l, project.id, name, kind, lang))) setName("");
   };
 

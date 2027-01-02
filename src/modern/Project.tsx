@@ -65,6 +65,9 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
   const top = useRef<HTMLDivElement>(null);
   const sections = page.sections.filter((s) => !s.hidden);
   const alone = sections.find((s) => s.id === only);
+  // A project of nothing but quotes shows them all under its name, which a heading would repeat.
+  const whole =
+    alone ?? (sections.length === 1 && sections[0].kind === "quotes" ? sections[0] : undefined);
 
   // A section opened from the page starts at its top, and so does the page coming back.
   useEffect(() => top.current?.scrollTo(0, 0), [only]);
@@ -93,8 +96,8 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
             ))}
           </p>
         )}
-        {(alone ? [alone] : sections).map((section) => {
-          const props = { ...rest, page, section, all: !!alone };
+        {(whole ? [whole] : sections).map((section) => {
+          const props = { ...rest, page, section, all: !!whole };
           return section.kind === "journal" ? (
             <Fragment key={section.id}>
               <Journal {...props} />
@@ -672,9 +675,11 @@ function madeOn({ store, page }: SectionProps) {
   return found;
 }
 
-/** Entries, newest first, under a line that adds one. */
+/** Entries, newest first, under a line that adds one: notes under their titles, or quotes. */
 function Notes(props: SectionProps) {
   const { page, section, store, t, all } = props;
+  const quotes = section.kind === "quotes";
+  const Entry = quotes ? QuoteEditor : EntryEditor;
   // The new entry's row, made by the first key pressed in the add line, so the entry is dated
   // by when it was written. It stays in that line, with the cursor, until the cursor leaves.
   const adding = useRef("");
@@ -691,26 +696,26 @@ function Notes(props: SectionProps) {
   const shown = all ? entries : entries.slice(0, ENTRIES_ON_PAGE);
   const begin = () => (adding.current ||= `${section.id}/${newRowId()}`);
   return (
-    <section class="notes">
+    <section class={quotes ? "quotes" : "notes"}>
       {!all && (
         <h2>
           <a href={address(page, section)}>{section.title}</a>
         </h2>
       )}
-      <EntryEditor
+      <Entry
         key="add"
         {...props}
         row={adding.current}
         begin={begin}
-        label={t.newEntry(section.title)}
-        placeholder={section.hint ?? t.entryHint}
+        label={quotes ? t.newQuote : t.newEntry(section.title)}
+        placeholder={section.hint ?? (quotes ? t.quoteHint : t.entryHint)}
         onLeave={() => {
           adding.current = "";
           moved((n) => n + 1);
         }}
       />
       {shown.map((entry) => (
-        <EntryEditor
+        <Entry
           key={entry.row}
           {...props}
           row={entry.row}
@@ -721,10 +726,43 @@ function Notes(props: SectionProps) {
       ))}
       {!all && entries.length > shown.length && (
         <a class="all" href={address(page, section)}>
-          {t.allEntries(entries.length)}
+          {quotes ? t.allQuotes(entries.length) : t.allEntries(entries.length)}
         </a>
       )}
     </section>
+  );
+}
+
+/**
+ * A quote: its words, in a box that wraps and grows with them, and the day it was written. It
+ * has no title and nothing to open: the whole quote is always there.
+ */
+function QuoteEditor(props: EntryProps) {
+  const { page, row, store, lang, numbers, today, t, at, begin, label, placeholder } = props;
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      class={begin ? "quote new" : "quote"}
+      ref={box}
+      onFocusIn={() => props.onEnter?.()}
+      onFocusOut={(e) => {
+        if (box.current?.contains(e.relatedTarget as Node | null)) return;
+        props.onLeave?.();
+      }}
+    >
+      <CellInput
+        value={row ? store.sheet.get(page.id, row, "text") : ""}
+        onChange={(value) => {
+          const target = row || begin?.();
+          if (target) store.set(page.id, target, "text", value);
+        }}
+        label={label ?? t.quote}
+        placeholder={placeholder}
+        numbers={numbers}
+        multiline
+      />
+      {at ? <span class="date">{shortDate(at, lang, today.year)}</span> : null}
+    </div>
   );
 }
 

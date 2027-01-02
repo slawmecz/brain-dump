@@ -126,15 +126,15 @@ export function saveTemplate(layout: Layout, project: string, lang: Lang): Layou
   return { ...layout, templates: [...templates, template] };
 }
 
-/** What a section holds: its entries, or the days its journal has something written on. */
+/** What a section holds: its entries or quotes, or the days its journal has something on. */
 export function sectionCount(sheet: Sheet, project: string, section: Section): number {
   let count = 0;
   const fields = (section.fields ?? []).map((f) => f.id);
   for (const [row, cells] of sheet.rows(project)) {
     if (
-      section.kind === "notes"
-        ? row.startsWith(`${section.id}/`)
-        : /^\d{4}-\d{2}-\d{2}$/.test(row) && fields.some((f) => cells.get(f))
+      section.kind === "journal"
+        ? /^\d{4}-\d{2}-\d{2}$/.test(row) && fields.some((f) => cells.get(f))
+        : row.startsWith(`${section.id}/`)
     )
       count++;
   }

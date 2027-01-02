@@ -92,6 +92,17 @@ describe("what a share link shows", () => {
     expect(view?.cells).toEqual([cell("found/k1a2b3c4d", "title", "Kept")]);
   });
 
+  it("shares the text of each quote, and nothing else of it", () => {
+    const quotes: Section = { id: "quotes", title: "Quotes", kind: "quotes" };
+    const view = sharedView({ ...layout, pages: [{ ...thesis, sections: [quotes] }] }, "thesis", [
+      cell("quotes/k1a2b3c4d", "text", "Carpe diem."),
+      cell("quotes/k1a2b3c4d", "title", "a quote has no title"),
+      cell("2026-12-29", "hours", "3"),
+    ]);
+    expect(view?.sections).toEqual([quotes]);
+    expect(view?.cells).toEqual([cell("quotes/k1a2b3c4d", "text", "Carpe diem.")]);
+  });
+
   it("shows nothing but a project that is shown", () => {
     for (const page of ["desk", "old", "nothing", ""]) {
       expect(sharedView(layout, page, [cell("2026-12-29", "task", "x")])).toBeNull();

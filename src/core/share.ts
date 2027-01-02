@@ -39,8 +39,8 @@ const sharedSection = ({ id, title, kind, fields }: Section): SharedSection => (
 
 /**
  * What a link to `page` shows, or null when `page` is not a shown project. Of the cells given
- * it keeps only those of the sections shown now: the journal's days in its own columns, and
- * the title and text of each entry.
+ * it keeps only those of the sections shown now: the journal's days in its own columns, the
+ * title and text of each entry, and the text of each quote.
  */
 export function sharedView(
   layout: Layout,
@@ -53,11 +53,15 @@ export function sharedView(
   const journal = shown.find((section) => section.kind === "journal");
   const columns = new Set(journal?.fields?.map((field) => field.id));
   const notes = new Set(shown.filter((s) => s.kind === "notes").map((s) => s.id));
+  const quotes = new Set(shown.filter((s) => s.kind === "quotes").map((s) => s.id));
   const kept = cells.filter(({ row, col, value }) => {
     if (value === "") return false;
     if (DAY_ROW.test(row)) return columns.has(col);
     const slash = row.indexOf("/");
-    return slash > 0 && notes.has(row.slice(0, slash)) && (col === "title" || col === "text");
+    if (slash <= 0) return false;
+    const section = row.slice(0, slash);
+    if (quotes.has(section)) return col === "text";
+    return notes.has(section) && (col === "title" || col === "text");
   });
   return {
     lang: layout.lang,

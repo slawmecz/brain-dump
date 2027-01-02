@@ -247,6 +247,33 @@ describe("notebooks of projects", () => {
     }
   });
 
+  it("take sections of quotes, without columns, which need the seventh app", () => {
+    const quotes = { id: "quotes", title: "Quotes", kind: "quotes" as const };
+    const life: PageOf<"project"> = {
+      id: "life",
+      kind: "project",
+      title: "Life",
+      sections: [quotes],
+    };
+    const notebook = { ...projects, pages: [desk, thesis, life] };
+    expect(errorsOf(notebook)).toEqual([]);
+    expect(appFor(notebook)).toBe(7);
+    // Hidden, or only in a template, it still needs an app that knows it.
+    const hidden = { ...life, hidden: true as const };
+    expect(appFor({ ...projects, pages: [desk, thesis, hidden] })).toBe(7);
+    const sayings = {
+      id: "sayings",
+      title: "Sayings",
+      sections: [{ title: "Quotes", kind: "quotes" as const }],
+    };
+    expect(errorsOf({ ...projects, templates: [sayings] })).toEqual([]);
+    expect(appFor({ ...projects, templates: [sayings] })).toBe(7);
+    const columns = { ...quotes, fields: thesis.sections[0].fields };
+    expect(errorsOf({ ...projects, pages: [desk, { ...life, sections: [columns] }] })).toEqual([
+      'page "life", section "Quotes": only a journal has columns',
+    ]);
+  });
+
   it("keep tables and projects apart, with the desk first", () => {
     const table = starterLayout("en").pages[0];
     const notebook = (...pages: unknown[]) => errorsOf({ ...projects, pages });
@@ -322,6 +349,15 @@ describe("notebooks of projects", () => {
     expect(hiddenParts(projects, withThesis({ sections: [diary, findings, ideas] }))).toEqual([
       { page: "thesis", column: "text", journal: true },
     ]);
+    // Quotes show no titles, so a section turned into quotes, or back, counts as hidden.
+    const quotes = withThesis({ sections: [log, findings, { ...ideas, kind: "quotes" }] });
+    const hiddenQuotes = withThesis({
+      sections: [log, findings, { ...ideas, kind: "quotes", hidden: true }],
+    });
+    expect(hiddenParts(projects, quotes)).toEqual([{ page: "thesis", section: "ideas" }]);
+    expect(hiddenParts(quotes, projects)).toEqual([{ page: "thesis", section: "ideas" }]);
+    expect(hiddenParts(quotes, hiddenQuotes)).toEqual([{ page: "thesis", section: "ideas" }]);
+    expect(hiddenParts(quotes, structuredClone(quotes))).toEqual([]);
   });
 
   it("tell which cells a hidden part holds", () => {

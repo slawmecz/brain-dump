@@ -8,6 +8,7 @@ const en = {
   nothingYet: "Nothing here yet.",
   wholeJournal: "The whole journal",
   allEntries: (count: number) => `All entries (${count})`,
+  allQuotes: (count: number) => `All quotes (${count})`,
   average: "avg",
   readOnly: "Read-only: the project as it is now.",
 };
@@ -20,6 +21,7 @@ const pl: typeof en = {
   nothingYet: "Nic tu jeszcze nie ma.",
   wholeJournal: "Cały dziennik",
   allEntries: (count: number) => `Wszystkie wpisy (${count})`,
+  allQuotes: (count: number) => `Wszystkie cytaty (${count})`,
   average: "śr.",
   readOnly: "Tylko do czytania: projekt taki, jaki jest teraz.",
 };

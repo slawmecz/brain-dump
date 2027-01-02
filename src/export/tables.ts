@@ -52,6 +52,7 @@ const WORDS = {
     entry: "Wpis",
     title: "Tytuł",
     text: "Treść",
+    quote: "Cytat",
     typed: "jak wpisano",
     task: "Zadanie",
     added: "Dodane",
@@ -68,6 +69,7 @@ const WORDS = {
     entry: "Entry",
     title: "Title",
     text: "Text",
+    quote: "Quote",
     typed: "as typed",
     task: "Task",
     added: "Added",
@@ -306,7 +308,7 @@ function listTable(
 
 /**
  * A project's tables: its journal, a row a day with something written, and each section of
- * entries, a row an entry from the oldest, dated by the day it was begun.
+ * entries or quotes, a row an entry from the oldest, dated by the day it was begun.
  */
 function projectTables(page: PageOf<"project">, sheet: Sheet, lang: Lang, words: Words) {
   return page.sections
@@ -318,6 +320,13 @@ function projectTables(page: PageOf<"project">, sheet: Sheet, lang: Lang, words:
           .filter((entry) => entry.title || entry.text)
           .map(({ at, title, text }): Value[] => [at ? dayAt(at) : "", title, text]);
         return [section, [[words.date, words.title, words.text], rows]];
+      }
+      if (section.kind === "quotes") {
+        const rows = entriesOf(sheet, page.id, section.id)
+          .reverse()
+          .filter((entry) => entry.text)
+          .map(({ at, text }): Value[] => [at ? dayAt(at) : "", text]);
+        return [section, [[words.date, words.quote], rows]];
       }
       const fields = section.fields ?? [];
       const days = [...sheet.rows(page.id)]
@@ -487,11 +496,14 @@ function showsOn(page: Page, sheet: Sheet): (row: string, col: string, value: st
         sections.flatMap((s) => (s.kind === "journal" ? (s.fields ?? []) : [])).map((f) => f.id),
       );
       const notes = new Set(sections.filter((s) => s.kind === "notes").map((s) => s.id));
+      const quotes = new Set(sections.filter((s) => s.kind === "quotes").map((s) => s.id));
       // A journal's lines are the dated rows; an entry's row is its section, "/" and its id.
       return (row, col) => {
         const at = row.indexOf("/");
         if (at < 0) return fields.has(col) && dayOf(row) !== null;
-        return notes.has(row.slice(0, at)) && (col === "title" || col === "text");
+        const section = row.slice(0, at);
+        if (quotes.has(section)) return col === "text";
+        return notes.has(section) && (col === "title" || col === "text");
       };
     }
     case "desk":
