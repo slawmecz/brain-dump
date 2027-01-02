@@ -86,7 +86,6 @@ footer {
 }
 
 .day .box,
-.day .made p,
 .entry p {
   white-space: pre-wrap;
 }
@@ -126,13 +125,21 @@ details[open] > summary::before {
   display: inline;
 }
 
+/* An entry made that day opens its section at that entry, as in the app. */
+.day .made p {
+  margin: 0.1rem 0 0;
+}
+
+.day .made a::before {
+  content: "›";
+  display: inline-block;
+  width: 1.1em;
+  color: #ffc247;
+}
+
 .day .made .section {
   margin-left: 0.3rem;
   color: #a8b3b8;
-}
-
-.day .made p {
-  margin: 0.2rem 0 0.5rem 1.1em;
 }
 
 /* On a phone the date stands over the boxes, which share the width. */

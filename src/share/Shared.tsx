@@ -17,13 +17,13 @@ const DAY_ROW = /^\d{4}-\d{2}-\d{2}$/;
 
 type Answer = { project: SharedProject } | { problem: "gone" | "busy" | "failed" };
 
-/** "#<key>", or "#<key>/<section>" for a section alone. */
+/**
+ * "#<key>", "#<key>/<section>" for a section alone, or "#<key>/<section>/<entry>" for a section
+ * alone with one of its entries opened and brought into view.
+ */
 function place() {
-  const hash = location.hash.slice(1);
-  const slash = hash.indexOf("/");
-  return slash < 0
-    ? { key: hash, section: "" }
-    : { key: hash.slice(0, slash), section: hash.slice(slash + 1) };
+  const [key, section = "", entry = ""] = location.hash.slice(1).split("/");
+  return { key, section, entry };
 }
 
 /** Asks for the project with the key, and nothing else: no cookie goes with it. */
@@ -63,7 +63,15 @@ export function Shared() {
   }, [where.key]);
 
   if (answer && "project" in answer) {
-    return <Project project={answer.project} link={where.key} only={where.section} />;
+    const { section, entry } = where;
+    return (
+      <Project
+        project={answer.project}
+        link={where.key}
+        only={section}
+        target={section && entry ? `${section}/${entry}` : ""}
+      />
+    );
   }
   const words = WORDS[browserLang()];
   return <p class="message">{answer ? words[answer.problem] : words.loading}</p>;
@@ -78,13 +86,22 @@ interface View {
   thisYear: number;
   /** On a section's own page: all it holds. */
   all: boolean;
+  /** The row of the entry the address opens, or "". */
+  target: string;
 }
 
 interface SectionProps extends View {
   section: SharedSection;
 }
 
-function Project({ project, link, only }: { project: SharedProject; link: string; only: string }) {
+interface ProjectProps {
+  project: SharedProject;
+  link: string;
+  only: string;
+  target: string;
+}
+
+function Project({ project, link, only, target }: ProjectProps) {
   const sheet = useMemo(() => {
     const sheet = new Sheet();
     for (const { row, col, value } of project.cells) sheet.set(PAGE, row, col, value);
@@ -103,12 +120,20 @@ function Project({ project, link, only }: { project: SharedProject; link: string
     words,
     thisYear: new Date().getFullYear(),
     all: !!whole,
+    target: alone ? target : "",
   };
 
   useEffect(() => {
     document.title = project.title;
   }, [project.title]);
-  useEffect(() => scrollTo(0, 0), [only]);
+  // A section starts at its top, and so does the project coming back; an entry opened from
+  // the line of its day is brought into view.
+  useEffect(() => {
+    const entries = [...document.querySelectorAll<HTMLElement>("[data-row]")];
+    const entry = view.target && entries.find((e) => e.dataset.row === view.target);
+    if (entry) entry.scrollIntoView({ block: "start" });
+    else scrollTo(0, 0);
+  }, [only, target]);
 
   return (
     <article>
@@ -151,7 +176,6 @@ function Project({ project, link, only }: { project: SharedProject; link: string
 interface Made {
   row: string;
   title: string;
-  text: string;
   section: string;
 }
 
@@ -160,11 +184,11 @@ function madeOn(project: SharedProject, sheet: Sheet): Map<string, Made[]> {
   const found = new Map<string, Made[]>();
   for (const section of project.sections) {
     if (section.kind !== "notes") continue;
-    for (const { row, title, text, at } of entriesOf(sheet, PAGE, section.id)) {
+    for (const { row, title, at } of entriesOf(sheet, PAGE, section.id)) {
       if (!at || !title) continue;
       const date = new Date(at);
       const day = dayKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
-      found.set(day, [...(found.get(day) ?? []), { row, title, text, section: section.title }]);
+      found.set(day, [...(found.get(day) ?? []), { row, title, section: section.title }]);
     }
   }
   return found;
@@ -213,6 +237,7 @@ function Journal({ project, sheet, link, words, thisYear, all, section }: Sectio
               fields={fields}
               sheet={sheet}
               lang={project.lang}
+              link={link}
               made={made.get(day)}
             />
           </Fragment>
@@ -232,14 +257,15 @@ interface DayProps {
   fields: JournalField[];
   sheet: Sheet;
   lang: Lang;
+  link: string;
   made: Made[] | undefined;
 }
 
 /**
  * A day as the owner sees it: the date, a box for each column, and under them the entries made
- * that day, each opening to its text.
+ * that day, each opening its section at that entry.
  */
-function DayLine({ day, fields, sheet, lang, made }: DayProps) {
+function DayLine({ day, fields, sheet, lang, link, made }: DayProps) {
   const [year, month, date] = day.split("-").map(Number);
   const columns = [
     "3.2rem",
@@ -262,17 +288,10 @@ function DayLine({ day, fields, sheet, lang, made }: DayProps) {
       })}
       {made && (
         <div class="made">
-          {made.map(({ row, title, text, section }) => (
-            <details key={row}>
-              <summary>
-                <Linked text={title} /> <span class="section">{section}</span>
-              </summary>
-              {text && (
-                <p>
-                  <Linked text={text} />
-                </p>
-              )}
-            </details>
+          {made.map(({ row, title, section }) => (
+            <p key={row}>
+              <a href={`#${link}/${row}`}>{title}</a> <span class="section">{section}</span>
+            </p>
           ))}
         </div>
       )}
@@ -281,7 +300,7 @@ function DayLine({ day, fields, sheet, lang, made }: DayProps) {
 }
 
 /** Entries, newest first: each a title with its date, opening to its text. */
-function Notes({ project, sheet, link, words, thisYear, all, section }: SectionProps) {
+function Notes({ project, sheet, link, words, thisYear, all, target, section }: SectionProps) {
   const entries = entriesOf(sheet, PAGE, section.id);
   const shown = all ? entries : entries.slice(0, ENTRIES_ON_PAGE);
   return (
@@ -293,7 +312,7 @@ function Notes({ project, sheet, link, words, thisYear, all, section }: SectionP
       )}
       {!entries.length && <p class="quiet">{words.nothingYet}</p>}
       {shown.map(({ row, title, text, at }) => (
-        <details class="entry" key={row}>
+        <details class="entry" key={row} data-row={row} open={row === target}>
           <summary>
             <h3>
               <Linked text={title} />

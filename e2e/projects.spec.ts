@@ -456,7 +456,7 @@ test("a new entry keeps the cursor, then goes to the top with its links and unde
   await expect(page.getByRole("heading", { level: 2, name: /^Wyniki/ })).toHaveText("Wyniki");
   await expect(page.locator(".made").getByRole("link", { name: "Loader bug" })).toHaveAttribute(
     "href",
-    /^#badania_[a-z0-9]{4}\/wyniki$/,
+    /^#badania_[a-z0-9]{4}\/wyniki\/[0-9a-z]{13}$/,
   );
 
   // A click on the text opens it for typing again; a click on the link would open the link.
@@ -547,6 +547,44 @@ test("a section opens alone with all its entries, and leads back to its project"
   await page.getByRole("link", { name: "Dziennik", exact: true }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Dziennik" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Wcześniej/ })).toBeVisible();
+});
+
+test("an entry's name under its day opens its section with that entry open and in sight", async ({
+  page,
+  baseURL,
+}) => {
+  await projectsNotebook(page, baseURL!);
+  await openProject(page, "Badania");
+  const add = box(page, "Nowy wpis: Wyniki");
+  await add.fill("Opacity reset");
+  await add.press("Enter");
+  await section(page, "Wyniki")
+    .getByRole("textbox", { name: "Treść" })
+    .fill("Thin parts fade after a reset.");
+  await page.getByRole("heading", { level: 1 }).click();
+  for (let n = 1; n <= 14; n++) await addEntry(page, "Wyniki", `Run ${n}`);
+
+  const link = page.locator(".made").getByRole("link", { name: "Opacity reset" });
+  await expect(link).toHaveAttribute("href", /^#badania_[a-z0-9]{4}\/wyniki\/[0-9a-z]{13}$/);
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Wyniki" })).toBeVisible();
+  // The oldest of fifteen, at the bottom: open and in sight, while the others stay shut.
+  const fold = page.getByRole("button", { name: "Ukryj treść: Opacity reset" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  const opened = page.locator(".entry", { has: fold });
+  await expect(opened.locator(".body")).toHaveText("Thin parts fade after a reset.");
+  await expect(opened).toBeInViewport();
+  await expect(page.locator(".entry .body")).toHaveCount(1);
+  const scrolled = () => page.locator(".modern-page").evaluate((el) => el.scrollTop);
+  expect(await scrolled()).toBeGreaterThan(0);
+
+  // Back on the project, the section's own link starts at its top, every entry shut.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Badania" })).toBeVisible();
+  await page.locator(".outline").getByRole("link", { name: "Wyniki" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Wyniki" })).toBeVisible();
+  await expect(page.locator(".entry .body")).toHaveCount(0);
+  expect(await scrolled()).toBe(0);
 });
 
 test("the desk makes a project from a template, or a plain one with Enter, behind one button", async ({

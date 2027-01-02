@@ -41,7 +41,10 @@ const OLDER_DAYS_ON_PAGE = 7;
 
 export interface ProjectProps {
   page: Project;
-  /** The section shown alone, with all it holds: the part of the address after the slash. */
+  /**
+   * The part of the address after the slash: a section shown alone, with all it holds, and
+   * after another slash one of its entries, opened and brought into view.
+   */
   only: string | undefined;
   store: Store;
   lang: Lang;
@@ -55,6 +58,8 @@ interface SectionProps extends Omit<ProjectProps, "only"> {
   section: Section;
   /** On the section's own page: everything it holds. */
   all: boolean;
+  /** The row of the entry the address opens, or "". */
+  target: string;
 }
 
 const address = (page: Project, section?: Section) =>
@@ -64,13 +69,21 @@ const address = (page: Project, section?: Section) =>
 export function ProjectPage({ page, only, ...rest }: ProjectProps) {
   const top = useRef<HTMLDivElement>(null);
   const sections = page.sections.filter((s) => !s.hidden);
-  const alone = sections.find((s) => s.id === only);
+  const [sectionId, entryId] = (only ?? "").split("/");
+  const alone = sections.find((s) => s.id === sectionId);
+  const target = alone && entryId ? `${alone.id}/${entryId}` : "";
   // A project of nothing but quotes shows them all under its name, which a heading would repeat.
   const whole =
     alone ?? (sections.length === 1 && sections[0].kind === "quotes" ? sections[0] : undefined);
 
-  // A section opened from the page starts at its top, and so does the page coming back.
-  useEffect(() => top.current?.scrollTo(0, 0), [only]);
+  // A section opened from the page starts at its top, and so does the page coming back; an
+  // entry opened from the line of its day is brought into view.
+  useEffect(() => {
+    const entries = [...(top.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const entry = target && entries.find((e) => e.dataset.row === target);
+    if (entry) entry.scrollIntoView({ block: "start" });
+    else top.current?.scrollTo(0, 0);
+  }, [only]);
 
   return (
     <div class="modern-page" ref={top}>
@@ -97,7 +110,7 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
           </p>
         )}
         {(whole ? [whole] : sections).map((section) => {
-          const props = { ...rest, page, section, all: !!whole };
+          const props = { ...rest, page, section, all: !!whole, target };
           return section.kind === "journal" ? (
             <Fragment key={section.id}>
               <Journal {...props} />
@@ -577,13 +590,13 @@ function SportDay({ page, section, store, lang, numbers, day, first, made, used,
   );
 }
 
-/** Under a day, the entries made that day. */
+/** Under a day, the entries made that day: each opens its section, open at that entry. */
 function MadeThatDay({ page, made }: { page: Project; made: Made[] | undefined }) {
   if (!made) return null;
   return (
     <p class="made">
-      {made.map(({ section, title, row }) => (
-        <a key={row} href={address(page, section)}>
+      {made.map(({ title, row }) => (
+        <a key={row} href={`#${page.id}/${row}`}>
           {title}
         </a>
       ))}
@@ -788,10 +801,16 @@ function EntryEditor(props: EntryProps) {
   const title = row ? store.sheet.get(page.id, row, "title") : "";
   const text = row ? store.sheet.get(page.id, row, "text") : "";
   const [inside, setInside] = useState(false);
-  // An entry being written is open; one the cursor goes into opens and stays so until shut.
-  const [open, setOpen] = useState(!!begin);
+  // An entry being written is open, and so is one the address opens; one the cursor goes into
+  // opens too, and each stays so until shut.
+  const aimed = !!row && row === props.target;
+  const [open, setOpen] = useState(!!begin || aimed);
   const box = useRef<HTMLDivElement>(null);
   const toText = useRef(false);
+
+  useEffect(() => {
+    if (aimed) setOpen(true);
+  }, [aimed]);
 
   const textBox = () => box.current?.querySelector<HTMLElement>(":scope > textarea");
 
@@ -812,6 +831,7 @@ function EntryEditor(props: EntryProps) {
     <div
       class={begin ? "entry new" : "entry"}
       ref={box}
+      data-row={row || undefined}
       onFocusIn={(e) => {
         // The sign opens the text to read; a box the cursor goes into opens it to type in.
         const typing = !(e.target as Element).closest(".fold");

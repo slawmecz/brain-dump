@@ -109,14 +109,18 @@ test("a link shows one project to whoever has it, read-only, and leaves nothing 
   const month = monthName({ year: thisYear, month: new Date().getMonth() + 1 }, "pl", thisYear);
   await expect(view.locator(".journal h3")).toHaveText([`${month} · 3:00 h`]);
   // A day as the owner sees it: its boxes, and under them the finding made that day, which
-  // opens to its text.
+  // opens its section at that finding, as in the app.
   await expect(view.locator(".day .box")).toHaveText(["3 h", "Loader fixed"]);
-  const made = view.locator(".day .made details");
-  await expect(made.locator("summary")).toHaveText("Loader bug Wyniki");
-  await expect(made.locator("p")).toBeHidden();
-  await made.locator("summary").click();
-  await expect(made.locator("p")).toHaveText(FINDING);
+  await expect(view.locator(".day .made p")).toHaveText("Loader bug Wyniki");
+  const made = view.locator(".day .made").getByRole("link", { name: "Loader bug" });
+  await expect(made).toHaveAttribute("href", new RegExp(`^#${key}/wyniki/[0-9a-z]{13}$`));
+  await made.click();
+  await expect(view.getByRole("heading", { level: 1 })).toHaveText("Wyniki");
+  await expect(view.locator(".entry p")).toHaveText(FINDING);
+  await expect(view.locator(".entry")).toBeInViewport();
   await saveScreen(view, "share-day-opened");
+  await view.goBack();
+  await expect(view.getByRole("heading", { level: 1 })).toHaveText("Badania");
   await expect(view.locator(".outline")).toHaveText(
     "Dziennik · Wyniki · Literatura · Zrozumienie · Pomysły",
   );
