@@ -117,7 +117,9 @@ export function ProjectPage({ page, only, ...rest }: ProjectProps) {
               {!alone && section.fields?.some((f) => f.id === TRAINING) && <Training {...props} />}
             </Fragment>
           ) : (
-            <Notes key={section.id} {...props} />
+            // Opened at an entry, a section is drawn anew: the entry is open before it is brought
+            // into view, also when the project page showed it a moment ago.
+            <Notes key={target || section.id} {...props} />
           );
         })}
       </article>
@@ -803,14 +805,9 @@ function EntryEditor(props: EntryProps) {
   const [inside, setInside] = useState(false);
   // An entry being written is open, and so is one the address opens; one the cursor goes into
   // opens too, and each stays so until shut.
-  const aimed = !!row && row === props.target;
-  const [open, setOpen] = useState(!!begin || aimed);
+  const [open, setOpen] = useState(!!begin || (!!row && row === props.target));
   const box = useRef<HTMLDivElement>(null);
   const toText = useRef(false);
-
-  useEffect(() => {
-    if (aimed) setOpen(true);
-  }, [aimed]);
 
   const textBox = () => box.current?.querySelector<HTMLElement>(":scope > textarea");
 

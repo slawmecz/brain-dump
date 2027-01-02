@@ -255,6 +255,35 @@ test("a linked project of quotes shows each whole, newest first, with its day", 
   await saveScreen(page, "share-quotes");
 });
 
+test("a linked entry far down a long section opens at the top of the screen", async ({ page }) => {
+  // Fifty findings made one morning, newest first: run 25 has half of them above it.
+  const start = new Date(2026, 5, 30, 9).getTime();
+  const rows = Array.from({ length: 50 }, (_, n) => `wyniki/${newRowId(start + n * 60_000)}`);
+  const project = {
+    lang: "pl",
+    numbers: "pl",
+    title: "Badania",
+    sections: [
+      { id: "dziennik", title: "Dziennik", kind: "journal" },
+      { id: "wyniki", title: "Wyniki", kind: "notes" },
+    ],
+    cells: rows.flatMap((row, n) => [
+      { row, col: "title", value: `Run ${n + 1}` },
+      { row, col: "text", value: `What run ${n + 1} showed.` },
+    ]),
+  };
+  await page.route("**/api/share", (route) => route.fulfill({ json: project }));
+  await page.goto(`/share#${"A".repeat(22)}`);
+  await page.locator(".day .made").getByRole("link", { name: "Run 25" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Wyniki");
+  const opened = page.locator(".entry[open]");
+  await expect(opened).toHaveCount(1);
+  await expect(opened.locator("h3")).toHaveText(/^Run 25/);
+  await expect(opened.locator("p")).toHaveText("What run 25 showed.");
+  const fromTop = () => opened.evaluate((el) => el.getBoundingClientRect().top);
+  await expect.poll(async () => Math.abs(await fromTop())).toBeLessThan(1.5);
+});
+
 test("the page says when a link opens nothing, is used up for today or can't be reached", async ({
   page,
   baseURL,

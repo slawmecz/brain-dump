@@ -555,14 +555,19 @@ test("an entry's name under its day opens its section with that entry open and i
 }) => {
   await projectsNotebook(page, baseURL!);
   await openProject(page, "Badania");
-  const add = box(page, "Nowy wpis: Wyniki");
-  await add.fill("Opacity reset");
-  await add.press("Enter");
-  await section(page, "Wyniki")
-    .getByRole("textbox", { name: "Treść" })
-    .fill("Thin parts fade after a reset.");
-  await page.getByRole("heading", { level: 1 }).click();
-  for (let n = 1; n <= 14; n++) await addEntry(page, "Wyniki", `Run ${n}`);
+  const write = async (title: string, text: string) => {
+    const add = box(page, "Nowy wpis: Wyniki");
+    await add.fill(title);
+    await add.press("Enter");
+    await section(page, "Wyniki").getByRole("textbox", { name: "Treść" }).fill(text);
+    await page.getByRole("heading", { level: 1 }).click();
+  };
+  await write("Opacity reset", "Thin parts fade after a reset.");
+  const long = Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`).join("\n");
+  for (let n = 1; n <= 14; n++) {
+    if (n === 10) await write("Run 10", long);
+    else await addEntry(page, "Wyniki", `Run ${n}`);
+  }
 
   const link = page.locator(".made").getByRole("link", { name: "Opacity reset" });
   await expect(link).toHaveAttribute("href", /^#badania_[a-z0-9]{4}\/wyniki\/[0-9a-z]{13}$/);
@@ -585,6 +590,21 @@ test("an entry's name under its day opens its section with that entry open and i
   await expect(page.getByRole("heading", { level: 1, name: "Wyniki" })).toBeVisible();
   await expect(page.locator(".entry .body")).toHaveCount(0);
   expect(await scrolled()).toBe(0);
+
+  // One of the newest, which the project page shows as well, opens at the top of the screen.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Badania" })).toBeVisible();
+  await page.locator(".made").getByRole("link", { name: "Run 10" }).click();
+  const tenth = page.locator(".entry", {
+    has: page.getByRole("button", { name: "Ukryj treść: Run 10" }),
+  });
+  await expect(tenth.locator(".body")).toContainText("Step 30");
+  const fromTop = () =>
+    tenth.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top - el.closest(".modern-page")!.getBoundingClientRect().top,
+    );
+  await expect.poll(async () => Math.abs(await fromTop())).toBeLessThan(1.5);
 });
 
 test("the desk makes a project from a template, or a plain one with Enter, behind one button", async ({
